@@ -338,17 +338,18 @@ class OrderManager:
         remaining_room = max_symbol_value - current_value
         buy_amount = remaining_room * stage_portion
 
-        # Spendable money in the signal market currency. For USD that is the
-        # broker's 주문가능금액 (buying power), which counts sale proceeds
-        # not yet settled; the settlement-basis 예수금 (cash_usd) lags them
-        # until T+1, so sizing on it skipped buys the account could pay for.
-        # cash_usd stays the fallback when buying power could not be read.
+        # Check available cash in the signal market currency. USD caps on
+        # KIS 주문가능금액: it counts unsettled sale proceeds KIS lets a buy
+        # reuse, which the settlement-basis 예수금 leaves out until T+1 —
+        # right after a sell that sized every buy to 0 shares. The 예수금
+        # is the fallback when that query fails.
         if is_krx:
             cash = float(dashboard.cash_krw)
         else:
-            buying_power = getattr(dashboard, "buying_power_usd", None)
+            buying_power = dashboard.buying_power_usd
             cash = float(
-                buying_power if buying_power is not None else dashboard.cash_usd
+                buying_power if buying_power is not None
+                else dashboard.cash_usd
             )
 
         # Don't exceed available cash
