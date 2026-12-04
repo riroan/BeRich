@@ -632,8 +632,22 @@ class OrderManager:
             reason=meta.get("reason"),
         ))
 
+        # The fill message reports what actually happened: realized PnL
+        # from the fill price and quantity. The signal's pnl is an estimate
+        # sized on the strategy's own share count, which floors a 30% sell
+        # of 1-3 shares to zero, so every such fill read "+$0.00".
+        notify_meta = meta
+        if realized is not None:
+            notify_meta = {**meta, "pnl": realized}
+            avg_cost = meta.get("avg_price")
+            if avg_cost and order.filled_avg_price:
+                notify_meta["pnl_pct"] = float(
+                    (Decimal(str(order.filled_avg_price)) / Decimal(str(avg_cost)) - 1)
+                    * 100
+                )
+
         await self._send_trade_notification(
-            order, meta,
+            order, notify_meta,
             order.filled_avg_price or order.price,
             order.filled_quantity or order.quantity,
             submitted=False,

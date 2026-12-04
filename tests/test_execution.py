@@ -812,6 +812,28 @@ class TestFillAccounting:
         assert saved.pnl == Decimal("40")
 
     @pytest.mark.asyncio
+    async def test_fill_notification_reports_realized_pnl(self, om):
+        # A 30% sell of 2 shares: the strategy's estimate floored to 0
+        # shares (pnl 0), the broker sold 1. The message shows the real PnL.
+        order = _make_order(side=OrderSide.SELL, quantity=1,
+                            price=Decimal("110"), order_id="o-small")
+        order.filled_avg_price = Decimal("110")
+        order.filled_quantity = 1
+        om._order_meta["o-small"] = {
+            "reason": "staged_sell_1", "avg_price": 100.0, "rsi": 72.0,
+            "pnl": Decimal("0"), "pnl_pct": 9.0, "sell_portion": 0.3,
+        }
+        ev = Event(event_type=EventType.ORDER_FILLED, data=order,
+                   timestamp=datetime.now(), source="t")
+
+        await om._on_fill(ev)
+
+        kwargs = om.notifier.notify_sell_executed.call_args.kwargs
+        assert kwargs["submitted"] is False
+        assert kwargs["pnl"] == Decimal("10")
+        assert kwargs["pnl_pct"] == pytest.approx(10.0)
+
+    @pytest.mark.asyncio
     async def test_duplicate_fill_no_double_pnl_or_fill(self, om):
         order = _make_order(side=OrderSide.SELL, quantity=5,
                             price=Decimal("50"), order_id="o1")

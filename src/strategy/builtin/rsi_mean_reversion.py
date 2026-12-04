@@ -390,8 +390,9 @@ class RSIMeanReversionStrategy(BaseStrategy):
                 # Check if this is the last sell stage
                 is_final_sell = (sell_stage_idx + 1) >= len(sell_levels)
 
-                # Calculate PnL for the sold portion
-                sell_qty = int(current_position * Decimal(str(portion)))
+                # Calculate PnL for the sold portion. The order manager sells
+                # at least one share; mirror it like the PnL ladders do.
+                sell_qty = max(int(current_position * Decimal(str(portion))), 1)
                 pnl = (current_price - avg_price) * sell_qty
 
                 logger.info(
