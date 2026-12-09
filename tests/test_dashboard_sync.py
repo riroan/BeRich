@@ -89,13 +89,19 @@ def _broker_with_responses(*payloads: dict) -> KISBroker:
 async def test_buying_power_comes_from_the_psamount_query():
     psamount = {
         "rt_cd": "0",
-        "output": {"ovrs_ord_psbl_amt": "1961.02", "ord_psbl_frcr_amt": "903.17"},
+        "output": {
+            "ovrs_ord_psbl_amt": "1961.02", "ord_psbl_frcr_amt": "903.17",
+            "sll_ruse_psbl_amt": "1057.85",
+        },
     }
     broker = _broker_with_responses(_PROD_RESPONSE, psamount)
 
     balance = await broker._get_overseas_balance()
 
     assert balance["buying_power"] == Decimal("1961.02")
+    # ...and its parts: orderable 예수금 + reusable sale proceeds
+    assert balance["buying_power_cash"] == Decimal("903.17")
+    assert balance["buying_power_proceeds"] == Decimal("1057.85")
     # 예수금 is unchanged; buying power is reported alongside it
     assert balance["cash"] == Decimal("903.170000")
     psamount_call = broker._session.get.call_args_list[1]
@@ -110,4 +116,6 @@ async def test_buying_power_is_none_when_the_query_fails():
     balance = await broker._get_overseas_balance()
 
     assert balance["buying_power"] is None
+    assert balance["buying_power_cash"] is None
+    assert balance["buying_power_proceeds"] is None
     assert balance["cash"] == Decimal("903.170000")

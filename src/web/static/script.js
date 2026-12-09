@@ -136,6 +136,25 @@ class DashboardWebSocket {
             const el = document.getElementById(id);
             if (el && data.cash_usd !== undefined) el.textContent = this.formatUSD(data.cash_usd);
         }
+        // Buying Power's parts: orderable 예수금 + reusable sale proceeds
+        if (data.buying_power_proceeds_usd !== undefined) {
+            const cashPart = data.buying_power_cash_usd;
+            const salesPart = data.buying_power_proceeds_usd;
+            const parts = document.getElementById('buying-power-parts');
+            if (parts) {
+                parts.hidden = cashPart == null || salesPart == null;
+                const c = document.getElementById('bp-cash-part');
+                const s = document.getElementById('bp-sales-part');
+                if (c && cashPart != null) c.textContent = this.formatUSD(cashPart);
+                if (s && salesPart != null) s.textContent = this.formatUSD(salesPart);
+            }
+            const heroSales = document.getElementById('hero-bp-sales');
+            if (heroSales) {
+                heroSales.hidden = salesPart == null;
+                const v = document.getElementById('hero-bp-sales-value');
+                if (v && salesPart != null) v.textContent = this.formatUSD(salesPart);
+            }
+        }
 
         const usdPnl = document.getElementById('pnl-usd');
         if (usdPnl && data.pnl_usd !== undefined) {

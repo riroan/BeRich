@@ -439,6 +439,11 @@ class DashboardState:
         # settlement-basis 예수금, which lags buys and sells until T+1. None
         # when the broker can't report it; the dashboard then shows a dash.
         self.buying_power_usd: Decimal | None = None
+        # Its two parts as KIS reports them: orderable 외화 예수금
+        # (ord_psbl_frcr_amt) and reusable unsettled sale proceeds
+        # (sll_ruse_psbl_amt). Display only; None when unknown.
+        self.buying_power_cash_usd: Decimal | None = None
+        self.buying_power_proceeds_usd: Decimal | None = None
         # pnl_krw and pnl_usd are derived from the position rows — see the
         # properties below.
         self.daily_pnl: Decimal = Decimal("0")
@@ -1757,6 +1762,10 @@ def create_app() -> FastAPI:
             "cash_ratio_krw": cash_ratio_krw,
             "cash_ratio_usd": cash_ratio_usd,
             "buying_power_usd": buying_power_usd,
+            "buying_power_cash_usd": _usd_or_none(dashboard_state.buying_power_cash_usd),
+            "buying_power_proceeds_usd": _usd_or_none(
+                dashboard_state.buying_power_proceeds_usd
+            ),
             "pnl_krw": float(dashboard_state.pnl_krw),
             "pnl_usd": float(dashboard_state.pnl_usd),
             "daily_pnl": float(dashboard_state.daily_pnl),
@@ -4147,12 +4156,15 @@ def create_app() -> FastAPI:
     return app
 
 
+def _usd_or_none(value) -> float | None:
+    return float(value) if value is not None else None
+
+
 def _buying_power_usd() -> float | None:
     """KIS 주문가능금액 (USD): cash plus unsettled sale proceeds that can be
     reused. None when the broker could not report it; the screen then
     shows a dash next to the separate 예수금 (Cash)."""
-    value = dashboard_state.buying_power_usd
-    return float(value) if value is not None else None
+    return _usd_or_none(dashboard_state.buying_power_usd)
 
 
 def _recent_decisions() -> list[dict]:
@@ -4176,6 +4188,10 @@ def get_dashboard_snapshot() -> dict:
         "cash_krw": float(dashboard_state.cash_krw),
         "cash_usd": float(dashboard_state.cash_usd),
         "buying_power_usd": _buying_power_usd(),
+        "buying_power_cash_usd": _usd_or_none(dashboard_state.buying_power_cash_usd),
+        "buying_power_proceeds_usd": _usd_or_none(
+            dashboard_state.buying_power_proceeds_usd
+        ),
         "pnl_krw": float(dashboard_state.pnl_krw),
         "pnl_usd": float(dashboard_state.pnl_usd),
         "positions": _planned_positions(),

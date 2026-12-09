@@ -17,6 +17,7 @@
                     <div class="hero-stat-label">Buying Power</div>
                     <div class="hero-stat-value" id="hero-buying-power">{{ "${:,.2f}".format(buying_power_usd) if buying_power_usd is not none else "—" }}</div>
                     <div class="hero-stat-sub">Cash <span id="hero-cash">${{ "{:,.2f}".format(cash_usd) }}</span></div>
+                    <div class="hero-stat-sub" id="hero-bp-sales"{% if buying_power_proceeds_usd is none %} hidden{% endif %}>Sales <span id="hero-bp-sales-value">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Positions</div>
@@ -35,6 +36,7 @@
             <div class="card">
                 <div class="label">Buying Power</div>
                 <div class="value small" id="buying-power-usd">{{ "${:,.2f}".format(buying_power_usd) if buying_power_usd is not none else "—" }}</div>
+                <div class="delta dim" id="buying-power-parts"{% if buying_power_cash_usd is none or buying_power_proceeds_usd is none %} hidden{% endif %}>Cash <span id="bp-cash-part">${{ "{:,.2f}".format(buying_power_cash_usd or 0) }}</span> + Sales <span id="bp-sales-part">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></div>
             </div>
             <div class="card">
                 <div class="label">Cash</div>

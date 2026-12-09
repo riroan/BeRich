@@ -232,6 +232,10 @@ class DashboardSyncMixin:
             self.dashboard.balance_usd = balance.get("total_eval", Decimal("0"))
             self.dashboard.cash_usd = balance.get("cash", Decimal("0"))
             self.dashboard.buying_power_usd = balance.get("buying_power")
+            self.dashboard.buying_power_cash_usd = balance.get("buying_power_cash")
+            self.dashboard.buying_power_proceeds_usd = balance.get(
+                "buying_power_proceeds"
+            )
             self._unsettled_usd = balance.get("unsettled", Decimal("0"))
         return balance
 

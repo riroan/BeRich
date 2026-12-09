@@ -311,17 +311,27 @@ class KISBroker:
                 "total_eval": usd_cash + stock_eval + unsettled,
                 "cash": usd_cash,
                 "unsettled": unsettled,
-                "buying_power": await self._get_overseas_buying_power(),
+                **await self._get_overseas_buying_power(),
             }
 
-    async def _get_overseas_buying_power(self) -> Decimal | None:
+    async def _get_overseas_buying_power(self) -> dict:
         """USD amount an order can spend now (해외주식 매수가능금액조회).
 
         Unlike the settlement-basis 예수금, KIS nets in unsettled buys and
         sells. The query is per symbol and price, but the amount is not:
         any NASDAQ symbol at a nominal price reads the account-wide figure.
-        Display only, so None (not an exception) when it can't be read.
+
+        Returns ``buying_power`` (ovrs_ord_psbl_amt, the orderable total)
+        and its two parts for display: ``buying_power_cash``
+        (ord_psbl_frcr_amt, orderable 외화 예수금) and
+        ``buying_power_proceeds`` (sll_ruse_psbl_amt, unsettled sale
+        proceeds a buy may reuse). Each is None when it can't be read.
         """
+        unknown: dict = {
+            "buying_power": None,
+            "buying_power_cash": None,
+            "buying_power_proceeds": None,
+        }
         tr_id = "VTTS3007R" if self.paper_trading else "TTTS3007R"
         endpoint = "/uapi/overseas-stock/v1/trading/inquire-psamount"
         params = {
@@ -332,7 +342,7 @@ class KISBroker:
             "ITEM_CD": "AAPL",
         }
         if self._session is None:
-            return None
+            return unknown
         try:
             async with self._session.get(
                 f"{self.base_url}{endpoint}",
@@ -342,21 +352,28 @@ class KISBroker:
                 data = await resp.json()
         except Exception as e:
             logger.warning(f"Overseas buying power query failed: {e}")
-            return None
+            return unknown
 
         output = data.get("output") if data.get("rt_cd") == "0" else None
         if not isinstance(output, dict):
             logger.warning(
                 f"Overseas buying power unavailable: {data.get('msg1')}"
             )
-            return None
-        logger.info(f"Overseas buying power output: {output}")
-        # ovrs_ord_psbl_amt: 해외주문가능금액 (USD)
-        amount = output.get("ovrs_ord_psbl_amt")
-        try:
-            return Decimal(amount) if amount not in (None, "") else None
-        except ArithmeticError:
-            return None
+            return unknown
+        logger.debug(f"Overseas buying power output: {output}")
+
+        def _amount(key: str) -> Decimal | None:
+            value = output.get(key)
+            try:
+                return Decimal(value) if value not in (None, "") else None
+            except ArithmeticError:
+                return None
+
+        return {
+            "buying_power": _amount("ovrs_ord_psbl_amt"),
+            "buying_power_cash": _amount("ord_psbl_frcr_amt"),
+            "buying_power_proceeds": _amount("sll_ruse_psbl_amt"),
+        }
 
     async def _get_overseas_balance_fallback(self) -> dict:
         """Fail-safe when the present-balance API is unavailable.
