@@ -21,6 +21,10 @@ trading:
 database:
   url: "${DATABASE_URL}"
 
+# Daily Discord briefing at 07:10 KST: fills, P&L, held-back signals, watch list
+briefing:
+  enabled: true
+
 # Data retention — runs daily at 07:30 KST (src/data/retention.py)
 retention:
   tick_days: 30          # price_rsi ticks kept raw; older days fold into daily_close_rsi

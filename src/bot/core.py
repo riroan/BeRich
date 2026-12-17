@@ -10,6 +10,7 @@ from src.core.events import EventBus
 from src.core.types import Market
 from src.broker.base import Broker
 from src.broker.factory import create_broker
+from src.bot import daily_briefing
 from src.data import retention
 from src.data.storage import Storage
 from src.strategy.engine import StrategyEngine
@@ -79,6 +80,7 @@ class TradingBot(
         # thread/loop and reaches the bot only through the shared DB).
         self._config_sync_task: asyncio.Task | None = None
         self._retention_task: asyncio.Task | None = None
+        self._briefing_task: asyncio.Task | None = None
         self._config_sync_interval = 15  # seconds
 
     async def initialize(self) -> None:
@@ -576,6 +578,8 @@ class TradingBot(
         self._config_sync_task = asyncio.create_task(self._config_sync_loop())
         self._runtime_state_task = asyncio.create_task(self._runtime_state_loop())
         self._retention_task = asyncio.create_task(self._retention_loop())
+        if self.config.get("briefing.enabled", True) is not False:
+            self._briefing_task = asyncio.create_task(self._briefing_loop())
 
         logger.info("Trading Bot started")
         logger.info(f"Paper trading: {self.broker.paper_trading}")
@@ -629,6 +633,13 @@ class TradingBot(
             except asyncio.CancelledError:
                 pass
 
+        if self._briefing_task:
+            self._briefing_task.cancel()
+            try:
+                await self._briefing_task
+            except asyncio.CancelledError:
+                pass
+
         if self._retention_task:
             self._retention_task.cancel()
             try:
@@ -665,6 +676,37 @@ class TradingBot(
             await self.notifier.close()
 
         logger.info("Trading Bot stopped")
+
+    async def _briefing_loop(self) -> None:
+        """Send the rule-based daily briefing to Discord once a day."""
+        while self._running:
+            try:
+                now = datetime.now()
+                run_at = retention.next_run(now, daily_briefing.RUN_AT)
+                await asyncio.sleep((run_at - now).total_seconds())
+                if not self._running:
+                    break
+                await self.send_daily_briefing()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Daily briefing failed: {e}")
+
+    async def send_daily_briefing(self) -> bool:
+        """Build the briefing for the last 24h and send it. False when
+        there was nothing to report (a weekend or holiday window) or no
+        notifier."""
+        if not self.notifier:
+            return False
+        briefing = await daily_briefing.collect_briefing(
+            self.storage, self.dashboard, self.notifier,
+        )
+        if briefing.is_empty:
+            logger.info("Daily briefing skipped: no fills or equity snapshots")
+            return False
+        return await self.notifier.send(
+            daily_briefing.format_briefing(briefing), color=0x3498DB,
+        )
 
     async def _retention_loop(self) -> None:
         """Fold old ticks and thin old equity snapshots once a day."""
