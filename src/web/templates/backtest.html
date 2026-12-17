@@ -499,6 +499,19 @@
                 font-size: 15px;
             }
         }
+        @media (min-width: 769px) {
+            /* One input height for text, number, date and select */
+            .bt-row { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+            .bt-field input[type="text"], .bt-field input[type="date"], .bt-field input[type="number"],
+            .bt-field input[type="month"], .bt-field select, .bt-slider-row select {
+                height: 44px; min-height: 44px; margin: 0; box-sizing: border-box; width: 100%; font-family: inherit; font-size: 14px;
+            }
+            .bt-slider-row { min-height: 34px; }
+            /* Keep each rung's label next to its input instead of spreading across the card */
+            .bt-stage-control { justify-content: start; grid-template-columns: 64px 74px; }
+            .bt-stage-row { grid-template-columns: 64px 160px 160px; }
+            .bt-toggle-row { grid-template-columns: auto 180px; justify-content: start; gap: 24px; }
+        }
     </style>
 {% endblock %}
 
@@ -984,6 +997,8 @@
                     height: heights.rsi,
                     timeScale: { timeVisible: true, secondsVisible: false, borderColor: colors.grid },
                 });
+                (window.__charts = window.__charts || []).push(priceChart);
+                (window.__charts = window.__charts || []).push(rsiChart);
                 const rsiPriceFormat = { type: 'price', precision: 1, minMove: 0.1 };
                 rsiSeries = rsiChart.addLineSeries({ color: colors.rsi, lineWidth: 1.5, priceFormat: rsiPriceFormat });
                 oversoldLine = rsiChart.addLineSeries({ color: colors.oversold, lineWidth: 1, lineStyle: 2, priceFormat: rsiPriceFormat });

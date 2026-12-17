@@ -93,7 +93,7 @@
                         <td data-label="Price">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</td>
                         <td data-label="Qty">{{ log.quantity }}</td>
                         <td data-label="RSI">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</td>
-                        <td data-label="Result" class="{{ 'positive' if log.result == 'success' else 'negative' }}">{{ log.result }}</td>
+                        <td data-label="Result" class="{{ 'result-ok' if log.result == 'success' else 'result-fail' }}">{{ log.result }}</td>
                         <td data-label="P&L" class="{{ 'positive' if log.pnl is not none and log.pnl >= 0 else ('negative' if log.pnl is not none else '') }}">
                             {% if log.pnl is not none %}{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}{% else %}-{% endif %}
                         </td>

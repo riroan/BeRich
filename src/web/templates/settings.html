@@ -598,7 +598,7 @@
                 <div class="strategy-meta-top">
                     <div class="strategy-meta-title">
                         <span class="strategy-meta-label">Strategy</span>
-                        <h2>{{ cfg.name|e|replace('_', '_<wbr>')|safe }}</h2>
+                        <h2>{{ cfg.name.split('_')|join('_<wbr>'|safe) }}</h2>
                         <input type="text" class="strategy-name-input" value="{{ cfg.name }}"
                             maxlength="100" pattern="[A-Za-z0-9_-]+" spellcheck="false"
                             aria-label="{{ cfg.name }} name">

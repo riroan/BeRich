@@ -56,6 +56,7 @@
                     timeScale: { borderColor: colors.grid },
                 });
 
+                (window.__charts = window.__charts || []).push(chart);
                 const rsiSeries = chart.addLineSeries({
                     color: colors.rsi, lineWidth: 2,
                     priceFormat: { type: 'price', precision: 1, minMove: 0.1 },

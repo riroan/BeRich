@@ -734,30 +734,33 @@ function initSwipeNav() {
 
 // ===================== Chart Theme Detection =====================
 function initChartTheme() {
+    // Pages push each lightweight-chart they create onto window.__charts
+    // (their scripts run before this file). Charts are built with the dark
+    // palette, so repaint them for the light theme and on theme changes.
     const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+    const charts = window.__charts = window.__charts || [];
 
-    function applyChartTheme(isLight) {
-        document.querySelectorAll('[data-chart]').forEach(el => {
-            if (el._chart) {
-                el._chart.applyOptions({
-                    layout: {
-                        background: { color: isLight ? '#f8fafc' : '#0f172a' },
-                        textColor: isLight ? '#64748b' : '#94a3b8',
-                    },
-                    grid: {
-                        vertLines: { color: isLight ? '#e2e8f0' : '#1e293b' },
-                        horzLines: { color: isLight ? '#e2e8f0' : '#1e293b' },
-                    },
-                });
-            }
-        });
+    function apply(chart) {
+        const isLight = mq ? mq.matches : false;
+        const line = isLight ? '#e2e8f0' : '#1e293b';
+        try {
+            chart.applyOptions({
+                layout: {
+                    background: { color: isLight ? '#f8fafc' : '#0f172a' },
+                    textColor: isLight ? '#64748b' : '#94a3b8',
+                },
+                grid: { vertLines: { color: line }, horzLines: { color: line } },
+                rightPriceScale: { borderColor: line },
+                timeScale: { borderColor: line },
+            });
+        } catch (e) { /* chart already removed */ }
     }
 
-    applyChartTheme(mq ? mq.matches : false);
-
-    if (mq) {
-        mq.addEventListener('change', event => {
-            applyChartTheme(event.matches);
-        });
-    }
+    charts.forEach(apply);
+    charts.push = function (chart) {
+        Array.prototype.push.call(this, chart);
+        apply(chart);
+        return this.length;
+    };
+    if (mq) mq.addEventListener('change', () => charts.forEach(apply));
 }

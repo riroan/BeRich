@@ -760,7 +760,7 @@ body {
    RSI grid into ~40% width, so a growing symbol count wrapped it into many
    rows and grid row-stretch dragged the Positions card's height along with
    it. Stacked so each gets the full width to lay out in fewer rows. */
-.two-col { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .summary-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .panel { background: var(--surface); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
@@ -3898,4 +3898,29 @@ body { word-break: keep-all; overflow-wrap: break-word; }
     /* The add form wraps to two lines rather than squeezing its selects */
     .sym-add-form .form-field { min-width: 160px; }
     .sym-add-form .form-field-wide { min-width: 320px; }
+}
+
+/* ===================== Desktop polish ===================== */
+.result-ok { color: var(--emerald); }
+.result-fail { color: var(--red); }
+
+@media (min-width: 769px) {
+    /* As many RSI tiles per row as fit, so the grid never spills out of its column */
+    .rsi-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+    .rsi-item { min-width: 0; }
+
+    /* Analytics headings match the section titles on the other pages */
+    .analytics-card h2,
+    .analytics-symbols-title {
+        font-size: 16px;
+        font-weight: 600;
+        text-transform: none;
+        margin-bottom: 16px;
+    }
+}
+
+@media (prefers-color-scheme: light) {
+    /* "Past the second rung" must read stronger, not paler, on a light card */
+    .rsi-item.near-buy .rsi-value.rsi-danger { color: #991b1b !important; }
+    .rsi-item.near-sell .rsi-value.rsi-danger { color: #1e3a8a !important; }
 }

@@ -125,7 +125,7 @@
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Win Rate</span>
-                <span class="analytics-stat-value {{ 'positive' if daily_report.win_rate >= 50 else 'negative' }}" id="report-winrate">
+                <span class="analytics-stat-value {{ ('positive' if daily_report.win_rate >= 50 else 'negative') if daily_report.total_trades else '' }}" id="report-winrate">
                     {{ "{:.1f}%".format(daily_report.win_rate) }}
                 </span>
             </div>
@@ -137,19 +137,19 @@
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Total P&amp;L</span>
-                <span class="analytics-stat-value {{ 'positive' if daily_report.total_pnl >= 0 else 'negative' }}" id="report-pnl">
+                <span class="analytics-stat-value {{ 'positive' if daily_report.total_pnl > 0 else ('negative' if daily_report.total_pnl < 0 else '') }}" id="report-pnl">
                     {{ money0(daily_report.total_pnl, true) }}
                 </span>
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Avg Win</span>
-                <span class="analytics-stat-value positive" id="report-avgwin">
+                <span class="analytics-stat-value {{ 'positive' if daily_report.avg_win > 0 else '' }}" id="report-avgwin">
                     {{ money0(daily_report.avg_win, true) }}
                 </span>
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Avg Loss</span>
-                <span class="analytics-stat-value negative" id="report-avgloss">
+                <span class="analytics-stat-value {{ 'negative' if daily_report.avg_loss < 0 else '' }}" id="report-avgloss">
                     {{ money0(daily_report.avg_loss) }}
                 </span>
             </div>
@@ -379,10 +379,10 @@
             if (periodEl) periodEl.textContent = (start === end) ? start : `${start} ~ ${end}`;
 
             setMetricText('report-trades', data.total_trades, '');
-            setMetricText('report-winrate', `${data.win_rate.toFixed(1)}%`, data.win_rate >= 50 ? 'positive' : 'negative');
+            setMetricText('report-winrate', `${data.win_rate.toFixed(1)}%`, data.total_trades ? (data.win_rate >= 50 ? 'positive' : 'negative') : '');
             setMetricText('report-wl', `${data.winning_trades} / ${data.losing_trades}`, '');
-            setMetricText('report-pnl', formatMoney(data.total_pnl, true), data.total_pnl >= 0 ? 'positive' : 'negative');
-            setMetricText('report-avgwin', formatMoney(data.avg_win, true), 'positive');
+            setMetricText('report-pnl', formatMoney(data.total_pnl, true), data.total_pnl > 0 ? 'positive' : (data.total_pnl < 0 ? 'negative' : ''));
+            setMetricText('report-avgwin', formatMoney(data.avg_win, true), data.avg_win > 0 ? 'positive' : '');
             setMetricText('report-avgloss', formatMoney(data.avg_loss), data.avg_loss < 0 ? 'negative' : '');
 
             let pfText = '-';

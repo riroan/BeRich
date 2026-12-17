@@ -236,8 +236,8 @@
                         {% for log in symbol_trades %}
                         <tr class="{{ log.action }}">
                             <td class="time full-width" data-label="Time">{{ log.timestamp }}</td>
-                            <td class="action {{ log.action }}" data-label="Action">{{ action_label(log.action) }}</td>
-                            <td class="number" data-label="Price">{{ "{:,.2f}".format(log.price) }}</td>
+                            <td data-label="Action"><span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span></td>
+                            <td class="number" data-label="Price">{% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</td>
                             <td class="number" data-label="Qty">{{ log.quantity }}</td>
                             <td class="number" data-label="RSI">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</td>
                             <td class="number {{ 'positive' if log.pnl_pct is not none and log.pnl_pct >= 0 else ('negative' if log.pnl_pct is not none else '') }}" data-label="P&L">
@@ -341,6 +341,7 @@
             },
         });
 
+        (window.__charts = window.__charts || []).push(priceChart);
         const priceSeries = priceChart.addLineSeries({
             color: colors.up,
             lineWidth: 2,
@@ -426,6 +427,7 @@
             priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
         });
 
+        (window.__charts = window.__charts || []).push(rsiChart);
         // RSI reference lines at this symbol's next buy / sell rungs
         const RSI_BUY_LINE = {{ rsi_buy_line if rsi_buy_line is not none else 35 }};
         const RSI_SELL_LINE = {{ rsi_sell_line if rsi_sell_line is not none else 65 }};

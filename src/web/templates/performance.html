@@ -223,6 +223,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                 },
             });
 
+            (window.__charts = window.__charts || []).push(chart);
             // USD equity line (분봉: fine-grained snapshots) + daily candles (일봉)
             const usdSeries = chart.addLineSeries({
                 color: colors.line,
