@@ -60,7 +60,7 @@
                 </span>
             </div>
             {% if unassigned %}
-            <p class="alloc-note" hidden>섹터 미지정 {{ unassigned }}종목 — <a href="/symbols">Symbols에서 입력</a>하면 여기 반영돼요.</p>
+            <p class="alloc-note" hidden>{{ unassigned }} symbols have no sector. <a href="/symbols">Set it in Symbols</a> to see them here.</p>
             {% endif %}
             <div class="alloc-wrap">
                 <canvas id="pieChart" width="240" height="240" tabindex="0" role="img" aria-label="Portfolio allocation chart"></canvas>

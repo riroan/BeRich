@@ -457,6 +457,10 @@
             .form-actions .save-status:empty {
                 display: none;
             }
+            /* A long strategy name was cut off in its rename box */
+            .strategy-name-input { max-width: none; font-size: 14px; padding: 8px 10px; }
+            /* Edit / Save take a full row; Backtest and Delete share the next */
+            .form-actions .btn-edit, .form-actions .btn-save { grid-column: 1 / -1; order: -1; }
             .form-actions .btn {
                 min-width: 0;
                 min-height: 44px;
@@ -594,7 +598,7 @@
                 <div class="strategy-meta-top">
                     <div class="strategy-meta-title">
                         <span class="strategy-meta-label">Strategy</span>
-                        <h2>{{ cfg.name }}</h2>
+                        <h2>{{ cfg.name|e|replace('_', '_<wbr>')|safe }}</h2>
                         <input type="text" class="strategy-name-input" value="{{ cfg.name }}"
                             maxlength="100" pattern="[A-Za-z0-9_-]+" spellcheck="false"
                             aria-label="{{ cfg.name }} name">

@@ -164,6 +164,12 @@
 
         @media (max-width: 768px) {
             .page-backtest .section-title { display: none; }
+            /* The title text goes, but its strategy switch must stay: it is
+               the only way to pick HA / RSI+HA or open the portfolio run. */
+            .page-backtest .section-title.bt-title-row { display: block; margin: 0 0 10px; }
+            .page-backtest .bt-title-row > span:first-child { display: none; }
+            .page-backtest .bt-title-row .chart-tf-toggle { display: flex; width: 100%; }
+            .page-backtest .bt-title-row .chart-tf-btn { flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 40px; white-space: nowrap; }
             .page-backtest section { margin: 0; }
             .page-backtest .bt-panel {
                 background: transparent;
@@ -502,8 +508,8 @@
             <span>Backtest — <span id="bt-strategy-label">RSI Mean Reversion</span></span>
             <div class="chart-tf-toggle" role="group" aria-label="Backtest strategy">
                 <button type="button" class="chart-tf-btn active" data-strategy="rsi" aria-pressed="true">RSI</button>
-                <button type="button" class="chart-tf-btn" data-strategy="ha" aria-pressed="false" title="하이킨아시 전환 매매" aria-label="하이킨아시">HA</button>
-                <button type="button" class="chart-tf-btn" data-strategy="rsi_ha" aria-pressed="false" title="RSI 조건과 하이킨아시 양봉이 동시에 성립할 때만 매수">RSI+HA</button>
+                <button type="button" class="chart-tf-btn" data-strategy="ha" aria-pressed="false" title="Heikin-Ashi flip" aria-label="Heikin-Ashi">HA</button>
+                <button type="button" class="chart-tf-btn" data-strategy="rsi_ha" aria-pressed="false" title="Buys only when the RSI rule and a bullish Heikin-Ashi candle agree">RSI+HA</button>
                 <a class="chart-tf-btn" href="/backtest/portfolio" style="text-decoration:none;" title="Several symbols on one account">Portfolio</a>
             </div>
         </div>
@@ -709,7 +715,7 @@
                         <h2>Chart</h2>
                         <div class="chart-tf-toggle bt-chart-toggle" role="group" aria-label="Price chart style">
                             <button type="button" class="chart-tf-btn active" data-chart="line" aria-pressed="true">Line</button>
-                            <button type="button" class="chart-tf-btn" data-chart="ha" aria-pressed="false" title="하이킨아시 캔들" aria-label="하이킨아시">HA</button>
+                            <button type="button" class="chart-tf-btn" data-chart="ha" aria-pressed="false" title="Heikin-Ashi candles" aria-label="Heikin-Ashi">HA</button>
                         </div>
                     </div>
                     <div class="bt-chart-stack">
@@ -1092,12 +1098,12 @@
 
             function errorMessage(error) {
                 const map = {
-                    'ticker_not_found': '티커를 찾을 수 없습니다 (심볼/마켓을 확인하세요)',
-                    'data_source_timeout': '데이터 소스 응답이 느립니다 (10초 초과). 잠시 후 다시 시도하세요.',
-                    'market_invalid': '잘못된 마켓 입력입니다',
-                    'internal_error': '내부 오류가 발생했습니다',
+                    'ticker_not_found': 'No price data found. Check the symbol and market.',
+                    'data_source_timeout': 'The data source took over 10 seconds. Try again shortly.',
+                    'market_invalid': 'Unknown market.',
+                    'internal_error': 'The backtest failed. Check the server log.',
                 };
-                return map[error] || ('오류: ' + error);
+                return map[error] || ('Error: ' + error);
             }
 
             function fmtPct(n) {
@@ -1330,8 +1336,8 @@
                 const label = btn.querySelector('.bt-run-label');
                 const originalText = label ? label.textContent : btn.textContent;
                 btn.disabled = true;
-                if (label) label.textContent = '분석 중...';
-                else btn.textContent = '분석 중...';
+                if (label) label.textContent = 'Running…';
+                else btn.textContent = 'Running…';
 
                 try {
                     const reqBody = buildRequest();
@@ -1351,9 +1357,9 @@
                                 : String(data.detail);
                             showError(msg);
                         } else if (resp.status === 429) {
-                            showError('요청이 너무 잦습니다 (분당 10회 제한). 잠시 후 다시 시도하세요.');
+                            showError('Too many requests (10 per minute). Try again shortly.');
                         } else if (resp.status === 401) {
-                            showError('로그인이 필요합니다.');
+                            showError('Please log in again.');
                         } else {
                             showError(errorMessage(data.error || 'internal_error'));
                         }
@@ -1362,7 +1368,7 @@
                     }
                     renderResults(data);
                 } catch (e) {
-                    showError('네트워크 오류: ' + e.message);
+                    showError('Network error: ' + e.message);
                 } finally {
                     btn.disabled = false;
                     if (label) label.textContent = originalText;

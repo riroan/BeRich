@@ -106,12 +106,12 @@
 
             <!-- Capital Gains Tax (해외주식 양도소득세) -->
             <section class="perf-panel">
-                <div class="section-title">Capital Gains Tax<span class="info-dot" tabindex="0" role="button" aria-label="How this is calculated" data-tip="해외주식 양도소득세 (국내주식은 일반투자자 비과세)
-① 실현손익 = Σ(매도 손익 × 체결일 환율)
-② 과세표준 = max(① − 2,500,000원, 0)
-③ 세액 = ② × 22% (양도세 20% + 지방소득세 2%)
-손실은 이익과 상계, 이월공제 없음
-표시 금액은 ③을 FX Rate로 나눈 달러 환산값">?</span></div>
+                <div class="section-title">Capital Gains Tax<span class="info-dot" tabindex="0" role="button" aria-label="How this is calculated" data-tip="Korean capital gains tax on overseas stocks
+① Realized P&L = Σ(sell P&L × FX rate on the fill date)
+② Tax base = max(① − ₩2,500,000, 0)
+③ Tax = ② × 22% (20% + 2% local income tax)
+Losses offset gains; nothing carries over
+The amount shown is ③ converted back at FX Rate">?</span></div>
                 <div class="table-wrap">
                     <table class="center-table mobile-cards">
                         <thead>
@@ -494,7 +494,7 @@
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     location.reload();
                 } catch (err) {
-                    errEl.textContent = '저장 실패: ' + err.message;
+                    errEl.textContent = 'Save failed: ' + err.message;
                     errEl.hidden = false;
                 }
             });

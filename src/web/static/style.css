@@ -3822,3 +3822,56 @@ select option { background: var(--surface); color: var(--text); }
         text-overflow: ellipsis;
     }
 }
+
+
+/* ===================== Mobile audit: iPhone 16 Pro (402px) ============== */
+/* Korean breaks at spaces, not inside a word ("물타기 보/류"). Long Latin
+   tokens (strategy names) still break rather than overflow. */
+body { word-break: keep-all; overflow-wrap: break-word; }
+.activity-detail { text-wrap: balance; }
+.strategy-meta-title h2 { overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+    /* Risk alerts: label over message, each on one line */
+    .alert { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; }
+    .alert + .alert { margin-top: 8px; }
+    .alert-type { white-space: nowrap; font-size: 11px; letter-spacing: .3px; }
+    .alert-message { font-size: 13px; }
+
+    /* Symbols: a two-line card. Line 1: ticker, market, OFF, max weight.
+       Line 2: company name and sector in full. Every card has both lines,
+       so they are all the same height and nothing is cut to "Alphabet Cl…". */
+    .strategy-group .sym-row {
+        flex-wrap: wrap; position: relative;
+        column-gap: 8px; row-gap: 3px;
+        padding-right: 86px; min-height: 64px;
+    }
+    .strategy-group .sym-row > :not(.sym-summary):not(.sym-fields) { flex-shrink: 1; }
+    .strategy-group .sym-row::after { content: ""; order: 5; flex-basis: 100%; height: 0; }
+    .strategy-group .sym-row .sym-badge { order: 1; }
+    .strategy-group .sym-row .market-badge { order: 2; }
+    .strategy-group .sym-row .sym-off-badge { order: 3; }
+    .sym-summary { display: contents; }
+    .sym-sum-weight { order: 4; margin-left: auto; font-size: 13px; }
+    .strategy-group .sym-row .sym-name {
+        order: 6; display: block; margin-left: 0; max-width: none;
+        flex: 0 1 auto; min-width: 0; font-size: 12px;
+    }
+    .strategy-group .sym-row .sym-name:empty { display: none; }
+    .sym-sum-sector {
+        order: 7; margin-left: auto; max-width: none;
+        flex: 0 1 auto; min-width: 0;
+        font-size: 12px; color: var(--text-muted);
+    }
+    .strategy-group .sym-row .sym-name:empty ~ .sym-summary .sym-sum-sector { margin-left: 0; }
+    .strategy-group .sym-row .sym-edit-btn {
+        order: 8; position: absolute; right: 14px; top: 50%;
+        transform: translateY(-50%);
+    }
+    .strategy-group .sym-row .sym-fields { order: 9; }
+
+    /* The floating + button sat on top of the last row's controls (the
+       Delete button in Settings, the last Edit in Symbols). Leave room to
+       scroll them clear of it. */
+    main:has(.sym-fab)::after { content: ""; display: block; height: 72px; }
+}

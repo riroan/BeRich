@@ -177,7 +177,7 @@
                     <div class="chart-tf-toggle" role="group" aria-label="Chart mode">
                         <button type="button" class="chart-tf-btn active" data-tf="tick" aria-pressed="true">Intraday</button>
                         <button type="button" class="chart-tf-btn" data-tf="daily" aria-pressed="false">Daily</button>
-                        <button type="button" class="chart-tf-btn" data-tf="ha" aria-pressed="false" title="하이킨아시 (일봉 기준)" aria-label="하이킨아시">HA</button>
+                        <button type="button" class="chart-tf-btn" data-tf="ha" aria-pressed="false" title="Heikin-Ashi (daily)" aria-label="Heikin-Ashi">HA</button>
                     </div>
                 </div>
                 <div class="symbol-chart-stack">
@@ -543,6 +543,15 @@
             })).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
         }
 
+        // A marker older than the first loaded tick has no bar to sit on:
+        // the chart pins it to the left edge, where they pile up with their
+        // labels cut off. Show only the ones inside the loaded range.
+        function tickMarkersInRange() {
+            if (!priceData.length) return [];
+            const first = priceData[0].time;
+            return tickMarkers.filter(m => m.time >= first);
+        }
+
         async function fetchPage(before = null) {
             let url = `/api/symbol/${symbol}/history?limit=${PAGE_SIZE}`;
             if (before) url += `&before=${encodeURIComponent(before)}`;
@@ -566,7 +575,7 @@
 
                     if (data.trade_points && data.trade_points.length > 0) {
                         tickMarkers = buildTradeMarkers(data.trade_points, parseTime);
-                        if (timeframe === 'tick') priceSeries.setMarkers(tickMarkers);
+                        if (timeframe === 'tick') priceSeries.setMarkers(tickMarkersInRange());
                     }
 
                     priceChart.timeScale().fitContent();
@@ -648,7 +657,7 @@
 
                 if (data.trade_points && data.trade_points.length > 0) {
                     tickMarkers = buildTradeMarkers(data.trade_points, parseTime);
-                    priceSeries.setMarkers(tickMarkers);
+                    priceSeries.setMarkers(tickMarkersInRange());
                 }
 
                 if (data.rsi && data.rsi.length > 0) {
@@ -807,7 +816,7 @@
                 dailySeries.setData([]);
                 dailySeries.setMarkers([]);
                 priceSeries.setData(priceData);
-                priceSeries.setMarkers(tickMarkers);
+                priceSeries.setMarkers(tickMarkersInRange());
                 rsiSeries.setData(rsiData);
                 applyRsiReferenceLines();
                 stabilizeCharts(true);
