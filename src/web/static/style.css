@@ -3875,3 +3875,27 @@ body { word-break: keep-all; overflow-wrap: break-word; }
        scroll them clear of it. */
     main:has(.sym-fab)::after { content: ""; display: block; height: 72px; }
 }
+
+
+/* ===================== Symbols, desktop: nothing cut off ================ */
+/* The sector and strategy selects cut their own text ("NASDAQ_RSI_Me",
+   "커뮤니케이션 서비") and squeezed the company name to "Alphabet Cl…". */
+.form-field-wide { flex: 2.6; min-width: 240px; }
+@media (min-width: 1100px) {
+    .sym-row .sym-name { max-width: 200px; }
+    .sym-sector { width: 160px; }
+    /* Sized to its longest option, so every row gets the same width */
+    .sym-strategy { width: auto; min-width: 140px; max-width: 230px; }
+}
+/* Narrow desktop / tablet: one line cannot hold it all, so the controls
+   drop to a second line instead of being cut. */
+@media (min-width: 769px) and (max-width: 1099px) {
+    .sym-row { flex-wrap: wrap; row-gap: 8px; }
+    .sym-row .sym-name { max-width: 240px; }
+    .sym-controls { flex-basis: 100%; justify-content: flex-end; margin-left: 0; }
+    .sym-sector { width: 176px; }
+    .sym-strategy { width: auto; min-width: 140px; max-width: 320px; }
+    /* The add form wraps to two lines rather than squeezing its selects */
+    .sym-add-form .form-field { min-width: 160px; }
+    .sym-add-form .form-field-wide { min-width: 320px; }
+}

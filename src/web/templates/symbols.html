@@ -23,11 +23,11 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="form-field">
+                <div class="form-field form-field-wide">
                     <label for="strategy-select">Strategy</label>
-                    <select id="strategy-select">
+                    <select id="strategy-select" onchange="syncMarketToStrategy()">
                         {% for s in strategies %}
-                        <option value="{{ s.name }}">{{ s.name }}</option>
+                        <option value="{{ s.name }}" data-market="{{ (s.market or '')|lower }}">{{ s.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -157,6 +157,18 @@
             status.textContent = message;
             status.className = `form-status ${type}`;
         }
+
+        // The Market box opened on the first option (KRX) whatever the
+        // strategy. Default it to the chosen strategy's market; the user
+        // can still pick another, since a strategy may hold several.
+        function syncMarketToStrategy() {
+            const strategy = document.getElementById('strategy-select');
+            const market = document.getElementById('market-select');
+            if (!strategy || !market) return;
+            const wanted = (strategy.selectedOptions[0] || {}).dataset?.market;
+            if (wanted && [...market.options].some(o => o.value === wanted)) market.value = wanted;
+        }
+        syncMarketToStrategy();
 
         async function addSymbol() {
             const input = document.getElementById('symbol-input');
