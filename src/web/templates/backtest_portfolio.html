@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+
+{% block title %}Portfolio Backtest - BeRich Dashboard{% endblock %}
+
+{% block head_extra %}
+    <script src="/static/lightweight-charts.js"></script>
+    <style>
+        .pb-form { display: flex; flex-direction: column; gap: 16px; }
+        .pb-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+        .pb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .pb-field label { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; }
+        .pb-field input, .pb-rows input, .pb-rows select {
+            background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
+            color: var(--text); padding: 8px 10px; font: inherit; min-height: 40px;
+            width: 100%; min-width: 0; box-sizing: border-box;
+        }
+        .pb-field input:focus, .pb-rows input:focus, .pb-rows select:focus { outline: none; border-color: var(--blue); }
+        .pb-num { text-align: right; font-variant-numeric: tabular-nums; }
+        .pb-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+        .pb-check input { width: 16px; height: 16px; accent-color: var(--blue); }
+        .pb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .pb-btn {
+            background: var(--card); color: var(--text); border: 1px solid var(--border);
+            border-radius: 18px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+            cursor: pointer; min-height: 40px;
+        }
+        .pb-btn:hover { border-color: var(--blue); }
+        .pb-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; padding: 10px 24px; }
+        .pb-btn:disabled { opacity: .5; cursor: wait; }
+        .pb-count { color: var(--dim); font-size: 13px; margin-left: auto; }
+        .pb-rows { display: flex; flex-direction: column; gap: 6px; }
+        .pb-row, .pb-row-head {
+            display: grid; gap: 8px; align-items: center;
+            grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.8fr) 40px;
+        }
+        .pb-row-head { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; padding: 0 2px; }
+        .pb-remove {
+            width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--card);
+            background: transparent; color: var(--dim); cursor: pointer; font-size: 18px; line-height: 1;
+        }
+        .pb-remove:hover { color: var(--red); border-color: var(--red); }
+        .pb-rows .pb-held .pb-symbol { border-left: 3px solid var(--blue); }
+        .pb-results .panel + .panel { margin-top: 12px; }
+        .pb-note { font-size: 12px; color: var(--dim); line-height: 1.5; }
+        .pb-error { color: var(--red); font-size: 13px; display: none; }
+        .pb-error.shown { display: block; }
+        .pb-results { display: none; }
+        .pb-results.shown { display: block; }
+        .pb-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+        .pb-cards .card { margin: 0; }
+        .pb-chart { width: 100%; height: 360px; }
+        .pb-legend { display: flex; gap: 16px; font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+        .pb-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+        .pb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .pb-table th, .pb-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--card); white-space: nowrap; }
+        .pb-table th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; font-weight: 600; }
+        .pb-table th:first-child, .pb-table td:first-child { text-align: left; font-weight: 600; }
+        .pb-table-wrap { overflow-x: auto; }
+        @media (max-width: 768px) {
+            .pb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+            .pb-grid .pb-wide { grid-column: 1 / -1; }
+            .pb-row, .pb-row-head { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, .7fr) 36px; }
+            .pb-row .pb-strategy { grid-column: 1 / 4; grid-row: 2; }
+            .pb-row .pb-remove { width: 36px; grid-row: 1 / 3; height: 100%; }
+            .pb-row-head span:nth-child(4) { display: none; }
+            .pb-row { padding-bottom: 6px; border-bottom: 1px solid var(--card); }
+            .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+            .pb-chart { height: 260px; }
+            .pb-count { margin-left: 0; width: 100%; }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+        <header class="page-mobile-title"><h1>Portfolio Backtest</h1></header>
+        <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <span>Backtest — Portfolio</span>
+            <div class="chart-tf-toggle" role="group" aria-label="Backtest mode">
+                <a class="chart-tf-btn" href="/backtest" style="text-decoration:none;">Single</a>
+                <span class="chart-tf-btn active" aria-current="page">Portfolio</span>
+            </div>
+        </div>
+
+        <section>
+            <div class="panel">
+                <form class="pb-form" onsubmit="return false;">
+                    <div class="pb-grid">
+                        <div class="pb-field">
+                            <label for="pb-start">Start</label>
+                            <input type="date" id="pb-start">
+                        </div>
+                        <div class="pb-field">
+                            <label for="pb-end">End</label>
+                            <input type="date" id="pb-end">
+                        </div>
+                        <div class="pb-field pb-wide">
+                            <label for="pb-capital">Initial Capital</label>
+                            <input type="text" inputmode="numeric" id="pb-capital" class="pb-num" value="10,000">
+                        </div>
+                        <div class="pb-field">
+                            <label for="pb-commission" title="Charged on every fill, as a percent of its value">Fee %</label>
+                            <input type="number" id="pb-commission" class="pb-num" value="0" min="0" max="5" step="0.01">
+                        </div>
+                        <div class="pb-field">
+                            <label for="pb-slippage" title="Each fill is this much worse than the price it triggered at">Slippage %</label>
+                            <input type="number" id="pb-slippage" class="pb-num" value="0" min="0" max="5" step="0.01">
+                        </div>
+                    </div>
+
+                    <label class="pb-check" title="Check stop loss and take profit against each day's low and high, as the bot checks them on every tick. Off: on the close only.">
+                        <input type="checkbox" id="pb-intrabar" checked>
+                        <span>Intraday stop / take profit</span>
+                    </label>
+
+                    <div class="pb-toolbar">
+                        <button type="button" class="pb-btn" id="pb-load">Load my portfolio</button>
+                        <button type="button" class="pb-btn" id="pb-add">+ Add symbol</button>
+                        <button type="button" class="pb-btn" id="pb-clear">Clear</button>
+                        <span class="pb-count" id="pb-count"></span>
+                    </div>
+
+                    <div class="pb-rows">
+                        <div class="pb-row-head">
+                            <span>Symbol</span><span>Market</span><span>Max weight %</span><span>Strategy</span><span></span>
+                        </div>
+                        <div id="pb-rows"></div>
+                    </div>
+                    <div class="pb-note">
+                        Each symbol trades by its saved strategy's current settings and is capped at its max weight of the account.
+                        All symbols share one cash balance, so a buy can be cut short when the cash runs out, as in live trading.
+                        Rows with a blue edge are positions you hold now.
+                    </div>
+
+                    <div>
+                        <button type="button" class="pb-btn primary" id="pb-run">Run Portfolio Backtest</button>
+                    </div>
+                    <div class="pb-error" id="pb-error"></div>
+                </form>
+            </div>
+        </section>
+
+        <section class="pb-results" id="pb-results">
+            <div class="panel">
+                <div class="pb-cards">
+                    <div class="card"><div class="label">RETURN</div><div class="value small" id="pb-return"></div></div>
+                    <div class="card"><div class="label">EQUAL-WEIGHT B&amp;H</div><div class="value small" id="pb-bench"></div></div>
+                    <div class="card"><div class="label">ALPHA</div><div class="value small" id="pb-alpha"></div></div>
+                    <div class="card"><div class="label">MAX DRAWDOWN</div><div class="value small" id="pb-mdd"></div></div>
+                    <div class="card"><div class="label">TRADES</div><div class="value small" id="pb-trades"></div><div class="delta dim" id="pb-trades-sub"></div></div>
+                    <div class="card"><div class="label">AVG INVESTED</div><div class="value small" id="pb-invested"></div><div class="delta dim" id="pb-fees"></div></div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="pb-legend">
+                    <span><i style="background:#3b82f6"></i>Portfolio</span>
+                    <span><i style="background:#94a3b8"></i>Equal-weight buy &amp; hold</span>
+                </div>
+                <div class="pb-chart" id="pb-chart"></div>
+            </div>
+            <div class="panel">
+                <div class="section-title">By Symbol</div>
+                <div class="pb-note" id="pb-skipped" hidden></div>
+                <div class="pb-table-wrap">
+                    <table class="pb-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th><th>Max weight</th><th>P&amp;L</th><th>Contribution</th>
+                                <th>Symbol B&amp;H</th><th>Buys</th><th>Sells</th><th>Stops</th><th>Win rate</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pb-symbols"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <script>
+        (() => {
+            const $ = id => document.getElementById(id);
+            const rowsEl = $('pb-rows');
+            let strategies = [];   // [{name, key}] — saved strategies that can be simulated
+
+            // Dates: the last two years by default
+            const iso = d => d.toISOString().slice(0, 10);
+            const today = new Date();
+            const twoYearsAgo = new Date(today); twoYearsAgo.setFullYear(today.getFullYear() - 2);
+            $('pb-end').value = iso(today);
+            $('pb-start').value = iso(twoYearsAgo);
+
+            const capitalInp = $('pb-capital');
+            const parseCapital = () => {
+                const n = parseInt((capitalInp.value || '').replace(/[^\d]/g, ''), 10);
+                return Number.isFinite(n) ? n : 0;
+            };
+            capitalInp.addEventListener('input', () => {
+                const n = parseCapital();
+                capitalInp.value = n > 0 ? n.toLocaleString() : '';
+            });
+
+            const strategyOptions = selected => strategies.map(s =>
+                `<option value="${escapeAttr(s.name)}"${s.name === selected ? ' selected' : ''}>${escapeHtml(s.name)}</option>`
+            ).join('');
+            function escapeHtml(v) {
+                return String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+            }
+            const escapeAttr = escapeHtml;
+
+            function addRow(item = {}) {
+                const row = document.createElement('div');
+                row.className = 'pb-row' + (item.held ? ' pb-held' : '');
+                const market = (item.market || 'nasdaq').toLowerCase();
+                row.innerHTML = `
+                    <input type="text" class="pb-symbol" aria-label="Symbol" placeholder="AAPL" value="${escapeAttr(item.symbol || '')}">
+                    <select class="pb-market" aria-label="Market">
+                        ${['nasdaq', 'nyse', 'amex', 'krx'].map(m =>
+                            `<option value="${m}"${m === market ? ' selected' : ''}>${m.toUpperCase()}</option>`).join('')}
+                    </select>
+                    <input type="number" class="pb-weight pb-num" aria-label="Max weight percent" min="0.1" max="100" step="0.5" value="${item.weight ?? 20}">
+                    <select class="pb-strategy" aria-label="Strategy">${strategyOptions(item.strategy)}</select>
+                    <button type="button" class="pb-remove" aria-label="Remove symbol">×</button>`;
+                row.querySelector('.pb-remove').addEventListener('click', () => { row.remove(); updateCount(); });
+                row.querySelector('.pb-weight').addEventListener('input', updateCount);
+                rowsEl.appendChild(row);
+                updateCount();
+            }
+
+            function collectItems() {
+                return [...rowsEl.querySelectorAll('.pb-row')].map(row => ({
+                    symbol: row.querySelector('.pb-symbol').value.trim().toUpperCase(),
+                    market: row.querySelector('.pb-market').value,
+                    weight: parseFloat(row.querySelector('.pb-weight').value),
+                    strategy: row.querySelector('.pb-strategy').value,
+                })).filter(i => i.symbol);
+            }
+
+            function updateCount() {
+                const items = collectItems();
+                const sum = items.reduce((a, i) => a + (Number.isFinite(i.weight) ? i.weight : 0), 0);
+                $('pb-count').textContent = items.length
+                    ? `${items.length} symbols · max weights add up to ${sum.toFixed(0)}%`
+                    : '';
+            }
+
+            const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); };
+            const clearError = () => $('pb-error').classList.remove('shown');
+
+            async function loadCurrent(fillRows) {
+                const resp = await fetch('/api/backtest/portfolio/current');
+                if (!resp.ok) throw new Error('load failed');
+                const data = await resp.json();
+                strategies = data.strategies || [];
+                if (!fillRows) return data;
+                rowsEl.innerHTML = '';
+                for (const item of data.items || []) addRow(item);
+                if (!(data.items || []).length) showError('No enabled symbols found in your saved strategies.');
+                return data;
+            }
+
+            $('pb-load').addEventListener('click', async () => {
+                clearError();
+                try { await loadCurrent(true); } catch (e) { showError('Could not load your portfolio.'); }
+            });
+            $('pb-add').addEventListener('click', () => {
+                if (!strategies.length) { showError('Save a strategy in Settings first; each row trades by a saved strategy.'); return; }
+                clearError();
+                addRow({ strategy: strategies[0].name });
+            });
+            $('pb-clear').addEventListener('click', () => { rowsEl.innerHTML = ''; updateCount(); });
+
+            // Strategy names for the row selects, then the bot's portfolio
+            loadCurrent(true).catch(() => {});
+
+            // ---- results ----
+            const pct = (v, signed = true) => `${signed && v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+            const money = v => `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            const signClass = v => (v > 0 ? 'positive' : v < 0 ? 'negative' : '');
+            const setValue = (id, text, v) => {
+                const el = $(id); el.textContent = text;
+                el.className = 'value small ' + (v === undefined ? '' : signClass(v));
+            };
+
+            let chart = null, equitySeries = null, benchSeries = null;
+            function renderChart(result) {
+                const container = $('pb-chart');
+                if (!chart) {
+                    chart = LightweightCharts.createChart(container, {
+                        width: container.clientWidth, height: container.clientHeight,
+                        layout: { background: { color: 'transparent' }, textColor: '#94a3b8' },
+                        grid: { vertLines: { color: 'rgba(148,163,184,.12)' }, horzLines: { color: 'rgba(148,163,184,.12)' } },
+                        rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+                    });
+                    benchSeries = chart.addLineSeries({ color: '#94a3b8', lineWidth: 1.5, priceLineVisible: false });
+                    equitySeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });
+                    window.addEventListener('resize', () => chart.applyOptions({ width: container.clientWidth, height: container.clientHeight }));
+                }
+                equitySeries.setData(result.dates.map((d, i) => ({ time: d, value: result.equity[i] })));
+                benchSeries.setData(result.dates.map((d, i) => ({ time: d, value: result.benchmark[i] })));
+                chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+                chart.timeScale().fitContent();
+            }
+
+            function renderResult(result) {
+                setValue('pb-return', pct(result.total_return_pct), result.total_return_pct);
+                setValue('pb-bench', pct(result.benchmark_return_pct), result.benchmark_return_pct);
+                setValue('pb-alpha', `${result.alpha_pct >= 0 ? '+' : ''}${result.alpha_pct.toFixed(2)}%p`, result.alpha_pct);
+                setValue('pb-mdd', `-${result.max_drawdown_pct.toFixed(2)}%`);
+                setValue('pb-trades', String(result.num_buys + result.num_sells));
+                $('pb-trades-sub').textContent = `${result.num_buys} buys · ${result.num_sells} sells · ${result.num_stop_losses} stops`;
+                setValue('pb-invested', `${result.avg_invested_pct.toFixed(0)}%`);
+                $('pb-fees').textContent = `Fees ${money(result.total_fees)} · Win rate ${result.win_rate_pct.toFixed(0)}%`;
+
+                const rows = [...result.symbols].sort((a, b) => b.pnl - a.pnl);
+                $('pb-symbols').innerHTML = rows.map(s => `
+                    <tr>
+                        <td>${escapeHtml(s.symbol)}</td>
+                        <td>${s.weight_pct.toFixed(0)}%</td>
+                        <td class="${signClass(s.pnl)}">${s.pnl >= 0 ? '+' : ''}${money(s.pnl)}</td>
+                        <td class="${signClass(s.contribution_pct)}">${pct(s.contribution_pct)}</td>
+                        <td class="${signClass(s.buy_hold_return_pct)}">${pct(s.buy_hold_return_pct)}</td>
+                        <td>${s.num_buys}</td><td>${s.num_sells}</td><td>${s.num_stop_losses}</td>
+                        <td>${s.num_sells ? s.win_rate_pct.toFixed(0) + '%' : '-'}</td>
+                    </tr>`).join('');
+
+                const skipped = $('pb-skipped');
+                skipped.hidden = !(result.skipped || []).length;
+                skipped.textContent = skipped.hidden ? '' : `No price data, left out: ${result.skipped.join(', ')}`;
+
+                $('pb-results').classList.add('shown');
+                renderChart(result);
+            }
+
+            const ERRORS = {
+                ticker_not_found: 'No price data for any of these symbols.',
+                strategy_invalid: 'A row uses a strategy that is not saved or cannot be simulated.',
+                market_invalid: 'A row has an unknown market.',
+                internal_error: 'The backtest failed. Check the server log.',
+            };
+
+            $('pb-run').addEventListener('click', async () => {
+                clearError();
+                const items = collectItems();
+                if (!items.length) { showError('Add at least one symbol, or load your portfolio.'); return; }
+                if (items.some(i => !Number.isFinite(i.weight) || i.weight <= 0 || i.weight > 100)) {
+                    showError('Max weight must be between 0 and 100 on every row.'); return;
+                }
+                const btn = $('pb-run');
+                btn.disabled = true; btn.textContent = 'Running…';
+                try {
+                    const resp = await fetch('/api/backtest/portfolio', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            start_date: $('pb-start').value, end_date: $('pb-end').value,
+                            initial_capital: parseCapital(),
+                            commission_pct: parseFloat($('pb-commission').value) || 0,
+                            slippage_pct: parseFloat($('pb-slippage').value) || 0,
+                            intrabar_exits: $('pb-intrabar').checked,
+                            items,
+                        }),
+                    });
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok) {
+                        const detail = Array.isArray(data.detail) ? (data.detail[0] || {}).msg : data.detail;
+                        showError(ERRORS[data.error] || detail || `Request failed (${resp.status})`);
+                        return;
+                    }
+                    renderResult(data);
+                } catch (e) {
+                    showError('Network error while running the backtest.');
+                } finally {
+                    btn.disabled = false; btn.textContent = 'Run Portfolio Backtest';
+                }
+            });
+        })();
+        </script>
+{% endblock %}

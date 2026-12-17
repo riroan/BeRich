@@ -217,6 +217,191 @@ def _clean_prices(df: pd.DataFrame) -> pd.DataFrame:
     return df[close.notna() & (close > 0)]
 
 
+@dataclass
+class _Account:
+    """The money every symbol in a run shares."""
+    capital: float
+    total_fees: float = 0.0
+
+
+class _Book:
+    """One symbol inside a run: its strategy, position and records."""
+
+    def __init__(
+        self, symbol: str, strategy: BacktestStrategy, df: pd.DataFrame,
+        max_weight: float = 1.0,
+    ):
+        self.symbol = symbol
+        self.strategy = strategy
+        self.df = df
+        self.max_weight = max_weight
+        self.pos = Position()
+        strategy.bind(self.pos)
+        self.trades: list[Trade] = []
+        self.buy_events: list[dict] = []   # every BUY at the moment it fires
+        self.last_price: float = 0.0       # latest close seen, for marking
+
+    @property
+    def value(self) -> float:
+        return self.pos.shares * self.last_price
+
+
+def _prepare(
+    df: pd.DataFrame, strategy: BacktestStrategy, start: datetime | None,
+) -> pd.DataFrame:
+    """Clean, add indicators, and keep only the tradable bars."""
+    df = strategy.prepare(_clean_prices(df.copy()))
+    if start is not None and not df.empty:
+        df = df[df.index >= pd.Timestamp(start)]
+    return df
+
+
+def _apply_bar(
+    book: _Book,
+    account: _Account,
+    date,
+    row,
+    account_value,
+    fee: float,
+    slip: float,
+    verbose: bool = False,
+) -> None:
+    """Run one symbol's decisions for one bar against the shared account.
+
+    ``account_value`` is a callable returning the whole account marked to
+    market (cash + every position), which the live sizing reads as the
+    balance.
+    """
+    pos, strategy = book.pos, book.strategy
+    price = row["Close"]
+    book.last_price = float(price)
+
+    for signal in strategy.decide(date, row):
+        base_price = signal.price if signal.price is not None else price
+        if signal.side == "buy":
+            fill_price = base_price * (1 + slip)
+            # Match the live sizing (OrderManager._calculate_buy_quantity):
+            # buy_amount = (account value × max_weight − held value) ×
+            # portion, capped by cash.
+            current_value = pos.shares * price
+            remaining_room = max(
+                account_value() * book.max_weight - current_value, 0,
+            )
+            buy_amount = min(remaining_room * signal.portion, account.capital)
+            shares_to_buy = int(buy_amount / (fill_price * (1 + fee)))
+            if shares_to_buy <= 0:
+                continue
+
+            cost = shares_to_buy * fill_price
+            commission = cost * fee
+            shares_before = pos.shares
+            account.capital -= cost + commission
+            account.total_fees += commission
+            pos.shares += shares_to_buy
+            pos.cost += cost
+            pos.entry_date = date
+            pos.entry_stage = signal.stage
+            book.buy_events.append({
+                "date": date.strftime("%Y-%m-%d"),
+                "price": float(fill_price),
+                "stage": signal.stage,
+            })
+            if verbose:
+                print(
+                    f"[BUY{signal.stage}] {date.strftime('%Y-%m-%d')} | "
+                    f"{fill_price:,.2f} | {signal.portion * 100:.0f}% | "
+                    f"Shares:{shares_to_buy}"
+                )
+            strategy.on_fill(signal, date, fill_price, shares_to_buy, shares_before)
+            continue
+
+        # sell
+        if pos.shares <= 0:
+            continue
+        fill_price = base_price * (1 - slip)
+        avg_price = pos.avg_price
+        pnl_pct = pos.pnl_pct(fill_price)
+        shares_to_sell = int(pos.shares * signal.portion)
+        if shares_to_sell == 0 and pos.shares > 0 and signal.portion > 0:
+            shares_to_sell = 1
+        if shares_to_sell <= 0 and not signal.record_empty_fill:
+            continue
+
+        shares_before = pos.shares
+        proceeds = shares_to_sell * fill_price
+        commission = proceeds * fee
+        account.capital += proceeds - commission
+        account.total_fees += commission
+        pos.cost -= avg_price * shares_to_sell
+        pos.shares -= shares_to_sell
+        if pos.shares == 0:
+            pos.cost = 0.0
+        book.trades.append(Trade(
+            symbol=book.symbol,
+            buy_date=pos.entry_date,
+            buy_price=avg_price,
+            buy_stage=pos.entry_stage,
+            portion=signal.portion,
+            shares=shares_to_sell,
+            sell_date=date,
+            sell_price=fill_price,
+            sell_reason=signal.reason,
+            pnl_pct=pnl_pct,
+        ))
+        if verbose:
+            print(
+                f"[SELL {signal.reason}] {date.strftime('%Y-%m-%d')} | "
+                f"{fill_price:,.2f} | {signal.portion * 100:.0f}% | "
+                f"PnL:{pnl_pct:+.1f}%"
+            )
+        strategy.on_fill(signal, date, fill_price, shares_to_sell, shares_before)
+
+
+def _close_out(
+    book: _Book, account: _Account, date, fee: float, slip: float,
+    verbose: bool = False,
+) -> None:
+    """Sell whatever is still held at the end of the period."""
+    pos = book.pos
+    if pos.shares <= 0:
+        return
+    last_price = book.last_price * (1 - slip)
+    avg_price = pos.avg_price
+    pnl_pct = pos.pnl_pct(last_price)
+    proceeds = pos.shares * last_price
+    commission = proceeds * fee
+    account.capital += proceeds - commission
+    account.total_fees += commission
+    book.trades.append(Trade(
+        symbol=book.symbol,
+        buy_date=pos.entry_date,
+        buy_price=avg_price,
+        buy_stage=pos.entry_stage,
+        portion=1.0,
+        shares=pos.shares,
+        sell_date=date,
+        sell_price=last_price,
+        sell_reason="end_of_period",
+        pnl_pct=pnl_pct,
+    ))
+    if verbose:
+        print(
+            f"[CLOSE] {date.strftime('%Y-%m-%d')} | "
+            f"{last_price:,.2f} | PnL:{pnl_pct:+.1f}%"
+        )
+    pos.shares = 0
+    pos.cost = 0.0
+
+
+def _win_rate(trades: list[Trade]) -> float:
+    """Win rate over the exits the strategy chose. The forced close at the
+    end of the period is bookkeeping, not a decision, so it only counts
+    when it is the only exit there is."""
+    decided = [t for t in trades if t.sell_reason != "end_of_period"] or trades
+    winning = [t for t in decided if t.pnl_pct and t.pnl_pct > 0]
+    return len(winning) / len(decided) * 100 if decided else 0.0
+
+
 def run_simulation(
     df: pd.DataFrame,
     symbol: str,
@@ -243,151 +428,35 @@ def run_simulation(
     Returns the full result dict including timeseries for chart rendering.
     Pure function — no I/O, no prints unless verbose=True.
     """
-    df = strategy.prepare(_clean_prices(df.copy()))
-    if start is not None and not df.empty:
-        df = df[df.index >= pd.Timestamp(start)]
+    df = _prepare(df, strategy, start)
     if df.empty:
         return _empty_result(symbol, initial_capital)
 
-    pos = Position()
-    strategy.bind(pos)
-
     fee = commission_pct / 100.0
     slip = slippage_pct / 100.0
-    capital = initial_capital
-    total_fees = 0.0
-    trades: list[Trade] = []
-    buy_events: list[dict] = []   # every BUY at the moment it fires
+    account = _Account(capital=initial_capital)
+    book = _Book(symbol, strategy, df, max_weight)
     # End-of-day account value high-water mark, for the max drawdown
     peak_value = float(initial_capital)
     max_drawdown = 0.0
 
+    def account_value() -> float:
+        return account.capital + book.value
+
     for date, row in df.iterrows():
-        price = row["Close"]
-
-        for signal in strategy.decide(date, row):
-            base_price = signal.price if signal.price is not None else price
-            if signal.side == "buy":
-                fill_price = base_price * (1 + slip)
-                # Match the live sizing (OrderManager._calculate_buy_quantity):
-                # buy_amount = (account value × max_weight − held value) ×
-                # portion, capped by cash. The account is marked to market,
-                # as the live balance is.
-                current_value = pos.shares * price
-                total_value = capital + current_value
-                remaining_room = max(total_value * max_weight - current_value, 0)
-                buy_amount = min(remaining_room * signal.portion, capital)
-                shares_to_buy = int(buy_amount / (fill_price * (1 + fee)))
-                if shares_to_buy <= 0:
-                    continue
-
-                cost = shares_to_buy * fill_price
-                commission = cost * fee
-                shares_before = pos.shares
-                capital -= cost + commission
-                total_fees += commission
-                pos.shares += shares_to_buy
-                pos.cost += cost
-                pos.entry_date = date
-                pos.entry_stage = signal.stage
-                buy_events.append({
-                    "date": date.strftime("%Y-%m-%d"),
-                    "price": float(fill_price),
-                    "stage": signal.stage,
-                })
-                if verbose:
-                    print(
-                        f"[BUY{signal.stage}] {date.strftime('%Y-%m-%d')} | "
-                        f"{fill_price:,.2f} | {signal.portion * 100:.0f}% | "
-                        f"Shares:{shares_to_buy}"
-                    )
-                strategy.on_fill(
-                    signal, date, fill_price, shares_to_buy, shares_before,
-                )
-                continue
-
-            # sell
-            if pos.shares <= 0:
-                continue
-            fill_price = base_price * (1 - slip)
-            avg_price = pos.avg_price
-            pnl_pct = pos.pnl_pct(fill_price)
-            shares_to_sell = int(pos.shares * signal.portion)
-            if shares_to_sell == 0 and pos.shares > 0 and signal.portion > 0:
-                shares_to_sell = 1
-            if shares_to_sell <= 0 and not signal.record_empty_fill:
-                continue
-
-            shares_before = pos.shares
-            proceeds = shares_to_sell * fill_price
-            commission = proceeds * fee
-            capital += proceeds - commission
-            total_fees += commission
-            pos.cost -= avg_price * shares_to_sell
-            pos.shares -= shares_to_sell
-            if pos.shares == 0:
-                pos.cost = 0.0
-            trades.append(Trade(
-                symbol=symbol,
-                buy_date=pos.entry_date,
-                buy_price=avg_price,
-                buy_stage=pos.entry_stage,
-                portion=signal.portion,
-                shares=shares_to_sell,
-                sell_date=date,
-                sell_price=fill_price,
-                sell_reason=signal.reason,
-                pnl_pct=pnl_pct,
-            ))
-            if verbose:
-                print(
-                    f"[SELL {signal.reason}] {date.strftime('%Y-%m-%d')} | "
-                    f"{fill_price:,.2f} | {signal.portion * 100:.0f}% | "
-                    f"PnL:{pnl_pct:+.1f}%"
-                )
-            strategy.on_fill(signal, date, fill_price, shares_to_sell, shares_before)
-
-        value = float(capital + pos.shares * price)
+        _apply_bar(book, account, date, row, account_value, fee, slip, verbose)
+        value = float(account_value())
         peak_value = max(peak_value, value)
         if peak_value > 0:
             max_drawdown = max(max_drawdown, (peak_value - value) / peak_value * 100)
 
-    # Close whatever is still open at the last bar.
-    if pos.shares > 0:
-        last_price = df.iloc[-1]["Close"] * (1 - slip)
-        avg_price = pos.avg_price
-        pnl_pct = pos.pnl_pct(last_price)
-        proceeds = pos.shares * last_price
-        commission = proceeds * fee
-        capital += proceeds - commission
-        total_fees += commission
-        trades.append(Trade(
-            symbol=symbol,
-            buy_date=pos.entry_date,
-            buy_price=avg_price,
-            buy_stage=pos.entry_stage,
-            portion=1.0,
-            shares=pos.shares,
-            sell_date=df.index[-1],
-            sell_price=last_price,
-            sell_reason="end_of_period",
-            pnl_pct=pnl_pct,
-        ))
-        if verbose:
-            print(
-                f"[CLOSE] {df.index[-1].strftime('%Y-%m-%d')} | "
-                f"{last_price:,.2f} | PnL:{pnl_pct:+.1f}%"
-            )
+    _close_out(book, account, df.index[-1], fee, slip, verbose)
 
+    capital = account.capital
+    trades = book.trades
     total_return = (capital - initial_capital) / initial_capital * 100
     first_close, last_close = df.iloc[0]["Close"], df.iloc[-1]["Close"]
     buy_hold_return = (last_close - first_close) / first_close * 100
-    # Win rate is over the exits the strategy chose. The forced close at the
-    # end of the period is bookkeeping, not a decision, so it only counts
-    # when it is the only exit there is.
-    decided = [t for t in trades if t.sell_reason != "end_of_period"] or trades
-    winning = [t for t in decided if t.pnl_pct and t.pnl_pct > 0]
-    win_rate = len(winning) / len(decided) * 100 if decided else 0
 
     sell_trades_payload = [
         {
@@ -404,14 +473,14 @@ def run_simulation(
         "total_return_pct": round(total_return, 4),
         "buy_hold_return_pct": round(buy_hold_return, 4),
         "num_trades": len(trades),
-        "num_buys": len(buy_events),
+        "num_buys": len(book.buy_events),
         "num_sells": len(sell_trades_payload),
-        "win_rate_pct": round(win_rate, 2),
+        "win_rate_pct": round(_win_rate(trades), 2),
         "max_drawdown_pct": round(max_drawdown, 4),
         "num_stop_losses": sum(
             1 for t in trades if t.sell_reason == "stop_loss"
         ),
-        "total_fees": round(total_fees, 4),
+        "total_fees": round(account.total_fees, 4),
         "final_capital": capital,
         "trades": trades,
         "prices": [round(float(p), 4) for p in df["Close"].tolist()],
@@ -422,8 +491,147 @@ def run_simulation(
         # Indicator panel: RSI for the RSI strategy, empty for one that has
         # no oscillator (the frontend hides the panel then).
         "rsi_values": strategy.indicator_series(df),
-        "buy_trades": buy_events,
+        "buy_trades": book.buy_events,
         "sell_trades": sell_trades_payload,
+    }
+
+
+def run_portfolio_simulation(
+    frames: dict[str, pd.DataFrame],
+    strategies: dict[str, BacktestStrategy],
+    weights: dict[str, float],
+    initial_capital: float = 10_000_000,
+    start: datetime | None = None,
+    commission_pct: float = 0.0,
+    slippage_pct: float = 0.0,
+) -> dict:
+    """Run several symbols against ONE account, as the live bot does.
+
+    Each symbol trades by its own strategy and is capped at its own
+    ``weights[symbol]`` (a fraction of the account, the live max_weight).
+    They share the cash: a buy is sized on the whole account's value and
+    limited by what is left, so a crowded day runs out of money exactly as
+    the bot does. On each date the symbols are processed in the order
+    given, which is the order the live tick loop walks them.
+
+    The benchmark is equal-weight buy & hold of the same symbols: the
+    capital split evenly, each slice buying its symbol on that symbol's
+    first tradable bar (fractional shares, no costs).
+
+    Returns account-level results, the equity and benchmark curves, and a
+    per-symbol breakdown. Symbols with no tradable bars are left out and
+    listed under ``skipped``.
+    """
+    fee = commission_pct / 100.0
+    slip = slippage_pct / 100.0
+    account = _Account(capital=initial_capital)
+
+    books: list[_Book] = []
+    skipped: list[str] = []
+    for symbol, df in frames.items():
+        prepared = _prepare(df, strategies[symbol], start)
+        if prepared.empty:
+            skipped.append(symbol)
+            continue
+        books.append(_Book(symbol, strategies[symbol], prepared, weights[symbol]))
+
+    if not books:
+        return {
+            "total_return_pct": 0.0, "benchmark_return_pct": 0.0,
+            "alpha_pct": 0.0, "max_drawdown_pct": 0.0,
+            "num_buys": 0, "num_sells": 0, "num_stop_losses": 0,
+            "win_rate_pct": 0.0, "total_fees": 0.0, "avg_invested_pct": 0.0,
+            "final_capital": initial_capital, "dates": [], "equity": [],
+            "benchmark": [], "symbols": [], "skipped": skipped,
+        }
+
+    rows = {b.symbol: dict(b.df.iterrows()) for b in books}
+    dates = sorted(set().union(*(b.df.index for b in books)))
+
+    def account_value() -> float:
+        return account.capital + sum(b.value for b in books)
+
+    # Benchmark state: shares bought with each symbol's equal slice
+    slice_cash = initial_capital / len(books)
+    bench_shares: dict[str, float] = {}
+    bench_price: dict[str, float] = {}
+
+    equity: list[float] = []
+    benchmark: list[float] = []
+    invested: list[float] = []
+    peak_value = float(initial_capital)
+    max_drawdown = 0.0
+
+    for date in dates:
+        for book in books:
+            row = rows[book.symbol].get(date)
+            if row is None:
+                continue
+            _apply_bar(book, account, date, row, account_value, fee, slip)
+            close = float(row["Close"])
+            if book.symbol not in bench_shares:
+                bench_shares[book.symbol] = slice_cash / close
+            bench_price[book.symbol] = close
+
+        value = float(account_value())
+        equity.append(round(value, 2))
+        invested.append((value - account.capital) / value * 100 if value > 0 else 0.0)
+        peak_value = max(peak_value, value)
+        if peak_value > 0:
+            max_drawdown = max(max_drawdown, (peak_value - value) / peak_value * 100)
+        # A slice not yet invested (its symbol has no bar so far) sits in cash
+        benchmark.append(round(sum(
+            bench_shares[b.symbol] * bench_price[b.symbol]
+            if b.symbol in bench_shares else slice_cash
+            for b in books
+        ), 2))
+
+    for book in books:
+        _close_out(book, account, book.df.index[-1], fee, slip)
+
+    capital = account.capital
+    all_trades = [t for b in books for t in b.trades]
+    total_return = (capital - initial_capital) / initial_capital * 100
+    benchmark_return = (benchmark[-1] - initial_capital) / initial_capital * 100
+
+    symbols_payload = []
+    for book in books:
+        pnl = sum((t.sell_price - t.buy_price) * t.shares for t in book.trades)
+        first, last = book.df.iloc[0]["Close"], book.df.iloc[-1]["Close"]
+        symbols_payload.append({
+            "symbol": book.symbol,
+            "weight_pct": round(book.max_weight * 100, 2),
+            "strategy": book.strategy.key,
+            "pnl": round(float(pnl), 2),
+            "contribution_pct": round(float(pnl) / initial_capital * 100, 4),
+            "buy_hold_return_pct": round(float((last - first) / first * 100), 4),
+            "num_buys": len(book.buy_events),
+            "num_sells": len(book.trades),
+            "num_stop_losses": sum(
+                1 for t in book.trades if t.sell_reason == "stop_loss"
+            ),
+            "win_rate_pct": round(_win_rate(book.trades), 2),
+        })
+
+    return {
+        "total_return_pct": round(total_return, 4),
+        "benchmark_return_pct": round(benchmark_return, 4),
+        "alpha_pct": round(total_return - benchmark_return, 4),
+        "max_drawdown_pct": round(max_drawdown, 4),
+        "num_buys": sum(len(b.buy_events) for b in books),
+        "num_sells": len(all_trades),
+        "num_stop_losses": sum(
+            1 for t in all_trades if t.sell_reason == "stop_loss"
+        ),
+        "win_rate_pct": round(_win_rate(all_trades), 2),
+        "total_fees": round(account.total_fees, 4),
+        "avg_invested_pct": round(sum(invested) / len(invested), 2),
+        "final_capital": capital,
+        "dates": [d.strftime("%Y-%m-%d") for d in dates],
+        "equity": equity,
+        "benchmark": benchmark,
+        "symbols": symbols_payload,
+        "skipped": skipped,
     }
 
 

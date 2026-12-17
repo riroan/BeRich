@@ -317,6 +317,48 @@ class BacktestRequest(BaseModel):
         return self
 
 
+class PortfolioBacktestItem(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=20)
+    market: str = "nasdaq"
+    # The symbol's cap as a percent of the account (the live max_weight)
+    weight: float = Field(20.0, gt=0, le=100)
+    # Name of a saved strategy; its class and params are read from the DB
+    strategy: str = Field(..., min_length=1, max_length=100)
+
+
+class PortfolioBacktestRequest(BaseModel):
+    """Several symbols on one account, each trading by a saved strategy."""
+    start_date: str
+    end_date: str
+    initial_capital: float = Field(10_000_000, gt=0, le=1e12)
+    commission_pct: float = Field(0.0, ge=0, le=5)
+    slippage_pct: float = Field(0.0, ge=0, le=5)
+    intrabar_exits: bool = True
+    items: list[PortfolioBacktestItem] = Field(..., min_length=1, max_length=60)
+
+    @model_validator(mode="after")
+    def _validate(self):
+        try:
+            start = datetime.fromisoformat(self.start_date)
+            end = datetime.fromisoformat(self.end_date)
+        except ValueError as e:
+            raise ValueError(f"date_range_invalid: {e}")
+        if end <= start:
+            raise ValueError("date_range_invalid: end_date must be after start_date")
+        if (end - start).days > 365 * 5:
+            raise ValueError("date_range_invalid: range exceeds 5 years")
+        symbols = [i.symbol.strip().upper() for i in self.items]
+        if len(set(symbols)) != len(symbols):
+            raise ValueError("items_invalid: a symbol is listed more than once")
+        # One account holds one currency: KRX trades in KRW, the US
+        # markets in USD, and the simulator does no FX.
+        if len({i.market.lower() == "krx" for i in self.items}) > 1:
+            raise ValueError(
+                "items_invalid: KRX and US symbols cannot share one account"
+            )
+        return self
+
+
 def _equity_usd_value(point: dict[str, Any]) -> float:
     from src.analytics.drawdown import equity_usd_value
     return equity_usd_value(point)
@@ -2338,6 +2380,138 @@ def create_app() -> FastAPI:
             name="backtest.html",
             context={"active_page": "backtest"},
         )
+
+    @app.get("/backtest/portfolio", response_class=HTMLResponse)
+    async def backtest_portfolio_page(request: Request):
+        """Portfolio backtest UI: several symbols on one account."""
+        if not verify_session(request):
+            return RedirectResponse(url="/login", status_code=302)
+        return templates.TemplateResponse(
+            request=request,
+            name="backtest_portfolio.html",
+            context={"active_page": "backtest"},
+        )
+
+    @app.get("/api/backtest/portfolio/current")
+    async def current_portfolio_for_backtest():
+        """The bot's portfolio as backtest rows: every enabled symbol of
+        every enabled strategy, with its max_weight and its strategy."""
+        from scripts.backtest_registry import backtest_key_for_class_path
+
+        storage = await _get_web_storage()
+        if not storage:
+            return {"items": [], "strategies": [], "unsupported": []}
+        try:
+            configs = await storage.get_all_strategy_configs()
+        finally:
+            await storage.close()
+
+        items, strategies, unsupported = [], [], []
+        for cfg in configs:
+            key = backtest_key_for_class_path(cfg.get("class_path"))
+            if key is None:
+                unsupported.append(cfg["name"])
+                continue
+            strategies.append({"name": cfg["name"], "key": key})
+            if not cfg.get("enabled"):
+                continue
+            for s in cfg.get("symbols", []):
+                entry = s if isinstance(s, dict) else {"symbol": s}
+                if not entry.get("enabled", True):
+                    continue
+                symbol = str(entry["symbol"]).upper()
+                items.append({
+                    "symbol": symbol,
+                    "market": str(entry.get("market") or cfg.get("market") or "nasdaq").lower(),
+                    "weight": float(entry.get("max_weight", 20.0)),
+                    "strategy": cfg["name"],
+                    "held": symbol in dashboard_state.positions,
+                })
+        return {"items": items, "strategies": strategies, "unsupported": unsupported}
+
+    @app.post("/api/backtest/portfolio")
+    @limiter.limit("6/minute")
+    async def run_portfolio_backtest(
+        request: Request,
+        body: PortfolioBacktestRequest,
+        _: None = Depends(require_auth),
+    ):
+        """Backtest several symbols sharing one account. Each row trades by
+        a saved strategy, read from the DB so its params are the live ones."""
+        from scripts.backtest_engine import (
+            load_price_history, run_portfolio_simulation,
+        )
+        from scripts.backtest_registry import (
+            backtest_key_for_class_path, build_backtest,
+        )
+
+        storage = await _get_web_storage()
+        if storage is None:
+            return JSONResponse({"error": "internal_error"}, status_code=500)
+
+        try:
+            configs = {
+                c["name"]: c for c in await storage.get_all_strategy_configs()
+            }
+            strategies, weights, markets = {}, {}, {}
+            for item in body.items:
+                cfg = configs.get(item.strategy)
+                key = backtest_key_for_class_path(cfg.get("class_path")) if cfg else None
+                if cfg is None or key is None:
+                    return JSONResponse(
+                        {"error": "strategy_invalid", "detail": item.strategy},
+                        status_code=422,
+                    )
+                symbol = item.symbol.strip().upper()
+                params = dict(cfg.get("params") or {})
+                params["intrabar_exits"] = body.intrabar_exits
+                strategies[symbol] = build_backtest(key, params)
+                weights[symbol] = item.weight / 100.0
+                markets[symbol] = item.market.lower()
+
+            # A few symbols at a time: each load is a blocking download
+            gate = asyncio.Semaphore(4)
+
+            async def load(symbol: str):
+                async with gate:
+                    return symbol, await load_price_history(
+                        symbol, markets[symbol], body.start_date, body.end_date,
+                        storage,
+                    )
+
+            loaded = await asyncio.gather(*(load(s) for s in strategies))
+            frames, missing = {}, []
+            for symbol, (df, source) in loaded:
+                if source in ("none", "timeout") or df.empty:
+                    missing.append(symbol)
+                else:
+                    frames[symbol] = df
+            if not frames:
+                return JSONResponse({"error": "ticker_not_found"}, status_code=422)
+
+            result = run_portfolio_simulation(
+                frames,
+                {s: strategies[s] for s in frames},
+                {s: weights[s] for s in frames},
+                initial_capital=body.initial_capital,
+                start=datetime.fromisoformat(body.start_date),
+                commission_pct=body.commission_pct,
+                slippage_pct=body.slippage_pct,
+            )
+            result["skipped"] = sorted(set(result["skipped"]) | set(missing))
+            for row in result["symbols"]:
+                row["market"] = markets[row["symbol"]]
+            return result
+        except ValueError as e:
+            logger.warning(f"Portfolio backtest validation error: {e}")
+            return JSONResponse(
+                {"error": "market_invalid", "detail": str(e)}, status_code=422,
+            )
+        except Exception as e:
+            logger.error(f"Portfolio backtest error: {e}", exc_info=True)
+            return JSONResponse({"error": "internal_error"}, status_code=500)
+        finally:
+            await storage.close()
 
     @app.post("/api/backtest")
     @limiter.limit("10/minute")

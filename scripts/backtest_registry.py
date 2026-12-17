@@ -45,3 +45,17 @@ def build_from_request(body) -> BacktestStrategy:
     params — a strategy with nothing to tune reads nothing."""
     cls = backtest_class(body.strategy)
     return cls(cls.params_from_request(body))
+
+
+# Live strategy class (the tail of strategy_configs.class_path) -> backtest key
+_KEY_BY_LIVE_CLASS = {
+    "RSIMeanReversionStrategy": RSIMeanReversionBacktest.key,
+    "HeikinAshiFlipStrategy": HeikinAshiFlipBacktest.key,
+    "RSIHeikinAshiStrategy": RSIHeikinAshiBacktest.key,
+}
+
+
+def backtest_key_for_class_path(class_path: str | None) -> str | None:
+    """The backtest that simulates a saved strategy, or None if there is
+    none for its class (e.g. Momentum)."""
+    return _KEY_BY_LIVE_CLASS.get(str(class_path or "").rsplit(".", 1)[-1])
