@@ -3924,3 +3924,12 @@ body { word-break: keep-all; overflow-wrap: break-word; }
     .rsi-item.near-buy .rsi-value.rsi-danger { color: #991b1b !important; }
     .rsi-item.near-sell .rsi-value.rsi-danger { color: #1e3a8a !important; }
 }
+
+@media (max-width: 768px) {
+    /* Analytics: every card title the same size as Win / Loss */
+    .analytics-card h2,
+    .analytics-symbols-title { font-size: 16px; }
+    /* Symbol hero: P&L % takes the gain/loss colour like its amount */
+    .symbol-hero-metric-value.positive { color: var(--gain); }
+    .symbol-hero-metric-value.negative { color: var(--loss); }
+}

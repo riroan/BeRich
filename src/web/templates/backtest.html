@@ -512,6 +512,12 @@
             .bt-stage-row { grid-template-columns: 64px 160px 160px; }
             .bt-toggle-row { grid-template-columns: auto 180px; justify-content: start; gap: 24px; }
         }
+        @media (max-width: 768px) {
+            /* Date inputs fall back to a monospace font and a taller box on phones */
+            .bt-field input[type="date"], .bt-field input[type="month"] {
+                font-family: inherit; height: 46px; box-sizing: border-box; margin: 0;
+            }
+        }
     </style>
 {% endblock %}
 
