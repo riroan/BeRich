@@ -29,6 +29,8 @@
             background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
             padding: 8px 12px; color: var(--text); font-size: 13px;
         }
+        .bt-ladder-note { font-size: 12px; color: var(--dim); margin: -2px 0 8px; line-height: 1.5; white-space: pre-line; }
+        .bt-intrabar { margin-top: 6px; }
         .bt-toggle-row { display: grid; grid-template-columns: 1fr minmax(120px, 180px); gap: 12px; align-items: end; }
         .bt-check {
             min-height: 35px; display: flex; align-items: center; gap: 8px;
@@ -544,6 +546,14 @@
                             <label for="bt-capital">Initial Capital</label>
                             <input type="text" inputmode="numeric" id="bt-capital" class="bt-num" value="10,000,000">
                         </div>
+                        <div class="bt-field">
+                            <label for="bt-commission" title="Charged on every fill, as a percent of its value">Fee %</label>
+                            <input type="number" id="bt-commission" class="bt-num" value="0" min="0" max="5" step="0.01">
+                        </div>
+                        <div class="bt-field">
+                            <label for="bt-slippage" title="Each fill is this much worse than the price it triggered at">Slippage %</label>
+                            <input type="number" id="bt-slippage" class="bt-num" value="0" min="0" max="5" step="0.01">
+                        </div>
                     </div>
                     </div>
 
@@ -566,16 +576,21 @@
                         <input type="range" id="bt-stop-loss" min="-100" max="-1" value="-10">
                         <span class="bt-slider-val" id="bt-stop-loss-v">-10%</span>
                     </div>
+                    <div class="bt-ladder-note" id="bt-ladder-note" hidden></div>
                     <div class="bt-slider-row">
                         <label>Cooldown</label>
-                        <input type="range" id="bt-cooldown" min="1" max="30" value="1">
+                        <input type="range" id="bt-cooldown" min="0" max="365" value="1">
                         <span class="bt-slider-val" id="bt-cooldown-v">1d</span>
                     </div>
                     <div class="bt-slider-row">
                         <label title="Days a stop-loss exit blocks buying back in">Stop Re-entry</label>
-                        <input type="range" id="bt-stop-reentry" min="0" max="30" value="3">
+                        <input type="range" id="bt-stop-reentry" min="0" max="60" value="3">
                         <span class="bt-slider-val" id="bt-stop-reentry-v">3d</span>
                     </div>
+                    <label class="bt-check bt-intrabar" title="Check stop loss and take profit against each day's low and high, as the bot checks them on every tick. Off: on the close only.">
+                        <input type="checkbox" id="bt-intrabar" checked>
+                        <span>Intraday stop / take profit</span>
+                    </label>
                     </div>
 
                     <div class="bt-recovery-card" data-rsi-only>
@@ -615,18 +630,18 @@
                             <div class="bt-section-h bt-sell-title">Sell · RSI ≥</div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 1</span><span class="bt-stage-short">S1</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-1" value="65" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-1" value="70" min="0" max="100"></label>
                                 <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-1" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 2</span><span class="bt-stage-short">S2</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-2" value="70" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-2" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-2" value="75" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-2" value="40" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 3</span><span class="bt-stage-short">S3</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-3" value="75" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-3" value="40" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-3" value="80" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-3" value="50" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                         </div>
                     </div>
@@ -783,16 +798,49 @@
                 el.value = val;
                 el.dispatchEvent(new Event('input'));  // refresh live label
             };
+            // A rung the preset does not have is CLEARED, not left as it
+            // was: a stale value from the previous preset would be traded.
+            // Empty rungs are skipped when the request is built.
             const setLevels = (prefix, levels) => {
+                if (!levels) return;   // key absent: keep the form as is
                 for (let i = 0; i < 3; i++) {
-                    const lvl = levels && levels[i];
-                    if (!lvl) continue;
-                    document.getElementById(`bt-${prefix}-rsi-${i + 1}`).value = lvl[0];
-                    document.getElementById(`bt-${prefix}-p-${i + 1}`).value = Math.round(lvl[1] * 100);
+                    const lvl = levels[i];
+                    document.getElementById(`bt-${prefix}-rsi-${i + 1}`).value = lvl ? lvl[0] : '';
+                    document.getElementById(`bt-${prefix}-p-${i + 1}`).value = lvl ? Math.round(lvl[1] * 100) : '';
                 }
             };
+
+            // The strategy's PnL ladders and re-entry wait have no inputs
+            // here; they ride along from the preset so the run trades the
+            // same exits the bot does. null = none loaded, use the slider.
+            const preset = { stop: null, takeProfit: null, reentry: 0 };
+            let applyingPreset = false;
+            const ladderText = (levels, sign) => levels.map(
+                l => `${sign}${Math.abs(l[0])}% → sell ${Math.round(l[1] * 100)}%`).join(' · ');
+            const renderLadderNote = () => {
+                const lines = [];
+                if (preset.stop) {
+                    lines.push(preset.stop.length
+                        ? `Stop ladder from preset: ${ladderText(preset.stop, '−')}. Moving the slider replaces it with one full exit.`
+                        : 'Stop loss is off in this preset. Moving the slider turns it on.');
+                }
+                if (preset.takeProfit && preset.takeProfit.length) {
+                    lines.push(`Take profit from preset: ${ladderText(preset.takeProfit, '+')}`);
+                }
+                if (preset.reentry) lines.push(`Re-entry wait after any exit: ${preset.reentry}d`);
+                const note = document.getElementById('bt-ladder-note');
+                note.textContent = lines.join('\n');
+                note.hidden = lines.length === 0;
+            };
+            document.getElementById('bt-stop-loss').addEventListener('input', () => {
+                if (applyingPreset || preset.stop === null) return;
+                preset.stop = null;      // the user chose a single stop
+                renderLadderNote();
+            });
+
             const applyStrategyPreset = (cfg) => {
                 const p = (cfg && cfg.params) || {};
+                applyingPreset = true;
                 setSlider('bt-rsi-period', p.rsi_period);
                 document.getElementById('bt-rsi-method').value = p.rsi_method || 'wilder';
                 setSlider('bt-stop-loss', p.stop_loss_levels && p.stop_loss_levels.length
@@ -801,6 +849,15 @@
                 setSlider('bt-stop-reentry', p.stop_loss_reentry_days ?? 3);
                 setLevels('buy', p.avg_down_levels);
                 setLevels('sell', p.sell_levels);
+                applyingPreset = false;
+                // Same precedence as the strategy: a ladder key, even an
+                // empty one, wins over the scalar
+                preset.stop = Array.isArray(p.stop_loss_levels) ? p.stop_loss_levels : null;
+                preset.takeProfit = Array.isArray(p.take_profit_levels)
+                    ? p.take_profit_levels
+                    : (p.take_profit != null ? [[p.take_profit, 1]] : null);
+                preset.reentry = p.reentry_cooldown_days || 0;
+                renderLadderNote();
                 if ('reset_requires_recovery' in p) {
                     recoveryToggle.checked = !!p.reset_requires_recovery;
                     syncRecoveryInput();
@@ -994,30 +1051,33 @@
                     start_date: asApiDate(document.getElementById('bt-start'), false),
                     end_date: asApiDate(document.getElementById('bt-end'), true),
                     initial_capital: parseCapital(),
+                    commission_pct: parseFloat(document.getElementById('bt-commission').value) || 0,
+                    slippage_pct: parseFloat(document.getElementById('bt-slippage').value) || 0,
                 };
                 // HA is the pure flip rule — it reads no settings, so none
                 // are sent and none are validated.
                 if (!USES_RSI_PARAMS.includes(strategy)) return common;
-                return {
+                // A rung counts only when both cells are filled
+                const levels = prefix => [1, 2, 3]
+                    .map(i => [num(`bt-${prefix}-rsi-${i}`), num(`bt-${prefix}-p-${i}`) / 100])
+                    .filter(l => Number.isFinite(l[0]) && Number.isFinite(l[1]));
+                const body = {
                     ...common,
                     rsi_period: parseInt(document.getElementById('bt-rsi-period').value, 10),
                     rsi_method: document.getElementById('bt-rsi-method').value,
                     stop_loss: num('bt-stop-loss'),
                     cooldown_days: parseInt(document.getElementById('bt-cooldown').value, 10),
+                    reentry_cooldown_days: preset.reentry,
                     stop_loss_reentry_days: parseInt(document.getElementById('bt-stop-reentry').value, 10),
                     reset_requires_recovery: document.getElementById('bt-reset-recovery').checked,
                     recovery_rsi: num('bt-recovery-rsi'),
-                    buy_levels: [
-                        [num('bt-buy-rsi-1'), num('bt-buy-p-1') / 100],
-                        [num('bt-buy-rsi-2'), num('bt-buy-p-2') / 100],
-                        [num('bt-buy-rsi-3'), num('bt-buy-p-3') / 100],
-                    ],
-                    sell_levels: [
-                        [num('bt-sell-rsi-1'), num('bt-sell-p-1') / 100],
-                        [num('bt-sell-rsi-2'), num('bt-sell-p-2') / 100],
-                        [num('bt-sell-rsi-3'), num('bt-sell-p-3') / 100],
-                    ],
+                    buy_levels: levels('buy'),
+                    sell_levels: levels('sell'),
+                    intrabar_exits: document.getElementById('bt-intrabar').checked,
                 };
+                if (preset.stop !== null) body.stop_loss_levels = preset.stop;
+                if (preset.takeProfit !== null) body.take_profit_levels = preset.takeProfit;
+                return body;
             }
 
             function showError(msg) {
@@ -1127,6 +1187,7 @@
                 ['Sells', 'num_sells', 'n', 0],
                 ['Stop-losses', 'num_stop_losses', 'n', -1],
                 ['Win rate', 'win_rate_pct', 'pct', 1],
+                ['Fees paid', 'total_fees', 'n', -1],
             ];
             function loadPinned() {
                 try { return JSON.parse(localStorage.getItem(CMP_KEY) || 'null'); } catch (e) { return null; }

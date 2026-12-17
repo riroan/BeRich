@@ -77,10 +77,10 @@ class TestRequestParams:
         assert strategy.avg_down_levels == [[30, 0.5], [25, 0.3], [20, 0.2]]
 
     def test_ha_is_not_rejected_for_rsi_level_shapes(self):
-        """An empty ladder is invalid for RSI but meaningless for HA."""
+        """A malformed ladder is invalid for RSI but meaningless for HA."""
         with pytest.raises(ValueError, match="level_invalid"):
-            self._req(strategy="rsi", sell_levels=[])
-        assert self._req(strategy="ha", sell_levels=[]).strategy == "ha"
+            self._req(strategy="rsi", sell_levels=[[70]])
+        assert self._req(strategy="ha", sell_levels=[[70]]).strategy == "ha"
 
     def test_date_validation_still_applies_to_every_strategy(self):
         with pytest.raises(ValueError, match="date_range_invalid"):

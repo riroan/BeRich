@@ -111,7 +111,9 @@ async def _replay_live(params: dict) -> list[tuple]:
         reason = signal.metadata.get("reason", "")
 
         if signal.signal_type is SignalType.ENTRY_LONG:
-            room = max(CAPITAL - position * price, 0)
+            # Live sizing at max_weight 100%: room = account value − held
+            # value, which is the cash.
+            room = capital
             quantity = int(min(room * signal.strength, capital) / price)
             if quantity <= 0:
                 continue
@@ -230,15 +232,18 @@ def test_decision_sequence_is_unchanged():
 
     Update this list ONLY when a trading rule is deliberately changed, and
     say so in the commit.
+
+    The quantities follow this file's copy of the sizing, which mirrors the
+    live order manager: room = account value × max_weight − held value.
     """
     live = asyncio.run(_replay_live(LIVE_PARAMS))
 
     assert live == [
         (32, "avg_down_stage_1", 0.5, 5235),
-        (33, "avg_down_stage_2", 0.7, 3782),
-        (35, "avg_down_stage_3", 1.0, 1588),
-        (63, "staged_sell_1", 0.5, 5302),
-        (65, "staged_sell_2", 0.5, 2651),
+        (33, "avg_down_stage_2", 0.7, 3723),
+        (35, "avg_down_stage_3", 1.0, 1649),
+        (63, "staged_sell_1", 0.5, 5303),
+        (65, "staged_sell_2", 0.5, 2652),
         (68, "staged_sell_3", 0.9, 2386),
         (70, "staged_sell_1", 0.5, 133),
         (71, "staged_sell_2", 0.5, 66),
@@ -264,20 +269,21 @@ def test_the_two_sides_still_label_the_same_event_differently():
     )
 
 
-def test_the_defaults_disagree_when_params_are_omitted():
-    """A backtest run without explicit levels simulates a different strategy.
+def test_the_defaults_agree_when_params_are_omitted():
+    """A backtest run without explicit levels simulates the live strategy.
 
-    Live defaults to selling at RSI 70/75/80, the simulator at 65/70/75. The
-    live configs always pass their own levels, so this only bites ad-hoc runs
-    — which is exactly where it is least likely to be noticed.
+    They used to differ (live sold at RSI 70/75/80, the simulator at
+    65/70/75), so an ad-hoc run with no levels tested a different strategy.
     """
-    import inspect
+    live = asyncio.run(_replay_live({"stop_loss": -100}))
+    backtest = _replay_backtest({"stop_loss": -100})
+
+    sells = lambda xs: [  # noqa: E731
+        (i, _normalize(r), q) for i, r, p, q in xs if not r.startswith("avg_down")
+    ]
+    assert sells(live) == sells(backtest)
+    assert sells(live), "the series must actually sell for this to mean anything"
 
     from scripts.backtest_rsi import RSIMeanReversionBacktest
 
-    live_src = inspect.getsource(rsi_mod.RSIMeanReversionStrategy.calculate_signal)
-    assert "(70, 0.3)" in live_src and "(75, 0.4)" in live_src
-
-    assert "[[65, 0.3], [70, 0.3], [75, 0.4]]" in inspect.getsource(
-        RSIMeanReversionBacktest
-    )
+    assert RSIMeanReversionBacktest({}).sell_levels == [[70, 0.3], [75, 0.4], [80, 0.5]]

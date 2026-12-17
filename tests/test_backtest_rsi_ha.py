@@ -50,7 +50,7 @@ class TestRegistry:
         """It reads them, so a broken ladder must be rejected — unlike HA."""
         common = dict(
             symbol="AAPL", market="nasdaq",
-            start_date="2022-01-01", end_date="2023-01-01", sell_levels=[],
+            start_date="2022-01-01", end_date="2023-01-01", sell_levels=[[70]],
         )
         with pytest.raises(ValueError, match="level_invalid"):
             BacktestRequest(strategy="rsi_ha", **common)

@@ -9,6 +9,7 @@ call, so CLI and web produce identical results from identical input data.
 """
 
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Optional
 
@@ -27,6 +28,7 @@ from src.strategy.rsi_rules import (
 )
 from scripts._backtest_seed import BACKTEST_STRATEGIES
 from scripts.backtest_engine import (  # noqa: F401  (re-exported for callers)
+    WARMUP_DAYS,
     BacktestSignal,
     BacktestStrategy,
     Trade,
@@ -76,9 +78,16 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         self.avg_down_levels = p.get(
             "avg_down_levels", [[30, 0.5], [25, 0.3], [20, 0.2]],
         )
+        # Same default as RSIMeanReversionStrategy.calculate_signal
         self.sell_levels = p.get(
-            "sell_levels", [[65, 0.3], [70, 0.3], [75, 0.4]],
+            "sell_levels", [[70, 0.3], [75, 0.4], [80, 0.5]],
         )
+        # The live bot checks the PnL ladders on every tick, so a stop fires
+        # the moment the price touches its level — not at the close. With
+        # this on, a daily bar's low/high stand in for the ticks: a stop
+        # fills at its trigger price (or the open, on a gap through it).
+        # Off = decide on the close only.
+        self.intrabar_exits = bool(p.get("intrabar_exits", False))
 
         # Ladder state
         self.buy_stage = 0
@@ -94,18 +103,27 @@ class RSIMeanReversionBacktest(BacktestStrategy):
 
     @classmethod
     def params_from_request(cls, body) -> dict:
-        return {
+        params = {
             "rsi_period": body.rsi_period,
             "rsi_method": body.rsi_method,
             "stop_loss": body.stop_loss,
             "take_profit": body.take_profit,
             "cooldown_days": body.cooldown_days,
+            "reentry_cooldown_days": body.reentry_cooldown_days,
             "stop_loss_reentry_days": body.stop_loss_reentry_days,
             "reset_requires_recovery": body.reset_requires_recovery,
             "recovery_rsi": body.recovery_rsi,
             "avg_down_levels": body.buy_levels,
             "sell_levels": body.sell_levels,
+            "intrabar_exits": body.intrabar_exits,
         }
+        # A ladder, when sent, wins over its scalar exactly as in the live
+        # strategy: an empty one means "no exit on that side".
+        if body.stop_loss_levels is not None:
+            params["stop_loss_levels"] = body.stop_loss_levels
+        if body.take_profit_levels is not None:
+            params["take_profit_levels"] = body.take_profit_levels
+        return params
 
     @property
     def name(self) -> str:
@@ -142,7 +160,14 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         ):
             self.sl_stage = 0
 
-        if self.pos.shares > 0:
+        if self.pos.shares > 0 and self._has_range(row):
+            fired = False
+            for signal in self._intrabar_exits(row):
+                fired = True
+                yield signal
+            if fired:
+                return
+        elif self.pos.shares > 0:
             pnl_pct = self.pos.pnl_pct(row["Close"])
             for levels, stage, reason, resolve in (
                 (self.stop_loss_levels, self.sl_stage, "stop_loss",
@@ -222,6 +247,53 @@ class RSIMeanReversionBacktest(BacktestStrategy):
                 stage=buy_stage_idx + 1,
             )
 
+    def _has_range(self, row) -> bool:
+        if not self.intrabar_exits:
+            return False
+        return all(
+            k in row.index and pd.notna(row[k]) for k in ("Open", "High", "Low")
+        )
+
+    def _intrabar_exits(self, row) -> Iterator[BacktestSignal]:
+        """PnL-ladder exits triggered inside the bar.
+
+        The low is tested against the loss ladder and the high against the
+        profit ladder. A daily bar does not say which came first, so when
+        both could fire the stop wins: the cautious reading. A rung fills at
+        its own trigger price, or at the open when the bar gapped past it.
+        Several rungs can go in one bar, as they can across the ticks of a
+        live session.
+        """
+        for levels, stage_attr, reason, resolve, extreme, worse in (
+            (self.stop_loss_levels, "sl_stage", "stop_loss",
+             resolve_stop_loss_stage, row["Low"], min),
+            (self.take_profit_levels, "tp_stage", "take_profit",
+             resolve_take_profit_stage, row["High"], max),
+        ):
+            fired = False
+            while levels and self.pos.shares > 0:
+                stage = getattr(self, stage_attr)
+                stage_idx, _ = resolve(self.pos.pnl_pct(extreme), stage, levels)
+                if stage_idx is None:
+                    break
+                threshold, portion = levels[stage_idx]
+                trigger = self.pos.avg_price * (1 + threshold / 100)
+                shares = self.pos.shares
+                yield BacktestSignal(
+                    side="sell",
+                    portion=portion,
+                    reason=reason,
+                    stage=stage_idx + 1,
+                    record_empty_fill=True,
+                    price=float(worse(row["Open"], trigger)),
+                )
+                fired = True
+                # The engine dropped the fill: nothing changed, so stop
+                if getattr(self, stage_attr) == stage and self.pos.shares == shares:
+                    break
+            if fired:
+                return
+
     def on_fill(self, signal, date, price, filled, shares_before) -> None:
         if signal.side == "buy":
             self.buy_stage = signal.stage
@@ -264,10 +336,15 @@ def _run_simulation(
     params: dict,
     initial_capital: float = 10_000_000,
     verbose: bool = False,
+    **engine_options,
 ) -> dict:
-    """Run the RSI Mean Reversion simulation on a price DataFrame."""
+    """Run the RSI Mean Reversion simulation on a price DataFrame.
+
+    ``engine_options`` go to run_simulation (start, commission_pct, ...).
+    """
     return run_simulation(
         df, symbol, RSIMeanReversionBacktest(params), initial_capital, verbose,
+        **engine_options,
     )
 
 
@@ -285,17 +362,23 @@ def backtest_symbol(
     print(f"Backtesting {symbol} ({market.upper()})")
     print(f"{'='*60}")
 
-    df = yf.download(yf_symbol, start=start_date, end=end_date, progress=False)
-    if df.empty:
+    # Same warm-up as the web path, so both size up the same RSI
+    start = datetime.fromisoformat(start_date)
+    fetch_from = (start - timedelta(days=WARMUP_DAYS)).strftime("%Y-%m-%d")
+    df = yf.download(yf_symbol, start=fetch_from, end=end_date, progress=False)
+    if df.empty or df.index[-1] < pd.Timestamp(start):
         print(f"No data found for {symbol}")
         return None
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
 
-    print(f"Period: {df.index[0].strftime('%Y-%m-%d')} ~ {df.index[-1].strftime('%Y-%m-%d')}")
-    print(f"Trading days: {len(df)}")
+    traded = df[df.index >= pd.Timestamp(start)]
+    print(f"Period: {traded.index[0].strftime('%Y-%m-%d')} ~ {traded.index[-1].strftime('%Y-%m-%d')}")
+    print(f"Trading days: {len(traded)}")
 
-    result = _run_simulation(df, symbol, params, initial_capital, verbose=True)
+    result = _run_simulation(
+        df, symbol, params, initial_capital, verbose=True, start=start,
+    )
     result["market"] = market
     result["data_source"] = "yfinance"
 
@@ -324,8 +407,6 @@ async def backtest_symbol_async(
 
 
 def main():
-    from datetime import datetime
-
     start_date = datetime(2020, 1, 1)
     end_date = datetime(2023, 1, 1)
 

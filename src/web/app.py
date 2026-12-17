@@ -220,15 +220,29 @@ class BacktestRequest(BaseModel):
     rsi_method: str = "wilder"
     stop_loss: float = -10.0
     take_profit: float | None = None
+    # PnL ladders [[pnl_pct, portion], ...], as the live strategy stores
+    # them. When sent they replace the scalar above; [] means no exit on
+    # that side. None = not sent, use the scalar.
+    stop_loss_levels: list[list[float]] | None = None
+    take_profit_levels: list[list[float]] | None = None
     cooldown_days: int = 1
+    # Days any full exit blocks re-entry (0 = re-enter right away)
+    reentry_cooldown_days: int = 0
     # Days a stop-loss exit blocks re-entry (0 = re-enter right away)
     stop_loss_reentry_days: int = 3
     reset_requires_recovery: bool = False
     recovery_rsi: float = 50.0
     initial_capital: float = Field(10_000_000, gt=0, le=1e12)
-    # [[rsi_threshold, portion], ...] — 3 stages each
+    # [[rsi_threshold, portion], ...]; [] turns that side's RSI ladder off.
+    # Defaults match RSIMeanReversionStrategy.
     buy_levels: list[list[float]] = [[30, 0.5], [25, 0.3], [20, 0.2]]
-    sell_levels: list[list[float]] = [[65, 0.3], [70, 0.3], [75, 0.4]]
+    sell_levels: list[list[float]] = [[70, 0.3], [75, 0.4], [80, 0.5]]
+    # Check the PnL ladders against each day's low/high, as the live bot
+    # checks them on every tick, instead of on the close only
+    intrabar_exits: bool = True
+    # Costs, in percent of each fill's notional
+    commission_pct: float = Field(0.0, ge=0, le=5)
+    slippage_pct: float = Field(0.0, ge=0, le=5)
 
     @model_validator(mode="after")
     def _validate(self):
@@ -257,18 +271,49 @@ class BacktestRequest(BaseModel):
             raise ValueError("stop_loss must be between -100 and -1")
         if self.take_profit is not None and not (1.0 <= self.take_profit <= 1000.0):
             raise ValueError("take_profit must be between 1 and 1000")
-        if not (1 <= self.cooldown_days <= 30):
-            raise ValueError("cooldown_days must be between 1 and 30")
+        if not (0 <= self.cooldown_days <= 365):
+            raise ValueError("cooldown_days must be between 0 and 365")
+        if not (0 <= self.reentry_cooldown_days <= 60):
+            raise ValueError("reentry_cooldown_days must be between 0 and 60")
         if not (0 <= self.stop_loss_reentry_days <= 60):
             raise ValueError("stop_loss_reentry_days must be between 0 and 60")
         if not (0.0 <= self.recovery_rsi <= 100.0):
             raise ValueError("recovery_rsi must be between 0 and 100")
-        for name, levels in (("buy_levels", self.buy_levels), ("sell_levels", self.sell_levels)):
-            if not levels:
-                raise ValueError(f"level_invalid: {name} cannot be empty")
-            for lvl in levels:
-                if not (0 <= lvl[1] <= 1.001):
-                    raise ValueError(f"level_invalid: {name} portion {lvl[1]:.3f} must be in [0, 1]")
+        # Each ladder: [threshold, portion] pairs whose thresholds deepen as
+        # the stages progress (a later rung that is shallower can never
+        # fire), within the range that side can take. An empty ladder is
+        # allowed everywhere: the live strategy reads it as "off".
+        for name, levels, deeper, low, high in (
+            ("buy_levels", self.buy_levels, "lower", 0.0, 100.0),
+            ("sell_levels", self.sell_levels, "higher", 0.0, 100.0),
+            ("stop_loss_levels", self.stop_loss_levels, "lower", -100.0, -0.01),
+            ("take_profit_levels", self.take_profit_levels, "higher", 0.01, 1000.0),
+        ):
+            previous = None
+            for lvl in levels or []:
+                if len(lvl) != 2:
+                    raise ValueError(
+                        f"level_invalid: {name} entries must be [threshold, portion]"
+                    )
+                threshold, portion = lvl
+                if not (low <= threshold <= high):
+                    raise ValueError(
+                        f"level_invalid: {name} threshold {threshold:g} "
+                        f"must be in [{low:g}, {high:g}]"
+                    )
+                if not (0 <= portion <= 1.001):
+                    raise ValueError(
+                        f"level_invalid: {name} portion {portion:.3f} must be in [0, 1]"
+                    )
+                if previous is not None and (
+                    threshold >= previous if deeper == "lower"
+                    else threshold <= previous
+                ):
+                    raise ValueError(
+                        f"level_invalid: {name} thresholds must get {deeper} "
+                        f"stage by stage"
+                    )
+                previous = threshold
         return self
 
 
@@ -2320,6 +2365,8 @@ def create_app() -> FastAPI:
                 strategy=strategy,
                 storage=storage,
                 initial_capital=body.initial_capital,
+                commission_pct=body.commission_pct,
+                slippage_pct=body.slippage_pct,
             )
             if err is not None:
                 # ticker_not_found / data_source_timeout → 422

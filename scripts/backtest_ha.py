@@ -94,13 +94,20 @@ class HeikinAshiFlipBacktest(BacktestStrategy):
         flip_up = self._bullish[i - 1] and not self._bullish[i - 2]
         flip_down = not self._bullish[i - 1] and self._bullish[i - 2]
 
+        # The live strategy acts on the first tick of the session after the
+        # flip, so the fill is this bar's open, not its close.
+        open_price = row.get("Open")
+        fill = float(open_price) if pd.notna(open_price) else None
+
         if flip_up and self.pos.shares == 0:
             yield BacktestSignal(
                 side="buy", portion=1.0, reason="ha_flip_up", stage=1,
+                price=fill,
             )
         elif flip_down and self.pos.shares > 0:
             yield BacktestSignal(
                 side="sell", portion=1.0, reason="ha_flip_down", stage=1,
+                price=fill,
             )
 
 
