@@ -293,13 +293,21 @@ class DashboardWebSocket {
             list.innerHTML = '<li class="empty-state">No activity yet</li>';
             return;
         }
-        list.innerHTML = items.map(d => `
+        const link = sym => `<a href="/symbol/${encodeURIComponent(sym)}">${this.escapeHTML(sym)}</a>`;
+        list.innerHTML = items.map(d => {
+            // One reason shared by several symbols arrives folded into one entry
+            const syms = Array.isArray(d.symbols) && d.symbols.length ? d.symbols : [d.symbol];
+            const multi = syms.length > 1;
+            return `
             <li class="activity-item">
                 <span class="activity-time">${this.escapeHTML(String(d.time).slice(11, 16))}</span>
-                <a class="sym-badge" href="/symbol/${encodeURIComponent(d.symbol)}">${this.escapeHTML(d.symbol)}</a>
+                ${multi
+                    ? `<span class="sym-badge activity-multi">${syms.length} symbols</span>`
+                    : `<a class="sym-badge" href="/symbol/${encodeURIComponent(d.symbol)}">${this.escapeHTML(d.symbol)}</a>`}
                 <span class="activity-tag ${this.escapeHTML(d.outcome)} ${this.escapeHTML(d.action)}">${tags[d.outcome] || ''}</span>
-                <span class="activity-detail">${this.escapeHTML(d.detail)}</span>
-            </li>`).join('');
+                <span class="activity-detail">${this.escapeHTML(d.detail)}${multi ? `<span class="activity-syms">${syms.map(link).join('')}</span>` : ''}</span>
+            </li>`;
+        }).join('');
     }
 
     sortPositions() {

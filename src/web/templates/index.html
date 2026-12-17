@@ -191,9 +191,10 @@
                 {% for d in decisions %}
                 <li class="activity-item">
                     <span class="activity-time">{{ d.time[11:16] }}</span>
-                    <a class="sym-badge" href="/symbol/{{ d.symbol }}">{{ d.symbol }}</a>
+                    {% set syms = d.symbols or [d.symbol] %}
+                    {% if syms|length > 1 %}<span class="sym-badge activity-multi">{{ syms|length }} symbols</span>{% else %}<a class="sym-badge" href="/symbol/{{ d.symbol }}">{{ d.symbol }}</a>{% endif %}
                     <span class="activity-tag {{ d.outcome }} {{ d.action }}">{{ {'order': 'ORDER', 'blocked': 'HOLD', 'rejected': 'REJECTED'}[d.outcome] }}</span>
-                    <span class="activity-detail">{{ d.detail }}</span>
+                    <span class="activity-detail">{{ d.detail }}{% if syms|length > 1 %}<span class="activity-syms">{% for sym in syms %}<a href="/symbol/{{ sym }}">{{ sym }}</a>{% endfor %}</span>{% endif %}</span>
                 </li>
                 {% else %}
                 <li class="empty-state">No activity yet</li>

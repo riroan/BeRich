@@ -57,8 +57,31 @@ def record(
 
 
 def recent(limit: int = 10) -> list[dict]:
-    """Newest first."""
-    return list(_entries)[:limit]
+    """Newest first, with repeats of one reason folded into a single line.
+
+    A shared condition (no cash, a pause) blocks every symbol with the same
+    words, and ten identical lines push everything else out of the feed. So
+    held-back entries with the same (outcome, action, detail) become one
+    entry: its ``time`` is the latest, ``symbols`` lists who it applied to
+    (newest first, no repeats). Orders are never folded — each one is its
+    own event.
+    """
+    out: list[dict] = []
+    groups: dict[tuple[str, str, str], dict] = {}
+    for entry in _entries:
+        symbol = entry.get("symbol", "")
+        if entry.get("outcome") == ORDER:
+            out.append({**entry, "symbols": [symbol]})
+            continue
+        key = (entry.get("outcome", ""), entry.get("action", ""), entry.get("detail", ""))
+        group = groups.get(key)
+        if group is None:
+            group = {**entry, "symbols": [symbol]}
+            groups[key] = group
+            out.append(group)
+        elif symbol not in group["symbols"]:
+            group["symbols"].append(symbol)
+    return out[:limit]
 
 
 def export() -> list[dict]:

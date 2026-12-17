@@ -4142,3 +4142,9 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
 @media (max-width: 768px) {
     .symbol-stat-value { font-size: 18px; white-space: nowrap; }
 }
+
+/* Bot Activity: one reason shared by several symbols is a single entry */
+.activity-multi { color: var(--dim); font-weight: 600; white-space: nowrap; }
+.activity-syms { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 12px; font-weight: 600; text-wrap: wrap; }
+.activity-syms a { color: var(--dim); }
+.activity-syms a:hover { color: var(--blue); }

@@ -33,10 +33,10 @@ def test_a_repeating_block_is_recorded_once_per_window():
     t0 = datetime(2026, 11, 4, 9, 0)
     for minutes in (0, 1, 29):
         decisions.record("X", decisions.BLOCKED, "buy", "쿨다운", now=t0 + timedelta(minutes=minutes))
-    assert len(decisions.recent()) == 1
+    assert len(decisions.export()) == 1
 
     decisions.record("X", decisions.BLOCKED, "buy", "쿨다운", now=t0 + timedelta(minutes=31))
-    assert len(decisions.recent()) == 2
+    assert len(decisions.export()) == 2
 
 
 def test_orders_are_never_deduplicated():
@@ -101,10 +101,43 @@ def test_a_cash_shortfall_repeats_hourly_not_every_half_hour():
             "X", decisions.BLOCKED, "buy", note, now=t0 + timedelta(minutes=minutes),
             repeat_after=decisions.FUNDS_REPEAT_AFTER,
         )
-    assert len(decisions.recent()) == 1
+    assert len(decisions.export()) == 1
 
     decisions.record(
         "X", decisions.BLOCKED, "buy", note, now=t0 + timedelta(minutes=61),
         repeat_after=decisions.FUNDS_REPEAT_AFTER,
     )
-    assert len(decisions.recent()) == 2
+    assert len(decisions.export()) == 2
+
+
+def test_recent_folds_one_reason_across_symbols():
+    """A cash shortfall blocks every symbol with the same words; the feed
+    shows it once, with who it applied to, instead of ten identical lines."""
+    decisions.clear()
+    t0 = datetime(2026, 12, 17, 21, 0)
+    detail = "매수 여유 비중·현금이 없어 주문 수량 0"
+    for i, sym in enumerate(["AAPL", "XLP", "SO", "AAPL"]):
+        decisions.record(sym, decisions.BLOCKED, "buy", detail,
+                         now=t0 + timedelta(hours=i * 2))
+    decisions.record("NVDA", decisions.ORDER, "sell", "단계 매도 12주 주문",
+                     now=t0 + timedelta(minutes=5))
+
+    feed = decisions.recent()
+    assert len(feed) == 2
+    folded = next(d for d in feed if d["outcome"] == decisions.BLOCKED)
+    assert folded["symbols"] == ["AAPL", "SO", "XLP"]   # newest first, no repeats
+    assert folded["time"].startswith("2026-12-18T03:00")  # the latest occurrence
+    # the stored entries are untouched: the briefing still counts each one
+    assert len(decisions.export()) == 5
+
+
+def test_recent_keeps_orders_and_different_reasons_apart():
+    decisions.clear()
+    t0 = datetime(2026, 12, 17, 21, 0)
+    decisions.record("A", decisions.ORDER, "buy", "단계 매수 3주 주문", now=t0)
+    decisions.record("B", decisions.ORDER, "buy", "단계 매수 3주 주문", now=t0)
+    decisions.record("C", decisions.BLOCKED, "buy", "쿨다운 3일", now=t0)
+    decisions.record("D", decisions.BLOCKED, "sell", "쿨다운 3일", now=t0)
+    feed = decisions.recent()
+    assert len(feed) == 4
+    assert all(len(d["symbols"]) == 1 for d in feed)
