@@ -305,7 +305,8 @@ class DashboardWebSocket {
                     ? `<span class="sym-badge activity-multi">${syms.length} symbols</span>`
                     : `<a class="sym-badge" href="/symbol/${encodeURIComponent(d.symbol)}">${this.escapeHTML(d.symbol)}</a>`}
                 <span class="activity-tag ${this.escapeHTML(d.outcome)} ${this.escapeHTML(d.action)}">${tags[d.outcome] || ''}</span>
-                <span class="activity-detail">${this.escapeHTML(d.detail)}${multi ? `<span class="activity-syms">${syms.map(link).join('')}</span>` : ''}</span>
+                <span class="activity-detail">${this.escapeHTML(d.detail)}</span>
+                ${multi ? `<span class="activity-syms">${syms.slice(0, 5).map(link).join('')}${syms.length > 5 ? `<span class="activity-more">+${syms.length - 5}</span>` : ''}</span>` : ''}
             </li>`;
         }).join('');
     }
