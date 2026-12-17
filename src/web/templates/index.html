@@ -3,26 +3,28 @@
 {% block title %}BeRich Dashboard{% endblock %}
 
 {% block content %}
+        {# Today's change: balance against the value at the day's 07:00 KST rollover #}
+        {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}
+        {% set day_cls = '' if day_change is none or day_change == 0 else ('positive' if day_change > 0 else 'negative') %}
         <!-- 1a. Mobile hero summary (shown ≤768px) -->
-        <div class="mobile-hero">
+        <div class="mobile-hero" id="day-base" data-day-base="{{ day_base_usd if day_base_usd else '' }}">
             <div class="hero-label">Total Balance</div>
             <div class="hero-balance" id="hero-balance">${{ "{:,.2f}".format(balance_usd) }}</div>
+            <div class="hero-day {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}>
+                <span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span>
+                <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span>
+                <span class="hero-day-label">today</span>
+            </div>
             <div class="hero-stats">
                 <div class="hero-stat">
-                    <div class="hero-stat-label">Today P&L</div>
+                    <div class="hero-stat-label">Unrealized P&L</div>
                     <div class="hero-stat-value {{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="hero-pnl">{{ pnl_usd|usd_signed(2, true) }}</div>
-                    <div class="hero-stat-sub {{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</div>
+                    <div class="hero-stat-sub"><span class="{{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count }} positions</div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Buying Power</div>
                     <div class="hero-stat-value" id="hero-buying-power">{{ "${:,.2f}".format(buying_power_usd) if buying_power_usd is not none else "—" }}</div>
-                    <div class="hero-stat-sub">Cash <span id="hero-cash">${{ "{:,.2f}".format(cash_usd) }}</span></div>
-                    <div class="hero-stat-sub" id="hero-bp-sales"{% if buying_power_proceeds_usd is none %} hidden{% endif %}>Sales <span id="hero-bp-sales-value">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></div>
-                </div>
-                <div class="hero-stat">
-                    <div class="hero-stat-label">Positions</div>
-                    <div class="hero-stat-value">{{ position_count }}</div>
-                    <div class="hero-stat-sub">{{ rsi_with_prices|length }} watched</div>
+                    <div class="hero-stat-sub">Cash <span id="hero-cash">${{ "{:,.2f}".format(cash_usd) }}</span><span id="hero-bp-sales"{% if buying_power_proceeds_usd is none %} hidden{% endif %}>Sales <span id="hero-bp-sales-value">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></span></div>
                 </div>
             </div>
         </div>
@@ -32,6 +34,7 @@
             <div class="card">
                 <div class="label">Total</div>
                 <div class="value small" id="balance-usd">${{ "{:,.2f}".format(balance_usd) }}</div>
+                <div class="delta {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}><span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span> <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span><span class="dim"> today</span></div>
             </div>
             <div class="card">
                 <div class="label">Buying Power</div>
@@ -43,22 +46,32 @@
                 <div class="value small" id="cash-usd">${{ "{:,.2f}".format(cash_usd) }}</div>
             </div>
             <div class="card">
-                <div class="label">P&L</div>
+                <div class="label">Unrealized P&L</div>
                 <div class="value small {{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="pnl-usd">{{ pnl_usd|usd_signed(2, true) }}</div>
                 <div class="delta"><span class="{{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count }} positions</span></div>
             </div>
         </div>
 
-        <!-- Risk Alerts -->
+        <!-- Risk Alerts: one line per position at or near its stop line -->
         {% if risk_alerts %}
-        <div class="card" style="border-left:3px solid var(--red);">
-            <div class="section-title" style="color:var(--red);">Risk Alerts</div>
+        <div class="card risk-card">
+            <div class="section-title"><span>Near Stop Loss <span class="count">{{ risk_alerts|length }}</span></span></div>
+            <div class="risk-list">
             {% for alert in risk_alerts %}
-            <div class="alert {{ alert.severity }}">
-                <span class="alert-type">{{ alert.type | replace('_', ' ') | title }}</span>
-                <span class="alert-message">{{ alert.message }}</span>
-            </div>
+                {% if alert.distance is defined %}
+                <a class="risk-row{{ ' past' if alert.distance <= 0 }}" href="/symbol/{{ alert.symbol }}" aria-label="Open {{ alert.symbol }} chart">
+                    <span class="sym-badge">{{ alert.symbol }}</span>
+                    <span class="risk-pnl negative">{{ "{:+.1f}%".format(alert.pnl_pct) }}</span>
+                    <span class="risk-note">{% if alert.distance <= 0 %}<b>Past stop</b>{% else %}<b>{{ "{:.1f}".format(alert.distance) }}%p</b> to stop{% endif %} <span class="risk-line">{{ "{:g}".format(alert.stop_loss_pct) }}%</span></span>
+                </a>
+                {% else %}
+                <div class="alert {{ alert.severity }}">
+                    <span class="alert-type">{{ alert.type | replace('_', ' ') | title }}</span>
+                    <span class="alert-message">{{ alert.message }}</span>
+                </div>
+                {% endif %}
             {% endfor %}
+            </div>
         </div>
         {% endif %}
 
@@ -66,12 +79,13 @@
         <div class="dash-main">
         <!-- 2. Positions + RSI Monitor -->
         <div class="two-col">
-            <div class="card">
+            <div class="card positions-card">
                 <div class="section-title">
                     <span>Positions <span class="count">{{ position_count }}</span></span>
                     <span class="sort-controls">
                         <select id="positions-sort" class="sort-select" aria-label="Sort positions by">
                             <option value="pnl">P&L</option>
+                            <option value="value">Value</option>
                             <option value="rsi">RSI</option>
                             <option value="price">Price</option>
                             <option value="symbol">Symbol</option>
@@ -85,6 +99,7 @@
                         <tr>
                             <th>Symbol</th>
                             <th>Price</th>
+                            <th>Value</th>
                             <th>P&L</th>
                             <th>RSI</th>
                             <th>Stage</th>
@@ -93,13 +108,15 @@
                     <tbody>
                         {% for pos in positions %}
                         <tr class="position-row" data-href="/symbol/{{ pos.symbol }}"
-                            data-symbol="{{ pos.symbol }}" data-pnl="{{ pos.pnl_pct }}" data-rsi="{{ pos.rsi if pos.rsi is not none else '' }}" data-price="{{ pos.current_price }}"
+                            data-symbol="{{ pos.symbol }}" data-pnl="{{ pos.pnl_pct }}" data-rsi="{{ pos.rsi if pos.rsi is not none else '' }}" data-price="{{ pos.current_price }}" data-value="{{ pos.quantity * pos.current_price }}"
                             tabindex="0" role="link" aria-label="Open {{ pos.symbol }} chart">
-                            <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% endif %}</td>
+                            <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% else %}<span class="sym-name pos-market">{{ pos.market }}</span>{% endif %}</td>
                             <td data-label="Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
-                            <td data-label="P&L" class="{{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}">{{ "{:+.1f}%".format(pos.pnl_pct) }}</td>
+                            <td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.quantity * pos.current_price) }}{% else %}${{ "{:,.0f}".format(pos.quantity * pos.current_price) }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
+                            <td data-label="P&L" class="{{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}"><span class="pos-main">{{ "{:+.1f}%".format(pos.pnl_pct) }}</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl) }}{% else %}{{ pos.pnl|usd_signed }}{% endif %}</span></td>
                             <td data-label="RSI" class="{{ rsi_class(pos.symbol, pos.rsi) }}">{{ "{:.1f}".format(pos.rsi) if pos.rsi is not none else '-' }}</td>
                             <td data-label="Stage">
+                                <span class="stage-mini" aria-hidden="true"><span class="b{{ ' on' if pos.buy_stage }}">B{{ pos.buy_stage }}</span><span class="s{{ ' on' if pos.sell_stage }}">S{{ pos.sell_stage }}</span></span>
                                 <div class="stage-stack">
                                     <div class="stage-line">
                                         <span class="stage-kind">B</span>
@@ -125,13 +142,13 @@
                             </td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="5" class="empty">No positions</td></tr>
+                        <tr><td colspan="6" class="empty">No positions</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
                 </div>
             </div>
-            <div class="card">
+            <div class="card rsi-card">
                 <div class="section-title">
                     <span>RSI Monitor <span class="count">{{ rsi_with_prices|length }}</span></span>
                     <span class="sort-controls">
@@ -143,6 +160,7 @@
                         <button type="button" id="rsi-sort-dir" class="sort-dir" data-dir="asc" aria-label="Toggle sort direction">↑</button>
                     </span>
                 </div>
+                <div class="rsi-legend" aria-hidden="true"><span class="k held">Held</span><span class="k buy">Near buy</span><span class="k sell">Near sell</span></div>
                 <div class="rsi-grid">
                     {% set held = positions | map(attribute='symbol') | list %}
                     {% for symbol, data in rsi_with_prices.items() %}
@@ -185,22 +203,26 @@
 
         <!-- 3. Signals -->
         <div class="three-col signals-grid">
-            <div class="signal-card">
-                <h3>Buy Candidates</h3>
+            <div class="signal-card cand-card cand-buy">
+                <h3>Buy Candidates{% if buy_candidates %} <span class="count">{{ buy_candidates|length }}</span>{% endif %}</h3>
                 {% for c in buy_candidates %}
                 <a class="signal-item two-col" href="/symbol/{{ c.symbol }}" aria-label="Open {{ c.symbol }} chart">
                     <span class="sym-badge">{{ c.symbol }}</span>
-                    <span class="signal-tag buy">RSI {{ "{:.1f}".format(c.rsi) }}</span>
+                    <span class="signal-tag buy"><span class="cand-rsi-label">RSI </span>{{ "{:.1f}".format(c.rsi) }}</span>
                 </a>
+                {% else %}
+                <div class="empty-state">None right now</div>
                 {% endfor %}
             </div>
-            <div class="signal-card">
-                <h3>Sell Candidates</h3>
+            <div class="signal-card cand-card cand-sell">
+                <h3>Sell Candidates{% if sell_candidates %} <span class="count">{{ sell_candidates|length }}</span>{% endif %}</h3>
                 {% for c in sell_candidates %}
                 <a class="signal-item two-col" href="/symbol/{{ c.symbol }}" aria-label="Open {{ c.symbol }} chart">
                     <span class="sym-badge">{{ c.symbol }}</span>
-                    <span class="signal-tag sell">RSI {{ "{:.1f}".format(c.rsi) }}</span>
+                    <span class="signal-tag sell"><span class="cand-rsi-label">RSI </span>{{ "{:.1f}".format(c.rsi) }}</span>
                 </a>
+                {% else %}
+                <div class="empty-state">None right now</div>
                 {% endfor %}
             </div>
             <div class="signal-card recent-trades-card">
@@ -209,8 +231,8 @@
                 <a class="signal-item" href="/symbol/{{ log.symbol }}" aria-label="Open {{ log.symbol }} chart">
                     <span class="sym-badge">{{ log.symbol }}</span>
                     <span class="signal-tag {{ 'buy' if log.action == 'buy' else 'sell' }}">{{ action_label(log.action) }}</span>
-                    <span class="trade-qty">x{{ log.quantity }}</span>
-                    <span class="trade-price">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>
+                    <span class="trade-fill">{{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>
+                    <span class="trade-meta">{% if log.action != 'buy' and log.pnl is not none %}<span class="{{ 'positive' if log.pnl >= 0 else 'negative' }}">{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>{% endif %}<span class="trade-time">{{ (log.timestamp|string)[5:16]|replace('T', ' ') }}</span></span>
                 </a>
                 {% else %}
                 <div class="empty-state">No recent activity</div>

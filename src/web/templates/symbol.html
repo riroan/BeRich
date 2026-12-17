@@ -76,18 +76,22 @@
                 <div class="symbol-stat-card">
                     <div class="symbol-label">RSI</div>
                     <div class="symbol-stat-value {% if rsi is not none %}{% if rsi <= 24 or rsi >= 76 %}rsi-danger{% elif rsi <= 35 or rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}{% endif %}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
+                    <div class="symbol-stat-sub">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
                 </div>
                 <div class="symbol-stat-card">
-                    <div class="symbol-label">Buy Stage</div>
-                    <div class="symbol-stat-value">{{ position.buy_stage ~ '/' ~ position.max_buy_stages if position else '-' }}</div>
+                    <div class="symbol-label">Stages</div>
+                    <div class="symbol-stat-value">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span>{% else %}-{% endif %}</div>
+                    <div class="symbol-stat-sub">{{ "Buy / sell rungs used" if position else "No position" }}</div>
                 </div>
                 <div class="symbol-stat-card">
-                    <div class="symbol-label">Stop Loss Dist</div>
-                    <div class="symbol-stat-value {% if position %}{{ 'negative' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{{ "{:.1f}%".format(position.stop_loss_distance) if position else '-' }}</div>
+                    <div class="symbol-label">Stop Loss</div>
+                    <div class="symbol-stat-value {% if position %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
+                    <div class="symbol-stat-sub">{% if position %}{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below · stop {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
                 </div>
                 <div class="symbol-stat-card">
                     <div class="symbol-label">Last Trade</div>
                     <div class="symbol-stat-value">{{ last_trade_mobile }}</div>
+                    <div class="symbol-stat-sub">{% if symbol_trades %}{{ action_label(symbol_trades[0].action) }} · {{ symbol_trades[0].quantity }} × {% if is_krx %}{{ "{:,.0f}".format(symbol_trades[0].price) }}{% else %}${{ "{:,.2f}".format(symbol_trades[0].price) }}{% endif %}{% else %}No trades yet{% endif %}</div>
                 </div>
             </div>
         </section>
@@ -115,12 +119,13 @@
         </div>
         <div class="cards-row symbol-desktop-summary" >
             <div class="card">
-                <div class="label">Buy Stage</div>
-                <div class="value small">{{ position.buy_stage }}/{{ position.max_buy_stages }}</div>
+                <div class="label">Stages</div>
+                <div class="value small"><span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span></div>
             </div>
             <div class="card">
-                <div class="label">Stop Loss Dist</div>
-                <div class="value small {{ 'danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}">{{ "{:.1f}%".format(position.stop_loss_distance) }}</div>
+                <div class="label">Stop Loss</div>
+                <div class="value small {{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}">{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}</div>
+                <div class="delta dim">{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below · stop {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Today Change</div>
@@ -215,7 +220,7 @@
                         </div>
                         <div class="symbol-trade-right">
                             <span class="symbol-trade-time" title="{{ log.timestamp }}">{{ trade_mobile_time }}</span>
-                            <span class="symbol-trade-rsi">RSI {{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</span>
+                            <span class="symbol-trade-rsi">{% if log.pnl_pct is not none %}<b class="{{ 'positive' if log.pnl_pct >= 0 else 'negative' }}">{{ "{:+.1f}%".format(log.pnl_pct) }}</b> · {% endif %}RSI {{ "{:.0f}".format(log.rsi) if log.rsi is not none else '-' }}</span>
                         </div>
                     </div>
                     {% endfor %}

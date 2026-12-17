@@ -5,7 +5,7 @@ import hmac
 import weakref
 import secrets
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal, ROUND_DOWN
 from typing import Any
 from pathlib import Path
@@ -370,6 +370,47 @@ def _parse_flow_ts(value: Any) -> datetime | None:
     except (TypeError, ValueError):
         return None
     return ts.replace(tzinfo=None)
+
+
+# The account's "day" rolls over when the US after-hours session closes
+# (07:00 KST), the same boundary the daily briefing reports on.
+DAY_ROLLOVER = dtime(7, 0)
+
+
+def day_start_equity(
+    history: list[dict[str, Any]],
+    flows: list[dict[str, Any]],
+    now: datetime | None = None,
+) -> float | None:
+    """Account value at the start of the current trading day.
+
+    The last equity snapshot at or before the most recent 07:00 KST, plus
+    any deposits/withdrawals made since, so that "today's change" is P&L
+    only. None when no snapshot is old enough to serve as the baseline.
+    """
+    now = now or datetime.now()
+    boundary = datetime.combine(now.date(), DAY_ROLLOVER)
+    if now < boundary:
+        boundary -= timedelta(days=1)
+
+    base: float | None = None
+    base_ts: datetime | None = None
+    for point in history:
+        ts = _parse_flow_ts(point.get("timestamp"))
+        if ts is None or ts > boundary:
+            continue
+        if base_ts is None or ts >= base_ts:
+            base, base_ts = float(_equity_usd_value(point)), ts
+    if base is None or base_ts is None or base <= 0:
+        return None
+
+    for flow in flows:
+        if flow.get("flow_type") == "initial":
+            continue
+        ts = _parse_flow_ts(flow.get("timestamp"))
+        if ts is not None and ts > base_ts:
+            base += float(flow.get("amount_usd") or 0)
+    return base if base > 0 else None
 
 
 def flow_adjusted_series(
@@ -1169,7 +1210,12 @@ class DashboardState:
                     "symbol": symbol,
                     "message": f"{symbol}: {position.pnl_pct:.1f}% (stop loss at {position.stop_loss_pct}%)",
                     "severity": "high",
+                    "pnl_pct": position.pnl_pct,
+                    "stop_loss_pct": position.stop_loss_pct,
+                    # <= 0 once the position is at or past its stop line
+                    "distance": position.stop_loss_distance,
                 })
+        alerts.sort(key=lambda a: a["distance"])
 
             # Large position warning (if position value > 20% of total)
             # This would need total portfolio value calculation
@@ -1826,6 +1872,7 @@ def create_app() -> FastAPI:
         cash_ratio_krw = (float(dashboard_state.cash_krw) / total_krw_value * 100) if total_krw_value > 0 else 0
         cash_ratio_usd = (float(dashboard_state.cash_usd) / total_usd_value * 100) if total_usd_value > 0 else 0
         buying_power_usd = _buying_power_usd()
+        day_base = await _day_start_equity_for_web()
 
         # Separate buy/sell candidates
         buy_candidates = [c for c in dashboard_state.signal_candidates if "buy" in c.signal_type]
@@ -1857,6 +1904,8 @@ def create_app() -> FastAPI:
             "pnl_usd": float(dashboard_state.pnl_usd),
             "daily_pnl": float(dashboard_state.daily_pnl),
             "total_pnl": float(dashboard_state.total_pnl),
+            # Account value at the start of the trading day (None if unknown)
+            "day_base_usd": day_base,
             # RSI with price info
             "rsi_values": dict(dashboard_state.rsi_values),
             "rsi_with_prices": {
@@ -2823,6 +2872,23 @@ def create_app() -> FastAPI:
                 sym = s["symbol"] if isinstance(s, dict) else s
                 out[str(sym).upper()] = cfg.get("params", {}) or {}
         return out
+
+    async def _day_start_equity_for_web() -> float | None:
+        """Baseline for the dashboard's "today" change. See day_start_equity."""
+        storage = await _get_web_storage()
+        if not storage:
+            return day_start_equity(
+                dashboard_state.equity_history, dashboard_state.cash_flows
+            )
+        try:
+            # 4 days back covers a weekend with no snapshots
+            history = await storage.get_equity_history(days=4)
+            return day_start_equity(history, dashboard_state.cash_flows)
+        except Exception as e:
+            logger.warning(f"Failed to load day-start equity: {e}")
+            return None
+        finally:
+            await storage.close()
 
     async def _load_equity_history_for_web() -> None:
         """Read persisted equity history so performance metrics use the same

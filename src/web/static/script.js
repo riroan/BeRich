@@ -190,8 +190,26 @@ class DashboardWebSocket {
             if (heroPnlPct && data.balance_usd) {
                 const pct = data.pnl_usd / data.balance_usd * 100;
                 heroPnlPct.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-                heroPnlPct.className = `hero-stat-sub ${sign}`;
+                heroPnlPct.className = sign;
             }
+        }
+
+        // Today's change: live balance against the day-start value the
+        // server rendered (07:00 KST rollover, deposits excluded)
+        const base = parseFloat((document.getElementById('day-base') || {dataset: {}}).dataset.dayBase);
+        if (Number.isFinite(base) && base > 0 && data.balance_usd !== undefined) {
+            const change = data.balance_usd - base;
+            const pct = change / base * 100;
+            const cls = change > 0 ? 'positive' : (change < 0 ? 'negative' : '');
+            document.querySelectorAll('[data-day-change]').forEach(el => {
+                el.hidden = false;
+                el.classList.remove('positive', 'negative');
+                if (cls) el.classList.add(cls);
+                const amt = el.querySelector('[data-day-amt]');
+                const pc = el.querySelector('[data-day-pct]');
+                if (amt) amt.textContent = this.formatUSD(change, true);
+                if (pc) pc.textContent = `(${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+            });
         }
     }
 
@@ -200,7 +218,7 @@ class DashboardWebSocket {
         if (!tbody) return;
 
         if (positions.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="empty">No positions</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="empty">No positions</td></tr>';
             return;
         }
 
@@ -208,15 +226,18 @@ class DashboardWebSocket {
             const symbol = String(pos.symbol || '');
             const escapedSymbol = this.escapeHTML(symbol);
             const href = `/symbol/${encodeURIComponent(symbol)}`;
+            const krx = String(pos.market || '').toUpperCase() === 'KRX';
+            const qty = Number(pos.quantity) || 0;
+            const value = qty * (Number(pos.current_price) || 0);
+            const pnl = Number(pos.pnl) || 0;
             return `
                 <tr class="position-row" data-href="${href}"
-                    data-symbol="${escapedSymbol}" data-pnl="${pos.pnl_pct}" data-rsi="${pos.rsi != null ? pos.rsi : ''}" data-price="${pos.current_price != null ? pos.current_price : ''}"
+                    data-symbol="${escapedSymbol}" data-pnl="${pos.pnl_pct}" data-rsi="${pos.rsi != null ? pos.rsi : ''}" data-price="${pos.current_price != null ? pos.current_price : ''}" data-value="${value}"
                     tabindex="0" role="link" aria-label="Open ${escapedSymbol} chart">
-                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol)}</td>
+                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol) || `<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span>`}</td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
-                    <td data-label="P&L" class="${pos.pnl_pct >= 0 ? 'positive' : 'negative'}">
-                        ${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%
-                    </td>
+                    <td data-label="Value"><span class="pos-main">${krx ? Math.round(value).toLocaleString('en-US') : this.formatUSD(value, false, 0)}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
+                    <td data-label="P&L" class="${pos.pnl_pct >= 0 ? 'positive' : 'negative'}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? (pnl >= 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US') : this.formatUSD(pnl, true)}</span></td>
                     <td data-label="RSI" class="${this.getRSIClass(pos.rsi)}">
                         ${pos.rsi != null ? Number(pos.rsi).toFixed(1) : '-'}
                     </td>
@@ -240,6 +261,7 @@ class DashboardWebSocket {
         ).join('');
 
         return `
+            <span class="stage-mini" aria-hidden="true"><span class="b${buyStage ? ' on' : ''}">B${buyStage}</span><span class="s${sellStage ? ' on' : ''}">S${sellStage}</span></span>
             <div class="stage-stack">
                 <div class="stage-line">
                     <span class="stage-kind">B</span>
@@ -307,7 +329,7 @@ class DashboardWebSocket {
             if (key === 'symbol') {
                 return (a.dataset.symbol || '').localeCompare(b.dataset.symbol || '') * mult;
             }
-            // numeric keys ('rsi' | 'price' | 'pnl') — missing values always last
+            // numeric keys ('rsi' | 'price' | 'pnl' | 'value') — missing values always last
             const av = num(a.dataset[key]);
             const bv = num(b.dataset[key]);
             if (av === null && bv === null) return 0;

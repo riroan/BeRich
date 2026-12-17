@@ -3933,3 +3933,212 @@ body { word-break: keep-all; overflow-wrap: break-word; }
     .symbol-hero-metric-value.positive { color: var(--gain); }
     .symbol-hero-metric-value.negative { color: var(--loss); }
 }
+
+/* ===================== Dashboard v2 ===================== */
+/* Two-line cells: the figure, and its companion underneath */
+.pos-main, .pos-sub { display: block; font-variant-numeric: tabular-nums; }
+.pos-sub { font-size: 11px; font-weight: 500; color: var(--dim); margin-top: 2px; }
+td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
+.stage-mini, .pos-market { display: none; }
+.signal-card h3 .count {
+    background: var(--card); color: var(--dim); font-size: 11px; font-weight: 600;
+    padding: 1px 8px; border-radius: 10px; margin-left: 4px;
+}
+
+/* Today's change under the balance */
+.hero-day {
+    display: flex; align-items: baseline; gap: 6px; margin-top: 2px;
+    font-size: 13px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums;
+}
+.hero-day[hidden], .delta[hidden] { display: none; }
+.hero-day.positive, .delta.positive { color: var(--gain); }
+.hero-day.negative, .delta.negative { color: var(--loss); }
+.hero-day-label { color: var(--dim); font-weight: 500; }
+
+/* Near stop loss: one line per position */
+.risk-card { border-left: 3px solid var(--red); }
+.risk-card .section-title { margin-bottom: 6px; }
+.risk-card .section-title .count { background: rgba(239,68,68,0.12); color: var(--red); }
+.risk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); column-gap: 32px; }
+.risk-row {
+    display: grid; grid-template-columns: minmax(56px, auto) 64px minmax(0, 1fr);
+    align-items: center; gap: 10px; padding: 10px 2px;
+    border-top: 1px solid var(--border); font-size: 13px;
+}
+.risk-pnl { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.risk-note { color: var(--dim); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.risk-note b { color: var(--text); font-weight: 600; }
+.risk-row.past .risk-note b { color: var(--red); }
+.risk-line { color: var(--text-muted); margin-left: 4px; }
+.risk-row:active { background: var(--card); }
+
+/* RSI Monitor legend */
+.rsi-legend { display: flex; gap: 14px; margin: -8px 0 12px; font-size: 11px; color: var(--dim); }
+.rsi-legend .k { display: inline-flex; align-items: center; gap: 5px; }
+.rsi-legend .k::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--dim); }
+.rsi-legend .held::before { width: 3px; height: 11px; border-radius: 1px; background: var(--blue); }
+.rsi-legend .buy::before { background: var(--gain); }
+.rsi-legend .sell::before { background: var(--loss); }
+
+@media (max-width: 768px) {
+    /* ---- Hero ---- */
+    .mobile-hero { padding: 18px 16px 14px; }
+    .mobile-hero .hero-balance { font-size: 30px; letter-spacing: -0.5px; line-height: 1.15; }
+    .mobile-hero .hero-stats {
+        grid-template-columns: 1fr 1fr; gap: 12px;
+        margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+    }
+    .mobile-hero .hero-stat-label { font-size: 10px; }
+    .mobile-hero .hero-stat-value { font-size: 16px; overflow: visible; }
+    .mobile-hero .hero-stat-sub { font-size: 11px; margin-top: 2px; line-height: 1.35; }
+    .mobile-hero .hero-stat-sub .positive { color: var(--gain); }
+    .mobile-hero .hero-stat-sub .negative { color: var(--loss); }
+    .mobile-hero #hero-bp-sales { display: block; }
+    .mobile-hero #hero-bp-sales[hidden] { display: none; }
+
+    /* ---- Section order: what needs attention first ---- */
+    .dash-layout { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+    .dash-main, .dash-side, .dash-main > .two-col, .dash-side > .signals-grid { display: contents; }
+    .dash-layout .cand-buy { order: 1; }
+    .dash-layout .cand-sell { order: 2; margin-top: -12px; }
+    .dash-layout .positions-card { order: 3; }
+    .dash-layout .activity-card { order: 4; }
+    .dash-layout .recent-trades-card { order: 5; }
+    .dash-layout .rsi-card { order: 6; }
+    .dash-layout .sys-card { order: 7; }
+
+    /* ---- Candidates: one card, two rows of chips ---- */
+    .dash-layout .cand-card {
+        display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px;
+        padding: 14px;
+    }
+    .dash-layout .cand-buy { border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 10px; }
+    .dash-layout .cand-sell { border-top-left-radius: 0; border-top-right-radius: 0; border-top: 1px solid var(--border); padding-top: 10px; }
+    .dash-layout .cand-card h3 { flex: 0 0 100%; margin: 0 0 4px; font-size: 15px; }
+    .dash-layout .cand-card .signal-item.two-col {
+        display: inline-flex; align-items: baseline; gap: 6px; width: auto;
+        padding: 6px 10px; border: 0; border-radius: 8px; background: var(--card);
+    }
+    .dash-layout .cand-card .sym-badge { font-size: 12px; font-weight: 700; }
+    .dash-layout .cand-card .signal-tag {
+        background: none; padding: 0; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .dash-layout .cand-card .cand-rsi-label { display: none; }
+    .dash-layout .cand-card .empty-state { padding: 2px 0; font-size: 12px; }
+
+    /* ---- Near stop loss ---- */
+    .risk-card { padding: 14px; }
+    .risk-list { grid-template-columns: 1fr; }
+    .risk-row:first-child { border-top: 0; }
+
+    /* ---- Positions: Symbol | Value | P&L | RSI, two lines each ---- */
+    .positions-card #positions-table { --pos-cols: minmax(0, 1fr) 76px 72px 44px; }
+    .positions-card #positions-table tbody tr { column-gap: 10px; row-gap: 2px; padding: 10px 4px; }
+    .positions-card #positions-table thead tr { gap: 10px; padding: 0 4px 6px; }
+    .positions-card #positions-table td[data-label="Symbol"] {
+        grid-row: 1 / 3; display: flex; flex-direction: column; gap: 2px;
+        white-space: normal; overflow: visible; font-size: 15px; line-height: 1.15;
+    }
+    .positions-card #positions-table td[data-label="Symbol"] .sym-badge { font-weight: 700; }
+    .positions-card #positions-table td[data-label="Symbol"] .sym-name {
+        display: block; margin: 0; font-size: 11px; font-weight: 400; color: var(--dim); line-height: 1.2;
+    }
+    .positions-card #positions-table td[data-label="Price"] { display: none; }
+    .positions-card #positions-table td[data-label="Value"] { grid-column: 2; grid-row: 1 / 3; }
+    .positions-card #positions-table td[data-label="P&L"] { grid-column: 3; grid-row: 1 / 3; }
+    .positions-card #positions-table td[data-label="RSI"] {
+        grid-column: 4; grid-row: 1; align-self: end; font-size: 14px; font-weight: 700;
+    }
+    .positions-card #positions-table td[data-label="Stage"] {
+        grid-column: 4; grid-row: 2; align-self: start; padding: 0; line-height: 1;
+    }
+    .positions-card #positions-table .pos-main { font-size: 14px; font-weight: 600; line-height: 1.15; }
+    .positions-card #positions-table td[data-label="P&L"] .pos-main { font-weight: 700; }
+    .positions-card #positions-table .stage-stack { display: none; }
+    .positions-card #positions-table .stage-mini {
+        display: inline-flex; gap: 4px; font-size: 10px; font-weight: 700;
+        color: var(--text-muted); font-variant-numeric: tabular-nums;
+    }
+    .positions-card #positions-table .stage-mini span { opacity: .55; }
+    .positions-card #positions-table .stage-mini .b.on { color: var(--gain); opacity: 1; }
+    .positions-card #positions-table .stage-mini .s.on { color: var(--loss); opacity: 1; }
+    .positions-card #positions-table thead th:nth-child(6) { display: none; }
+
+    /* ---- RSI Monitor: one line per chip, symbol and value only ---- */
+    .rsi-card .rsi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .rsi-card .rsi-item {
+        flex-direction: row; align-items: baseline; justify-content: space-between;
+        gap: 6px; padding: 9px 10px; border-radius: 8px; text-align: left;
+        background: var(--card);
+    }
+    .rsi-card .rsi-item.held { background: var(--card); box-shadow: inset 3px 0 0 var(--blue); }
+    .rsi-card .rsi-item:not(.held):has(.rsi-danger),
+    .rsi-card .rsi-item:not(.held):has(.rsi-warning) { background: var(--card); }
+    .rsi-card .rsi-item .rsi-left { width: auto; align-items: flex-start; }
+    .rsi-card .rsi-item .sym-name, .rsi-card .rsi-item .rsi-price { display: none; }
+    .rsi-card .rsi-item .rsi-symbol { font-size: 12px; font-weight: 700; text-align: left; overflow: visible; }
+    .rsi-card .rsi-item .rsi-value { font-size: 14px; margin: 0; }
+    .rsi-legend { margin: -6px 0 10px; }
+}
+
+/* Recent trades: symbol | action | qty × price | P&L and time */
+.recent-trades-card .signal-item { grid-template-columns: 56px 66px minmax(0, 1fr) auto; }
+.trade-fill { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trade-meta { display: inline-flex; align-items: baseline; gap: 8px; justify-content: flex-end; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trade-time { color: var(--text-muted); font-weight: 400; font-size: 11px; }
+@media (min-width: 769px) { .recent-trades-card .trade-time { display: none; } }
+@media (max-width: 768px) {
+    .recent-trades-card .signal-item { grid-template-columns: 52px 62px minmax(0, 1fr) auto; }
+    .trade-fill { font-size: 12px; }
+}
+
+/* ===================== Trades v2 (mobile) ===================== */
+.trade-day-m { display: flex; justify-content: space-between; align-items: baseline; }
+.trade-day-pnl { font-weight: 700; color: var(--dim); }
+.trade-day-pnl.positive { color: var(--gain); }
+.trade-day-pnl.negative { color: var(--loss); }
+@media (max-width: 768px) {
+    /* Summary: the one number that matters, then the counts */
+    .trade-summary-strip { display: block; padding: 16px; }
+    .trade-summary-strip .tss-label { font-size: 10px; letter-spacing: .6px; color: var(--dim); margin: 0; }
+    .trade-summary-strip .tss-num { font-size: 26px; line-height: 1.2; margin-top: 3px; }
+    .trade-summary-strip .tss-sub { font-size: 12px; color: var(--dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+    /* One trade per line: action | symbol + details | result */
+    .trades-cards-m { gap: 0; }
+    .trades-cards-m .trade-card-m {
+        display: grid; grid-template-columns: 62px minmax(0, 1fr) auto;
+        align-items: center; column-gap: 10px;
+        padding: 10px 12px; border-radius: 0; box-shadow: none;
+        border-top: 1px solid var(--border);
+    }
+    .trades-cards-m .trade-card-m[hidden] { display: none; }
+    .trades-cards-m .trade-day-m + .trade-card-m { border-top: 0; border-top-left-radius: 12px; border-top-right-radius: 12px; }
+    .trades-cards-m .trade-card-m:has(+ .trade-day-m),
+    .trades-cards-m .trade-card-m:has(+ .trade-card-m[hidden]):not(:has(~ .trade-card-m:not([hidden]))),
+    .trades-cards-m .trade-card-m:last-of-type { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+    .trades-cards-m .trade-day-m { padding: 14px 4px 6px; font-size: 12px; }
+    .trades-cards-m .trade-card-m .signal-tag { justify-self: start; text-align: center; min-width: 54px; font-size: 10px; padding: 3px 0; }
+    .trm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .trm-main .sym-badge { font-size: 15px; font-weight: 700; line-height: 1.15; }
+    .trm-sub { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .trm-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+    .trm-amt { font-size: 14px; font-weight: 700; line-height: 1.15; color: var(--text); }
+    .trm-pct { font-size: 11px; font-weight: 600; color: var(--dim); }
+    .trm-right.positive .trm-amt, .trm-right.positive .trm-pct { color: var(--gain); }
+    .trm-right.negative .trm-amt, .trm-right.negative .trm-pct { color: var(--loss); }
+    .trm-right:not(.positive):not(.negative) .trm-amt { font-weight: 600; }
+}
+@media (min-width: 769px) { .trade-summary-strip { display: none; } }
+.signal-card h3 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.signal-card h3 .count { margin-left: 0; }
+
+/* ===================== Symbol page tiles ===================== */
+.stage-b { color: var(--gain); }
+.stage-s { color: var(--loss); margin-left: 6px; }
+.stop-danger { color: var(--red) !important; }
+.symbol-stat-sub { font-size: 11px; color: var(--dim); margin-top: 3px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.symbol-trade-rsi b { font-weight: 700; }
+@media (max-width: 768px) {
+    .symbol-stat-value { font-size: 18px; white-space: nowrap; }
+}

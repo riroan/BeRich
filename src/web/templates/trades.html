@@ -4,16 +4,18 @@
 
 {% block content %}
         {% set buy_count = trade_logs|selectattr('action', 'equalto', 'buy')|list|length %}
-        {% set sell_count = trade_logs|selectattr('action', 'in', ['sell', 'partial_sell'])|list|length %}
+        {# Every non-buy is an exit: staged sells, stops and take-profits #}
+        {% set sell_count = trade_logs|rejectattr('action', 'equalto', 'buy')|list|length %}
+        {% set closed = trade_logs|rejectattr('pnl', 'none')|list %}
+        {% set win_count = closed|selectattr('pnl', 'gt', 0)|list|length %}
         {% set total_pnl = trade_logs|rejectattr('pnl', 'none')|sum(attribute='pnl') %}
 
         <header class="page-mobile-title"><h1>Trades</h1></header>
         <!-- Summary — mobile strip (6a, ≤768px) -->
         <div class="trade-summary-strip">
-            <div class="tss-item"><div class="tss-num">{{ trade_logs|length }}</div><div class="tss-label">Total</div></div>
-            <div class="tss-item"><div class="tss-num positive">{{ buy_count }}</div><div class="tss-label">Buy</div></div>
-            <div class="tss-item"><div class="tss-num negative">{{ sell_count }}</div><div class="tss-label">Sell</div></div>
-            <div class="tss-item tss-pnl"><div class="tss-num {{ 'positive' if total_pnl >= 0 else 'negative' }}">{{ total_pnl|usd_signed }}</div><div class="tss-label">Total P&amp;L</div></div>
+            <div class="tss-label">Realized P&amp;L</div>
+            <div class="tss-num {{ 'positive' if total_pnl > 0 else ('negative' if total_pnl < 0 else '') }}">{{ total_pnl|usd_signed }}</div>
+            <div class="tss-sub">{{ trade_logs|length }} trades · {{ buy_count }} buys · {{ sell_count }} sells{% if closed %} · win {{ "{:.0f}".format(win_count / closed|length * 100) }}%{% endif %}</div>
         </div>
 
         <!-- Summary Cards — desktop (>768px) -->
@@ -31,7 +33,7 @@
                 <div class="value small">{{ sell_count }}</div>
             </div>
             <div class="card">
-                <div class="label">Total P&amp;L</div>
+                <div class="label">Realized P&amp;L</div>
                 <div class="value small {{ 'positive' if total_pnl >= 0 else 'negative' }}">{{ total_pnl|usd_signed }}</div>
             </div>
         </div>
@@ -119,37 +121,23 @@
                 {% set tagcls = 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') %}
                 {% set trade_raw = log.timestamp|replace('T', ' ') %}
                 {% set trade_time_mobile = trade_raw[0:16] if trade_raw|length >= 16 and trade_raw[4:5] == '-' else trade_raw %}
-                <a class="trade-card-m" href="/symbol/{{ log.symbol }}" data-action="{{ log.action }}" data-date="{{ log.timestamp[:10] }}" data-idx="{{ loop.index0 }}" aria-label="{{ log.symbol }} trade">
-                    <div class="tcm-head">
+                <a class="trade-card-m" href="/symbol/{{ log.symbol }}" data-action="{{ log.action }}" data-date="{{ log.timestamp[:10] }}" data-pnl="{{ log.pnl if log.pnl is not none and log.market != 'KRX' else '' }}" data-idx="{{ loop.index0 }}" aria-label="{{ log.symbol }} trade">
+                    <span class="signal-tag {{ tagcls }}">{{ action_label(log.action) }}</span>
+                    <span class="trm-main">
                         <span class="sym-badge">{{ log.symbol }}</span>
-                        <div class="tcm-meta">
-                            <div class="tcm-tags">
-                                <span class="market-badge market-{{ log.market|lower }}">{{ log.market }}</span>
-                                <span class="signal-tag {{ tagcls }}">{{ action_label(log.action) }}</span>
-                            </div>
-                            <span class="tcm-time" title="{{ log.timestamp }}">{{ trade_time_mobile }}</span>
-                        </div>
-                    </div>
-                    <div class="tcm-body">
-                        <div class="tcm-metrics">
-                            <div class="tcm-metric">
-                                <div class="tcm-label">Price</div>
-                                <div class="tcm-val">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</div>
-                            </div>
-                            <div class="tcm-metric">
-                                <div class="tcm-label">QTY</div>
-                                <div class="tcm-val">{{ log.quantity }}</div>
-                            </div>
-                            <div class="tcm-metric">
-                                <div class="tcm-label">RSI</div>
-                                <div class="tcm-val">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</div>
-                            </div>
-                        </div>
-                        <div class="tcm-pnl {{ 'positive' if log.pnl is not none and log.pnl >= 0 else ('negative' if log.pnl is not none else '') }}">
-                            <div class="tcm-pnl-amt">{% if log.pnl is not none %}{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}{% else %}-{% endif %}</div>
-                            <div class="tcm-pnl-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</div>
-                        </div>
-                    </div>
+                        <span class="trm-sub" title="{{ log.timestamp }}">{{ trade_raw[11:16] }} · {{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}{% if log.rsi is not none %} · RSI {{ "{:.0f}".format(log.rsi) }}{% endif %}</span>
+                    </span>
+                    {% if log.pnl is not none %}
+                    <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">
+                        <span class="trm-amt">{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>
+                        <span class="trm-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</span>
+                    </span>
+                    {% else %}
+                    <span class="trm-right">
+                        <span class="trm-amt">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.quantity * log.price) }}{% else %}${{ "{:,.2f}".format(log.quantity * log.price) }}{% endif %}</span>
+                        <span class="trm-pct">cost</span>
+                    </span>
+                    {% endif %}
                 </a>
                 {% endfor %}
                 {# showPage() never runs without trades, so the no-trades state is rendered here #}
@@ -243,15 +231,36 @@
         function groupCardsByDay() {
             document.querySelectorAll('.trade-day-m').forEach(h => h.remove());
             let lastDay = null;
+            let header = null;
+            let dayPnl = null;
             document.querySelectorAll('.trade-card-m').forEach(card => {
                 if (card.hidden) return;
                 const day = card.dataset.date;
                 if (day && day !== lastDay) {
-                    const header = document.createElement('div');
+                    header = document.createElement('div');
                     header.className = 'trade-day-m';
-                    header.textContent = day;
+                    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+                    const label = document.createElement('span');
+                    label.textContent = m
+                        ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+                        : day;
+                    header.appendChild(label);
                     card.before(header);
                     lastDay = day;
+                    dayPnl = null;
+                }
+                // The day's realized P&L, summed over the rows shown under it
+                const pnl = parseFloat(card.dataset.pnl);
+                if (header && Number.isFinite(pnl)) {
+                    dayPnl = (dayPnl || 0) + pnl;
+                    let sum = header.querySelector('.trade-day-pnl');
+                    if (!sum) {
+                        sum = document.createElement('span');
+                        header.appendChild(sum);
+                    }
+                    sum.className = 'trade-day-pnl ' + (dayPnl > 0 ? 'positive' : (dayPnl < 0 ? 'negative' : ''));
+                    sum.textContent = (dayPnl > 0 ? '+$' : (dayPnl < 0 ? '-$' : '$')) +
+                        Math.abs(dayPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 }
             });
         }
