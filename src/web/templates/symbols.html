@@ -57,6 +57,9 @@
             {% endif %}
         {% endfor %}
 
+        {# Phones: an ordinary button above the list (a floating one covered the Edit buttons) #}
+        <button type="button" class="sym-add-btn" onclick="openAddSheet()"><span aria-hidden="true">+</span> Add symbol</button>
+
         {% for strategy in ns.strategies %}
         <div class="card strategy-group">
             <div class="section-title" style="padding-bottom:12px;border-bottom:1px solid rgba(51,65,85,0.3);margin-bottom:4px;"><span class="strategy-name">{{ strategy.split('_')|join('_<wbr>'|safe) }}</span> <span class="count">{{ symbols|selectattr('strategy_name', 'equalto', strategy)|list|length }} symbols</span></div>
@@ -107,7 +110,7 @@
         <!-- Mobile FAB + backdrop for the add-symbol bottom sheet -->
         <div class="sheet-backdrop" id="add-backdrop" onclick="closeAddSheet()"></div>
         <div class="sheet-backdrop" id="edit-backdrop" onclick="closeSymEdit()"></div>
-        <button type="button" class="sym-fab" onclick="openAddSheet()" aria-label="Add symbol">+</button>
+
 
         {% if not symbols %}
         <div class="card">

@@ -4251,3 +4251,25 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .perf-win-card .wl-details { grid-template-columns: 1fr; row-gap: 8px; }
     .perf-win-card .wl-col { gap: 8px; }
 }
+
+/* Symbols: the add button sits above the list on phones; desktop has the form */
+.sym-add-btn { display: none; }
+@media (max-width: 768px) {
+    .sym-add-btn {
+        display: flex; align-items: center; justify-content: center; gap: 6px;
+        width: 100%; min-height: 44px; margin-bottom: 12px; padding: 10px 12px;
+        border-radius: 12px; border: 1px dashed rgba(59,130,246,0.5);
+        background: transparent; color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .sym-add-btn span { font-size: 18px; font-weight: 400; line-height: 1; }
+    .sym-add-btn:active { background: rgba(59,130,246,0.1); }
+    main:has(.sym-add-btn)::after { content: none; }
+}
+
+@media (max-width: 480px) {
+    /* Bot Activity: who and what on line one, the reason on its own line */
+    .activity-item { grid-template-columns: 38px auto minmax(0, 1fr); row-gap: 3px; align-items: center; }
+    .activity-item .activity-tag { justify-self: start; }
+    .activity-item .activity-detail { grid-column: 2 / -1; text-wrap: wrap; line-height: 1.4; }
+    .activity-item .activity-syms { grid-column: 2 / -1; margin-top: 0; }
+}

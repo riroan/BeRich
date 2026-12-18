@@ -518,6 +518,12 @@
                 font-family: inherit; height: 46px; box-sizing: border-box; margin: 0;
             }
         }
+        .bt-legend { display: flex; gap: 14px; margin: -4px 0 10px; font-size: 11px; color: var(--dim); }
+        .bt-legend .k { display: inline-flex; align-items: center; gap: 5px; }
+        .bt-legend .k::before { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; }
+        .bt-legend .buy::before { border-bottom: 7px solid var(--gain); }
+        .bt-legend .sell::before { border-top: 7px solid var(--loss); }
+        .bt-legend .stop::before { border-top: 7px solid var(--amber); }
     </style>
 {% endblock %}
 
@@ -737,6 +743,7 @@
                             <button type="button" class="chart-tf-btn" data-chart="ha" aria-pressed="false" title="Heikin-Ashi candles" aria-label="Heikin-Ashi">HA</button>
                         </div>
                     </div>
+                    <div class="bt-legend" aria-hidden="true"><span class="k buy">Buy</span><span class="k sell">Sell</span><span class="k stop">Stop</span></div>
                     <div class="bt-chart-stack">
                         <div class="bt-chart-block bt-price-chart">
                             <div class="bt-chart-label">Price</div>
@@ -1007,8 +1014,10 @@
                 (window.__charts = window.__charts || []).push(rsiChart);
                 const rsiPriceFormat = { type: 'price', precision: 1, minMove: 0.1 };
                 rsiSeries = rsiChart.addLineSeries({ color: colors.rsi, lineWidth: 1.5, priceFormat: rsiPriceFormat });
-                oversoldLine = rsiChart.addLineSeries({ color: colors.oversold, lineWidth: 1, lineStyle: 2, priceFormat: rsiPriceFormat });
-                overboughtLine = rsiChart.addLineSeries({ color: colors.overbought, lineWidth: 1, lineStyle: 2, priceFormat: rsiPriceFormat });
+                // Phones: no axis labels for the reference lines (they sat on the scale's numbers)
+                const refLine = { lineWidth: 1, lineStyle: 2, priceFormat: rsiPriceFormat, lastValueVisible: !isMobile, priceLineVisible: false };
+                oversoldLine = rsiChart.addLineSeries({ color: colors.oversold, ...refLine });
+                overboughtLine = rsiChart.addLineSeries({ color: colors.overbought, ...refLine });
 
                 // Crosshair sync (same pattern as symbol.html)
                 let syncing = false;
@@ -1313,6 +1322,11 @@
                                   : USES_RSI_PARAMS.includes(strategy) ? 'SELL' + t.stage : 'SELL',
                         })),
                     ].sort((a, b) => a.time.localeCompare(b.time));
+                    // Labels pile into an unreadable smear once the trades are
+                    // dense; past that the arrows and the legend carry it.
+                    if (markers.length > (window.innerWidth <= 768 ? 10 : 40)) {
+                        markers.forEach(m => { m.text = ''; });
+                    }
                     tradeMarkers = markers;
                     drawPrice(result);
 

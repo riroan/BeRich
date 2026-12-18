@@ -56,6 +56,7 @@
         .pb-table th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; font-weight: 600; }
         .pb-table th:first-child, .pb-table td:first-child { text-align: left; font-weight: 600; }
         .pb-table-wrap { overflow-x: auto; }
+        .pb-table .h-short { display: none; }
         @media (max-width: 768px) {
             .pb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
             .pb-grid .pb-wide { grid-column: 1 / -1; }
@@ -66,6 +67,16 @@
             .pb-row .pb-remove { width: 36px; grid-column: 4; grid-row: 1; height: 100%; }
             .pb-row-head span:nth-child(4) { display: none; }
             .pb-row-head { white-space: nowrap; }
+            /* Results table on a phone: symbol, P&L, contribution, win rate. The rest scrolls nowhere. */
+            .pb-table th:nth-child(2), .pb-table td:nth-child(2),
+            .pb-table th:nth-child(5), .pb-table td:nth-child(5),
+            .pb-table th:nth-child(6), .pb-table td:nth-child(6),
+            .pb-table th:nth-child(7), .pb-table td:nth-child(7),
+            .pb-table th:nth-child(8), .pb-table td:nth-child(8) { display: none; }
+            .pb-table { min-width: 0 !important; }
+            .pb-table th, .pb-table td { padding: 9px 4px; }
+            .pb-table .h-long { display: none; }
+            .pb-table .h-short { display: inline; }
             .page-backtest .section-title > span:first-child { font-size: 15px; }
             .pb-row { padding-bottom: 6px; border-bottom: 1px solid var(--card); }
             .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -168,8 +179,8 @@
                     <table class="pb-table">
                         <thead>
                             <tr>
-                                <th>Symbol</th><th>Max weight</th><th>P&amp;L</th><th>Contribution</th>
-                                <th>Symbol B&amp;H</th><th>Buys</th><th>Sells</th><th>Stops</th><th>Win rate</th>
+                                <th>Symbol</th><th>Max weight</th><th>P&amp;L</th><th><span class="h-long">Contribution</span><span class="h-short">Contrib.</span></th>
+                                <th>Symbol B&amp;H</th><th>Buys</th><th>Sells</th><th>Stops</th><th><span class="h-long">Win rate</span><span class="h-short">Win</span></th>
                             </tr>
                         </thead>
                         <tbody id="pb-symbols"></tbody>
@@ -292,6 +303,11 @@
                         layout: { background: { color: 'transparent' }, textColor: '#94a3b8' },
                         grid: { vertLines: { color: 'rgba(148,163,184,.12)' }, horzLines: { color: 'rgba(148,163,184,.12)' } },
                         rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+                        // Phones: "15.8k" instead of "15779.02"
+                        ...(window.innerWidth <= 768 ? { localization: { priceFormatter: v => {
+                            const a = Math.abs(v);
+                            return a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : a >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(0);
+                        } } } : {}),
                     });
                     benchSeries = chart.addLineSeries({ color: '#94a3b8', lineWidth: 1.5, priceLineVisible: false });
                     equitySeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });

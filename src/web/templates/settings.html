@@ -523,6 +523,41 @@
                 width: 58px !important;
             }
         }
+        .strategy-tab-off, .bt-short { display: none; }
+        @media (max-width: 768px) {
+            /* Phones: every strategy as a full-width row (the names are too long
+               for a select), and New Strategy as an ordinary button under them
+               instead of a floating one that covered Delete. */
+            .settings-toolbar .strategy-tabs { display: flex; flex-direction: column; gap: 6px; }
+            .settings-select-wrap { display: none; }
+            .settings-toolbar .strategy-tabs button {
+                max-width: none; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+                text-align: left; white-space: normal; overflow: visible;
+                min-height: 44px; padding: 10px 12px; border-radius: 10px;
+                background: var(--bg); border: 1px solid var(--border); color: var(--dim);
+                font-size: 13px; font-weight: 700; line-height: 1.3;
+            }
+            .settings-toolbar .strategy-tabs button.active { border-color: var(--blue); color: var(--white); background: rgba(59,130,246,0.12); }
+            .settings-toolbar .strategy-tabs button.disabled { opacity: 1; }
+            .strategy-tab-name { min-width: 0; }
+            .strategy-tab-off { display: inline-block; flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .4px; padding: 2px 6px; border-radius: 5px; background: var(--card); color: var(--dim); }
+            #btn-create {
+                position: static; width: 100%; height: auto; min-width: 0; min-height: 44px;
+                border-radius: 10px; padding: 10px 12px; gap: 6px;
+                font-size: 14px; font-weight: 600; line-height: 1.2;
+                background: transparent; color: var(--blue); border: 1px dashed rgba(59,130,246,0.5); box-shadow: none;
+            }
+            #btn-create .settings-create-label { display: inline; order: 2; }
+            #btn-create .settings-create-plus { display: inline; order: 1; font-size: 18px; font-weight: 400; }
+            /* Markets list wraps instead of being cut */
+            .strategy-meta-item strong { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+            /* Edit mode: the name gets the full row */
+            .strategy-content.editing .strategy-meta-top { flex-wrap: wrap; }
+            .strategy-content.editing .strategy-meta-title { flex: 1 1 100%; order: 2; }
+            .strategy-content.editing .strategy-name-input { width: 100%; box-sizing: border-box; }
+            .bt-long { display: none; }
+            .bt-short { display: inline; }
+        }
     </style>
 {% endblock %}
 
@@ -537,7 +572,7 @@
             <div class="strategy-tabs">
                 {% for cfg in strategy_configs %}
                 <button class="{{ 'active' if loop.first else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy('{{ cfg.name }}', this)">
-                    {{ cfg.name }}
+                    <span class="strategy-tab-name">{{ cfg.name.split('_')|join('_<wbr>'|safe) }}</span>{% if not cfg.enabled %}<span class="strategy-tab-off">OFF</span>{% endif %}
                 </button>
                 {% endfor %}
             </div>
@@ -762,7 +797,7 @@
 
                 <div class="form-actions">
                     <span class="save-status" id="status-{{ cfg.name }}"></span>
-                    <button type="button" class="btn btn-backtest" onclick="backtestWith({{ cfg.name|tojson|forceescape }})">Backtest these settings</button>
+                    <button type="button" class="btn btn-backtest" onclick="backtestWith({{ cfg.name|tojson|forceescape }})"><span class="bt-long">Backtest these settings</span><span class="bt-short">Backtest</span></button>
                     <button type="submit" class="btn btn-save">Save & Apply</button>
                     <button type="button" class="btn btn-edit" onclick="toggleEdit('{{ cfg.name }}')">Edit</button>
                     <button type="button" class="btn settings-delete-btn" onclick="deleteStrategy('{{ cfg.name }}')">Delete</button>
