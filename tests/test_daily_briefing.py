@@ -17,7 +17,10 @@ from src.core.types import Fill, Market, OrderSide
 from src.data.models import EquitySnapshot
 from src.data.storage import Storage
 
-NOW = datetime(2026, 12, 17, 7, 10)
+# Today's run time, not a fixed date: storage reads equity snapshots relative
+# to the real clock, so a hard-coded day started failing once it was two
+# days in the past.
+NOW = datetime.now().replace(hour=7, minute=10, second=0, microsecond=0)
 
 
 @pytest.fixture(autouse=True)

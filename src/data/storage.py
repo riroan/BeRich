@@ -925,42 +925,49 @@ class Storage:
         Used by the 분봉 equity chart to lazy-load instead of pulling the
         full window on every request.
         """
+        # Columns, not ORM entities: this reads tens of thousands of rows for
+        # the performance page, and building an object per row (identity map,
+        # attribute state) was most of the time spent.
+        e = EquitySnapshot
         async with self.async_session() as session:
-            query = select(EquitySnapshot)
+            query = select(
+                e.timestamp, e.total_krw, e.total_usd, e.cash_krw, e.cash_usd,
+                e.position_value_krw, e.position_value_usd,
+                e.adjusted_total_usd, e.settlement_adjustment_usd,
+            )
             if limit is not None:
                 if before is not None:
-                    query = query.where(EquitySnapshot.timestamp < before)
-                query = query.order_by(EquitySnapshot.timestamp.desc()).limit(limit)
+                    query = query.where(e.timestamp < before)
+                query = query.order_by(e.timestamp.desc()).limit(limit)
             else:
                 from_date = datetime.now() - timedelta(days=days)
                 query = (
-                    query.where(EquitySnapshot.timestamp >= from_date)
-                    .order_by(EquitySnapshot.timestamp)
+                    query.where(e.timestamp >= from_date)
+                    .order_by(e.timestamp)
                 )
 
-            result = await session.execute(query)
-            rows = result.scalars().all()
+            rows = (await session.execute(query)).all()
             if limit is not None:
-                rows = list(reversed(rows))
+                rows.reverse()
 
             return [
                 {
-                    "timestamp": row.timestamp.isoformat(),
-                    "total_krw": float(row.total_krw),
-                    "total_usd": float(row.total_usd),
-                    "cash_krw": float(row.cash_krw),
-                    "cash_usd": float(row.cash_usd),
-                    "position_value_krw": float(row.position_value_krw),
-                    "position_value_usd": float(row.position_value_usd),
+                    "timestamp": ts.isoformat(),
+                    "total_krw": float(total_krw),
+                    "total_usd": float(total_usd),
+                    "cash_krw": float(cash_krw),
+                    "cash_usd": float(cash_usd),
+                    "position_value_krw": float(pos_krw),
+                    "position_value_usd": float(pos_usd),
                     "adjusted_total_usd": float(
-                        row.adjusted_total_usd
-                        if row.adjusted_total_usd is not None else row.total_usd
+                        adjusted if adjusted is not None else total_usd
                     ),
-                    "settlement_adjustment_usd": float(
-                        row.settlement_adjustment_usd or 0
-                    ),
+                    "settlement_adjustment_usd": float(settlement or 0),
                 }
-                for row in rows
+                for (
+                    ts, total_krw, total_usd, cash_krw, cash_usd,
+                    pos_krw, pos_usd, adjusted, settlement,
+                ) in rows
             ]
 
     async def save_cash_flow(
