@@ -1,17 +1,15 @@
 """Web dashboard for trading bot monitoring"""
 
 import asyncio
-import hmac
 import weakref
-import secrets
 import os
 from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal, ROUND_DOWN
 from typing import Any
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request, Form, HTTPException, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi import Depends, FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, model_validator
@@ -1629,11 +1627,9 @@ templates.env.globals["near_buy"] = _near_buy
 templates.env.globals["near_sell"] = _near_sell
 
 
-# Session storage (in-memory)
-valid_sessions: dict[str, datetime] = {}
-
-# Mock mode: skip authentication entirely
-MOCK_MODE: bool = False
+# Mock mode: skip authentication entirely. DASHBOARD_NO_AUTH=1 for local runs, which
+# have no Google gate in front (production is still gated even if this is set).
+MOCK_MODE: bool = os.getenv("DASHBOARD_NO_AUTH") == "1"
 
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address)
@@ -1656,58 +1652,15 @@ def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONRespons
     return JSONResponse(status_code=429, content={"detail": "Too many requests"})
 
 
-# Auth config from environment
-AUTH_USERNAME = os.getenv("DASHBOARD_USERNAME", "admin")
-AUTH_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
-SESSION_COOKIE_NAME = "berich_session"
-SESSION_EXPIRE_DAYS = 30
-
-
-def _is_secure_request(request: Request) -> bool:
-    """Return True when the original client request is HTTPS."""
-    forwarded_proto = request.headers.get("x-forwarded-proto", "")
-    return request.url.scheme == "https" or forwarded_proto.split(",", 1)[0].strip() == "https"
-
-
-def _set_session_cookie(response: Response, request: Request, token: str) -> None:
-    """Set the dashboard session cookie with HTTPS-only Secure semantics."""
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=token,
-        httponly=True,
-        max_age=SESSION_EXPIRE_DAYS * 86400,
-        secure=_is_secure_request(request),
-        samesite="lax",
-    )
-
-
-def generate_session_token() -> str:
-    """Generate a secure session token"""
-    return secrets.token_hex(32)
+# Login is done in front of the app by oauth2-proxy (Google login, allowed accounts
+# only). Traefik adds this header to requests that passed it and overwrites any
+# client-sent value, so its presence means "logged in". See environment/auth/.
+AUTH_EMAIL_HEADER = "x-auth-request-email"
 
 
 def verify_session(request: Request) -> bool:
-    """Check if request has valid session"""
-    if MOCK_MODE:
-        return True
-
-    if not AUTH_PASSWORD:
-        return False
-
-    if not (session_token := request.cookies.get(SESSION_COOKIE_NAME)):
-        return False
-
-    if session_token not in valid_sessions:
-        return False
-
-    last_seen = valid_sessions[session_token]
-    if datetime.now() - last_seen > timedelta(days=SESSION_EXPIRE_DAYS):
-        del valid_sessions[session_token]
-        return False
-
-    # Sliding expiry: refresh last-seen timestamp on activity
-    valid_sessions[session_token] = datetime.now()
-    return True
+    """Check the request came through the Google login gate"""
+    return MOCK_MODE or bool(request.headers.get(AUTH_EMAIL_HEADER))
 
 
 def require_auth(request: Request):
@@ -1718,11 +1671,6 @@ def require_auth(request: Request):
 
 def create_app() -> FastAPI:
     """Create FastAPI application"""
-    if not AUTH_PASSWORD:
-        raise RuntimeError(
-            "DASHBOARD_PASSWORD must be set in .env. Refusing to start server."
-        )
-
     _debug = os.getenv("DEBUG") == "true"
     app = FastAPI(
         title="BeRich Dashboard",
@@ -1785,7 +1733,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
-        """Auth check for /api/ routes + security headers + sliding cookie."""
+        """Auth check for /api/ routes + security headers."""
         if request.url.path.startswith("/api/"):
             if not verify_session(request):
                 return JSONResponse(
@@ -1794,57 +1742,17 @@ def create_app() -> FastAPI:
                 )
         response = await call_next(request)
         secure_headers.set_headers(response)
-
-        # Sliding cookie: re-issue max_age on authenticated requests so active
-        # users never expire. Skip /login and /logout which manage the cookie
-        # themselves.
-        path = request.url.path
-        if path not in ("/login", "/logout"):
-            token = request.cookies.get(SESSION_COOKIE_NAME)
-            if token and token in valid_sessions:
-                _set_session_cookie(response, request, token)
         return response
 
-    @app.get("/login", response_class=HTMLResponse)
-    async def login_page(request: Request, error: str = ""):
-        """Login page"""
-        # If already logged in, redirect to home
-        if verify_session(request):
-            return RedirectResponse(url="/", status_code=302)
-
-        return templates.TemplateResponse(
-            request=request,
-            name="login.html",
-            context={"request": request, "error": error},
-        )
-
-    @app.post("/login")
-    @limiter.limit("5/minute")
-    async def login(request: Request, username: str = Form(...), password: str = Form(...)):
-        """Handle login"""
-        if username == AUTH_USERNAME and hmac.compare_digest(password, AUTH_PASSWORD):
-            # Create session
-            token = generate_session_token()
-            valid_sessions[token] = datetime.now()
-
-            response = RedirectResponse(url="/", status_code=302)
-            _set_session_cookie(response, request, token)
-            return response
-        else:
-            return RedirectResponse(url="/login?error=Invalid credentials", status_code=302)
+    @app.get("/login")
+    async def login_page():
+        """Only reached by requests that skipped the Google gate (pages redirect here)"""
+        return PlainTextResponse("Google 로그인이 필요합니다", status_code=401)
 
     @app.get("/logout")
-    async def logout(request: Request):
-        """Handle logout"""
-        if (
-            (session_token := request.cookies.get(SESSION_COOKIE_NAME))
-            and session_token in valid_sessions
-        ):
-            del valid_sessions[session_token]
-
-        response = RedirectResponse(url="/login", status_code=302)
-        response.delete_cookie(SESSION_COOKIE_NAME)
-        return response
+    async def logout():
+        """Sign out of the Google gate; it then sends the browser back to log in"""
+        return RedirectResponse(url="/oauth2/sign_out?rd=/", status_code=302)
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):

@@ -37,7 +37,6 @@ def client(tmp_path, monkeypatch):
 
     state = DashboardState()
     state.db_url = db_url
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test")
     monkeypatch.setattr(web_app, "MOCK_MODE", True)
     monkeypatch.setattr(web_app, "dashboard_state", state)
     return TestClient(web_app.create_app())

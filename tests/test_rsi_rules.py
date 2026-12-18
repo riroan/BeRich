@@ -8,8 +8,6 @@ from decimal import Decimal
 
 import numpy as np
 import pandas as pd
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 import scripts.backtest_rsi as backtest_rsi  # noqa: E402

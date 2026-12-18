@@ -10,12 +10,9 @@ rsi_values, showed the number.
 from __future__ import annotations
 
 import asyncio
-import os
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 
 from src.core.types import Market  # noqa: E402
 from src.data.storage import Storage  # noqa: E402
@@ -76,7 +73,6 @@ def test_api_positions_serves_the_rsi(tmp_path, monkeypatch):
     state = DashboardState()
     state.db_url = db_url
     state.update_rsi("AAPL", 42.5, price=110.0, market="NASDAQ")
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test")
     monkeypatch.setattr(web_app, "MOCK_MODE", True)
     monkeypatch.setattr(web_app, "dashboard_state", state)
 

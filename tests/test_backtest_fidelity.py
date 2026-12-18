@@ -321,7 +321,6 @@ def test_api_runs_the_live_ladders_from_the_requested_start(tmp_path, monkeypatc
 
     from src.web import app as web_app
 
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test")
     monkeypatch.setattr(web_app, "MOCK_MODE", True)
     state = web_app.DashboardState()
     state.db_url = f"sqlite+aiosqlite:///{tmp_path / 'api.db'}"

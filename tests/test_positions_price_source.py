@@ -14,12 +14,9 @@ $144.95/+20.9%, dropping SPYU from 3rd place to 1st.
 
 from __future__ import annotations
 
-import os
 from decimal import Decimal
 
 import pytest
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 
 from src.web.app import DashboardState  # noqa: E402
 

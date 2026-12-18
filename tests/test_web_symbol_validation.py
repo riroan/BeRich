@@ -78,7 +78,6 @@ def test_expired_kis_token_is_refreshed_before_symbol_validation(
 
     _FakeSession.sent_authorizations = []
     monkeypatch.setattr(aiohttp, "ClientSession", _FakeSession)
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test")
     monkeypatch.setattr(web_app, "MOCK_MODE", True)
     monkeypatch.setattr(web_app, "dashboard_state", state)
 

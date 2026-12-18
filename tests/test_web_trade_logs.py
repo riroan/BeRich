@@ -29,8 +29,7 @@ def test_trades_page_lists_each_symbol_once_in_filter():
 
     from src.web import app as web_app
 
-    original = (web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state)
-    web_app.AUTH_PASSWORD = "test"
+    original = (web_app.MOCK_MODE, web_app.dashboard_state)
     web_app.MOCK_MODE = True
     state = DashboardState()
     for symbol in ("TQQQ", "SOXL", "TQQQ"):
@@ -42,7 +41,7 @@ def test_trades_page_lists_each_symbol_once_in_filter():
     try:
         html = TestClient(web_app.create_app()).get("/trades").text
     finally:
-        web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state = original
+        web_app.MOCK_MODE, web_app.dashboard_state = original
 
     assert html.count('<option value="TQQQ">') == 1
     assert html.index('<option value="SOXL">') < html.index('<option value="TQQQ">')

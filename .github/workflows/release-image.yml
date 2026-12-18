@@ -15,14 +15,12 @@ env:
 
 jobs:
   build-and-push:
-    runs-on: ubuntu-latest
+    # Build the arm64 image on an arm64 runner (QEMU emulation is slow and sometimes hangs)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      # The image runs on an ARM server; QEMU lets the x86 runner build arm64
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

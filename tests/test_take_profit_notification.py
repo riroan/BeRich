@@ -13,8 +13,6 @@ from __future__ import annotations
 import asyncio
 import os
 from decimal import Decimal
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 from src.core.types import Market, Order, OrderSide, OrderType  # noqa: E402

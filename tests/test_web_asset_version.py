@@ -10,18 +10,14 @@ from src.web.app import BASE_DIR, DashboardState
 
 
 def _render_menu() -> str:
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
 
     try:
         return TestClient(web_app.create_app()).get("/menu").text
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 

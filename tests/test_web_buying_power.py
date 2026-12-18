@@ -12,8 +12,7 @@ def _home(
     buying_power: Decimal | None,
     parts: tuple[Decimal, Decimal] | None = None,
 ) -> tuple[str, dict]:
-    original = (web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state)
-    web_app.AUTH_PASSWORD = "test"
+    original = (web_app.MOCK_MODE, web_app.dashboard_state)
     web_app.MOCK_MODE = True
     state = DashboardState()
     state.balance_usd = Decimal("10000")
@@ -26,7 +25,7 @@ def _home(
         response = TestClient(web_app.create_app()).get("/")
         snapshot = web_app.get_dashboard_snapshot()
     finally:
-        web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state = original
+        web_app.MOCK_MODE, web_app.dashboard_state = original
     assert response.status_code == 200
     return response.text, snapshot
 
@@ -74,8 +73,7 @@ def test_unknown_buying_power_shows_a_dash_not_the_cash():
 
 
 def test_portfolio_cash_shows_buying_power():
-    original = (web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state)
-    web_app.AUTH_PASSWORD = "test"
+    original = (web_app.MOCK_MODE, web_app.dashboard_state)
     web_app.MOCK_MODE = True
     state = DashboardState()
     state.balance_usd = Decimal("10000")
@@ -85,7 +83,7 @@ def test_portfolio_cash_shows_buying_power():
     try:
         html = TestClient(web_app.create_app()).get("/portfolio").text
     finally:
-        web_app.AUTH_PASSWORD, web_app.MOCK_MODE, web_app.dashboard_state = original
+        web_app.MOCK_MODE, web_app.dashboard_state = original
 
     assert ">Cash<" in html
     assert "$1,961.02" in html

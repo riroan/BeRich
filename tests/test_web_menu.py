@@ -7,18 +7,14 @@ from src.web.app import DashboardState
 
 
 def test_menu_page_lists_navigation_items_without_hamburger():
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
 
     try:
         response = TestClient(web_app.create_app()).get("/menu")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 
@@ -43,18 +39,14 @@ def test_menu_page_lists_navigation_items_without_hamburger():
 
 
 def test_secondary_pages_keep_bottom_menu_active():
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
 
     try:
         response = TestClient(web_app.create_app()).get("/performance")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 

@@ -153,9 +153,9 @@ MYSQL_DATABASE=quant
 MYSQL_USER=quant
 MYSQL_PASSWORD=your_password
 
-# 대시보드 로그인 (필수)
-DASHBOARD_USERNAME=admin
-DASHBOARD_PASSWORD=change_me
+# 대시보드 로그인: 운영은 클러스터 입구의 Google 로그인(oauth2-proxy)이 맡는다.
+# 로컬 실행처럼 입구가 없을 때만 로그인 확인을 끈다
+DASHBOARD_NO_AUTH=1
 
 # Discord (선택)
 DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
@@ -379,8 +379,7 @@ KIS API 키 없이 미국/한국 종목을 paper trading으로 테스트하려�
 ```env
 BROKER=yfinance
 TRADING_MODE=paper
-DASHBOARD_USERNAME=admin
-DASHBOARD_PASSWORD=change_me
+DASHBOARD_NO_AUTH=1
 ```
 
 이 모드는 yfinance에서 시세/일봉 데이터를 가져오고, 주문은 로컬 paper 계좌에서 즉시 체결 처리합니다. 실제 주문은 발생하지 않습니다. Paper cash/positions/orders/fills 상태는 기본적으로 `data/yfinance_paper_state.json`에 저장되어 재시작 후에도 유지됩니다.

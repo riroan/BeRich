@@ -9,9 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
-
-# DASHBOARD_PASSWORD must be set before importing src.web.app
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 from scripts.backtest_rsi import (  # noqa: E402
