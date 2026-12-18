@@ -4119,15 +4119,6 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
     .trades-cards-m .trade-card-m:last-of-type { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
     .trades-cards-m .trade-day-m { padding: 14px 4px 6px; font-size: 12px; }
     .trades-cards-m .trade-card-m .signal-tag { justify-self: start; text-align: center; min-width: 54px; font-size: 10px; padding: 3px 0; }
-    .trm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .trm-main .sym-badge { font-size: 15px; font-weight: 700; line-height: 1.15; }
-    .trm-sub { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .trm-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
-    .trm-amt { font-size: 14px; font-weight: 700; line-height: 1.15; color: var(--text); }
-    .trm-pct { font-size: 11px; font-weight: 600; color: var(--dim); }
-    .trm-right.positive .trm-amt, .trm-right.positive .trm-pct { color: var(--gain); }
-    .trm-right.negative .trm-amt, .trm-right.negative .trm-pct { color: var(--loss); }
-    .trm-right:not(.positive):not(.negative) .trm-amt { font-weight: 600; }
 }
 @media (min-width: 769px) { .trade-summary-strip { display: none; } }
 .signal-card h3 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -4151,3 +4142,89 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
 .activity-syms a:hover { color: var(--blue); }
 .activity-more { color: var(--text-muted); font-weight: 500; }
 .activity-syms a { overflow-wrap: anywhere; }
+
+/* ===================== Shared trade row ===================== */
+/* action | symbol over its details | result. Used by the dashboard's Recent
+   Trades and the Trades page, so a fill reads the same everywhere. The
+   details wrap between segments, never into the result column. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.trade-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center; column-gap: 10px; padding: 9px 0;
+    border-top: 1px solid var(--border); color: inherit; text-decoration: none;
+}
+.signal-card h3 + .trade-row { border-top: 0; }
+.trade-row .signal-tag, .trades-cards-m .trade-card-m .signal-tag { min-width: 50px; text-align: center; font-size: 10px; padding: 3px 6px; white-space: nowrap; }
+.trm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trm-main .sym-badge { font-size: 15px; font-weight: 700; line-height: 1.15; }
+.trm-sub { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 11px; line-height: 1.4; color: var(--dim); font-variant-numeric: tabular-nums; }
+.trm-sub > span { white-space: nowrap; }
+.trm-sub > span:not(:last-child)::after { content: "·"; margin-left: 6px; color: var(--text-muted); }
+.trm-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trm-amt { font-size: 14px; font-weight: 600; line-height: 1.15; color: var(--text); }
+.trm-pct { font-size: 11px; font-weight: 600; color: var(--dim); }
+.trm-right.positive .trm-amt, .trm-right.negative .trm-amt { font-weight: 700; }
+.trm-right.positive .trm-amt, .trm-right.positive .trm-pct { color: var(--gain); }
+.trm-right.negative .trm-amt, .trm-right.negative .trm-pct { color: var(--loss); }
+
+/* Positions: the market is the fallback second line, and the only one on narrow phones */
+.sym-name:not(.pos-market) + .pos-market { display: none !important; }
+
+@media (max-width: 768px) {
+    .trades-cards-m .trade-card-m { grid-template-columns: auto minmax(0, 1fr) auto; }
+    /* Equal thirds with tight chrome: the three default labels fit at 320px even at iOS's 16px */
+    .trades-card .trade-filters .sort-select { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 20px; background-position: right 5px center; font-size: 13px; }
+
+    /* RSI Monitor: symbol over value, four to a row */
+    .rsi-card .rsi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .rsi-card .rsi-item {
+        flex-direction: column; align-items: flex-start; justify-content: center;
+        gap: 2px; padding: 8px 9px; min-height: 0;
+    }
+    .rsi-card .rsi-item .rsi-symbol { font-size: 11px; line-height: 1.2; color: var(--dim); white-space: nowrap; }
+    .rsi-card .rsi-item .rsi-value { font-size: 15px; line-height: 1.15; text-align: left; white-space: nowrap; min-width: 0; }
+    .rsi-card .rsi-item.held .rsi-symbol { color: var(--white); }
+}
+@media (max-width: 360px) {
+    /* Display Zoom and small phones: 320px wide */
+    .positions-card #positions-table { --pos-cols: minmax(0, 1fr) 62px 70px 38px; }
+    .positions-card #positions-table tbody tr { column-gap: 8px; padding: 10px 2px; }
+    .positions-card #positions-table thead tr { gap: 8px; padding: 0 2px 6px; }
+    .positions-card #positions-table td[data-label="Symbol"] .sym-name:not(.pos-market) { display: none; }
+    .positions-card #positions-table td[data-label="Symbol"] .sym-name.pos-market { display: block !important; }
+    .positions-card #positions-table .pos-main { font-size: 13px; }
+    .risk-row { grid-template-columns: minmax(48px, auto) auto minmax(0, 1fr); gap: 8px; }
+    .risk-line { display: none; }
+    .mobile-hero .hero-balance { font-size: 26px; }
+    .mobile-hero .hero-stat-value { font-size: 15px; }
+}
+
+@media (max-width: 768px) {
+    /* Symbols: a long strategy name wraps instead of pushing its count off screen */
+    .strategy-group > .section-title { gap: 8px; align-items: flex-start; }
+    .strategy-group > .section-title .strategy-name { min-width: 0; overflow-wrap: anywhere; }
+    .strategy-group > .section-title .count { flex-shrink: 0; white-space: nowrap; }
+    /* Performance: the link card's label may take two lines */
+    .perf-link-card .value.small { white-space: normal; overflow: visible; font-size: 16px; line-height: 1.25; }
+}
+@media (max-width: 768px) {
+    /* Backtest: the four strategy tabs share the row evenly */
+    .bt-title-row .chart-tf-toggle { width: 100%; }
+    .bt-title-row .chart-tf-toggle .chart-tf-btn { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; text-align: center; white-space: nowrap; }
+}
+
+/* Trade row layout: action and symbol with the result on line one, the
+   details across the full width on line two, so nothing competes for room */
+.trade-row, .trades-cards-m .trade-card-m {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "tag sym amt" "sub sub pct";
+    align-items: center; column-gap: 8px; row-gap: 4px;
+}
+.trade-row .trm-main, .trade-row .trm-right,
+.trades-cards-m .trade-card-m .trm-main, .trades-cards-m .trade-card-m .trm-right { display: contents; }
+.trade-row > .signal-tag, .trades-cards-m .trade-card-m > .signal-tag { grid-area: tag; justify-self: start; }
+.trade-row .sym-badge, .trades-cards-m .trade-card-m .sym-badge { grid-area: sym; }
+.trade-row .trm-sub, .trades-cards-m .trade-card-m .trm-sub { grid-area: sub; }
+.trade-row .trm-amt, .trades-cards-m .trade-card-m .trm-amt { grid-area: amt; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trade-row .trm-pct, .trades-cards-m .trade-card-m .trm-pct { grid-area: pct; justify-self: end; align-self: start; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trm-right.positive .trm-amt, .trm-right.negative .trm-amt { font-weight: 700; }

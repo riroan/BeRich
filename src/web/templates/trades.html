@@ -44,21 +44,21 @@
 
             <div class="trade-filters">
                 <select id="period-filter" class="sort-select" aria-label="Filter by period">
-                    <option value="">All time</option>
+                    <option value="">Period</option>
                     <option value="0">Today</option>
                     <option value="7">Last 7 days</option>
                     <option value="30">Last 30 days</option>
                     <option value="90">Last 90 days</option>
                 </select>
                 <select id="action-filter" class="sort-select" aria-label="Filter by action">
-                    <option value="all">All actions</option>
+                    <option value="all">Action</option>
                     <option value="buy">Buy</option>
                     <option value="sell">Sell</option>
                     <option value="stop_loss">Stop Loss</option>
                     <option value="take_profit">Take Profit</option>
                 </select>
                 <select id="symbol-filter" class="sort-select" aria-label="Filter by symbol">
-                    <option value="">All symbols</option>
+                    <option value="">Symbol</option>
                     {% for sym in trade_logs|map(attribute='symbol')|unique|sort %}
                     <option value="{{ sym }}">{{ sym }}</option>
                     {% endfor %}
@@ -125,7 +125,7 @@
                     <span class="signal-tag {{ tagcls }}">{{ action_label(log.action) }}</span>
                     <span class="trm-main">
                         <span class="sym-badge">{{ log.symbol }}</span>
-                        <span class="trm-sub" title="{{ log.timestamp }}">{{ trade_raw[11:16] }} · {{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}{% if log.rsi is not none %} · RSI {{ "{:.0f}".format(log.rsi) }}{% endif %}</span>
+                        <span class="trm-sub" title="{{ log.timestamp }}"><span>{{ trade_raw[11:16] }}</span><span>{{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
                     </span>
                     {% if log.pnl is not none %}
                     <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">

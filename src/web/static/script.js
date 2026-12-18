@@ -234,7 +234,7 @@ class DashboardWebSocket {
                 <tr class="position-row" data-href="${href}"
                     data-symbol="${escapedSymbol}" data-pnl="${pos.pnl_pct}" data-rsi="${pos.rsi != null ? pos.rsi : ''}" data-price="${pos.current_price != null ? pos.current_price : ''}" data-value="${value}"
                     tabindex="0" role="link" aria-label="Open ${escapedSymbol} chart">
-                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol) || `<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span>`}</td>
+                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span></td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
                     <td data-label="Value"><span class="pos-main">${krx ? Math.round(value).toLocaleString('en-US') : this.formatUSD(value, false, 0)}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
                     <td data-label="P&L" class="${pos.pnl_pct >= 0 ? 'positive' : 'negative'}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? (pnl >= 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US') : this.formatUSD(pnl, true)}</span></td>
