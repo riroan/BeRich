@@ -25,3 +25,23 @@ Key routing rules:
 - typecheck: .venv/bin/python -m mypy src
 - lint: .venv/bin/python -m ruff check .
 - test: .venv/bin/python -m pytest
+
+## Mobile target
+
+The owner uses the dashboard as a PWA on an iPhone 16 Pro with Display Zoom
+set to "Larger Text", so the page is **320 CSS px wide** (not 402). Treat
+320px as the primary mobile width for every UI change; 402px is secondary.
+
+- Check every changed page at 320px (and 402px) before calling it done.
+  A screenshot at one width is not enough: look for text overlapping other
+  text, text spilling out of its box, a number broken across two lines, and
+  select/input text that is cut off. Horizontal scroll alone does not catch
+  these.
+- iOS only: `style.css` forces form fields (`input`, `select`, `textarea`)
+  to 16px via `@supports (-webkit-touch-callout: none)`. Chromium does not
+  apply that rule, so emulate it when testing (inject the same rule without
+  the `@supports` wrapper).
+- Prefer layouts that wrap between segments over ones that only fit at one
+  width. Do not rely on ellipsis.
+- UI captions are English. Discord messages and Bot Activity details are
+  Korean. Gains are red (`--gain`), losses blue (`--loss`).
