@@ -148,13 +148,16 @@
                             <span class="sym-badge">{{ pos.symbol }}</span>
                             <span class="market-badge market-{{ pos.market|lower }}">{{ pos.market }}</span>
                         </div>
-                        <div class="holding-sub">{{ pos.quantity }} QTY · {% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.avg_price) }}{% else %}${{ "{:,.2f}".format(pos.avg_price) }}{% endif %}</div>
+                        <div class="holding-sub">{{ "{:,}".format(pos.quantity) }} × {% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.avg_price) }}{% else %}${{ "{:,.2f}".format(pos.avg_price) }}{% endif %}</div>
                     </div>
                     <div class="holding-value">
                         <div class="holding-val-amt">${{ "{:,.2f}".format(pos.value) }}</div>
                         <div class="holding-val-pct">{{ "{:.1f}".format(pos.weight) }}%</div>
                     </div>
-                    <div class="holding-pnl {{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}">{{ "{:+.1f}%".format(pos.pnl_pct) }}</div>
+                    <div class="holding-pnl {{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}">
+                        <div class="holding-pnl-pct">{{ "{:+.1f}%".format(pos.pnl_pct) }}</div>
+                        <div class="holding-pnl-amt">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl) }}{% else %}{{ pos.pnl|usd_signed }}{% endif %}</div>
+                    </div>
                 </a>
                 {% else %}
                 <div class="empty-state">No holdings</div>

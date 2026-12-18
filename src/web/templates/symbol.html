@@ -41,7 +41,8 @@
                     </span>
                     <span class="symbol-hero-change js-today-change">-</span>
                 </div>
-                <div class="symbol-hero-metrics">
+                {% if not position %}<div class="symbol-hero-note">Not held</div>{% endif %}
+                <div class="symbol-hero-metrics"{% if not position %} hidden{% endif %}>
                     <div class="symbol-hero-metric">
                         <div class="symbol-label">P&amp;L</div>
                         {% if position %}
@@ -78,17 +79,34 @@
                     <div class="symbol-stat-value {% if rsi is not none %}{% if rsi <= 24 or rsi >= 76 %}rsi-danger{% elif rsi <= 35 or rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}{% endif %}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
                     <div class="symbol-stat-sub">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
                 </div>
+                {% if not position %}
+                {# Not held: what matters is how far the RSI is from the first buy rung #}
+                {% set buy_line = rsi_buy_line if rsi_buy_line is not none else 35 %}
                 <div class="symbol-stat-card">
+                    <div class="symbol-label">Buy Signal</div>
+                    {% if rsi is none %}
+                    <div class="symbol-stat-value">-</div>
+                    <div class="symbol-stat-sub">No RSI yet</div>
+                    {% elif rsi <= buy_line %}
+                    <div class="symbol-stat-value stage-b">In zone</div>
+                    <div class="symbol-stat-sub">{{ "{:.1f}".format(buy_line - rsi) }} below RSI {{ "{:g}".format(buy_line) }}</div>
+                    {% else %}
+                    <div class="symbol-stat-value">{{ "{:.1f}".format(rsi - buy_line) }} pts</div>
+                    <div class="symbol-stat-sub">above RSI {{ "{:g}".format(buy_line) }}</div>
+                    {% endif %}
+                </div>
+                {% endif %}
+                <div class="symbol-stat-card"{% if not position %} hidden{% endif %}>
                     <div class="symbol-label">Stages</div>
                     <div class="symbol-stat-value">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span>{% else %}-{% endif %}</div>
                     <div class="symbol-stat-sub">{{ "Buy / sell rungs used" if position else "No position" }}</div>
                 </div>
-                <div class="symbol-stat-card">
+                <div class="symbol-stat-card"{% if not position %} hidden{% endif %}>
                     <div class="symbol-label">Stop Loss</div>
                     <div class="symbol-stat-value {% if position %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
                     <div class="symbol-stat-sub">{% if position %}{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
                 </div>
-                <div class="symbol-stat-card">
+                <div class="symbol-stat-card{% if not position %} symbol-stat-wide{% endif %}">
                     <div class="symbol-label">Last Trade</div>
                     <div class="symbol-stat-value">{{ last_trade_mobile }}</div>
                     <div class="symbol-stat-sub">{% if symbol_trades %}{{ action_label(symbol_trades[0].action) }} · {{ symbol_trades[0].quantity }} × {% if is_krx %}{{ "{:,.0f}".format(symbol_trades[0].price) }}{% else %}${{ "{:,.2f}".format(symbol_trades[0].price) }}{% endif %}{% else %}No trades yet{% endif %}</div>

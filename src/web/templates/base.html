@@ -27,9 +27,21 @@
     async function togglePause() {
         const btn = document.getElementById("pause-btn");
         const isPaused = btn.classList.contains("paused");
+        // One tap on a corner button should not stop or start live trading
+        const question = isPaused
+            ? "Resume trading? The bot will place orders again."
+            : "Pause trading? The bot will stop placing new orders until you resume.";
+        if (!window.confirm(question)) return;
         const endpoint = isPaused ? "/api/trading/resume" : "/api/trading/pause";
-        const resp = await fetch(endpoint, {method: "POST"});
-        const data = await resp.json();
+        let data;
+        try {
+            const resp = await fetch(endpoint, {method: "POST"});
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            data = await resp.json();
+        } catch (e) {
+            window.alert("Could not " + (isPaused ? "resume" : "pause") + " trading. Check the connection and try again.");
+            return;
+        }
         if (data.paused) {
             btn.setAttribute("aria-label", "Trading paused — resume");
             btn.classList.add("paused");
