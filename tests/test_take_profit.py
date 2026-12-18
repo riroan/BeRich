@@ -12,8 +12,6 @@ from decimal import Decimal
 
 import pandas as pd
 import pytest
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 from scripts.backtest_rsi import _run_simulation  # noqa: E402

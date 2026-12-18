@@ -230,7 +230,6 @@ def client(tmp_path, monkeypatch):
         await s.close()
 
     asyncio.run(seed())
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test")
     monkeypatch.setattr(web_app, "MOCK_MODE", True)
     state = web_app.DashboardState()
     state.db_url = url

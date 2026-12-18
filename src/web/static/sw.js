@@ -3,7 +3,7 @@
  *   - Static assets (/static/*, manifest, icons)  → cache-first
  *   - HTML navigations                            → network-first, offline fallback
  *   - /api/*, /ws, websockets                     → bypass (always network)
- *   - /login, /logout                             → bypass (auth-sensitive)
+ *   - /login, /logout, /oauth2/* (Google login)   → bypass (auth-sensitive)
  */
 const CACHE_VERSION = "berich-v15";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
@@ -55,6 +55,7 @@ function isBypassed(url) {
     return (
         url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/ws") ||
+        url.pathname.startsWith("/oauth2/") ||
         url.pathname === "/login" ||
         url.pathname === "/logout"
     );

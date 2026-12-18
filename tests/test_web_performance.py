@@ -40,11 +40,8 @@ def test_profit_factor_is_unbounded_when_no_losing_sells():
 
 
 def test_performance_page_displays_infinity_for_no_losing_sells():
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
     web_app.dashboard_state.fills = _winning_sell_fills()
@@ -53,7 +50,6 @@ def test_performance_page_displays_infinity_for_no_losing_sells():
         # Trade statistics live on Analytics; Performance is account-level
         response = TestClient(web_app.create_app()).get("/analytics")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 
@@ -180,12 +176,8 @@ def test_principal_api_records_delta_ledger(tmp_path):
         await storage.close()
 
     asyncio.run(init_db())
-
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
     web_app.dashboard_state.db_url = db_url
@@ -196,7 +188,6 @@ def test_principal_api_records_delta_ledger(tmp_path):
         second = client.post("/api/principal", json={"principal_usd": 1500})
         current = client.get("/api/principal")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 
@@ -219,12 +210,8 @@ def test_principal_backfill_dates_the_flow_when_the_money_moved(tmp_path):
         await storage.close()
 
     asyncio.run(init_db())
-
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
     web_app.dashboard_state.db_url = db_url
@@ -247,7 +234,6 @@ def test_principal_backfill_dates_the_flow_when_the_money_moved(tmp_path):
         )
         current = client.get("/api/principal")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 
@@ -304,12 +290,8 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
         await storage.close()
 
     asyncio.run(seed_db())
-
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
     web_app.dashboard_state.db_url = db_url
@@ -317,7 +299,6 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
     try:
         response = TestClient(web_app.create_app()).get("/performance")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 
@@ -364,12 +345,8 @@ def test_performance_page_loads_fills_from_db(tmp_path):
         await storage.close()
 
     asyncio.run(seed_db())
-
-    original_auth_password = web_app.AUTH_PASSWORD
     original_mock_mode = web_app.MOCK_MODE
     original_dashboard_state = web_app.dashboard_state
-
-    web_app.AUTH_PASSWORD = "test"
     web_app.MOCK_MODE = True
     web_app.dashboard_state = DashboardState()
     web_app.dashboard_state.db_url = db_url
@@ -379,7 +356,6 @@ def test_performance_page_loads_fills_from_db(tmp_path):
         response = client.get("/analytics")
         trade_logs_response = client.get("/api/trade-logs")
     finally:
-        web_app.AUTH_PASSWORD = original_auth_password
         web_app.MOCK_MODE = original_mock_mode
         web_app.dashboard_state = original_dashboard_state
 

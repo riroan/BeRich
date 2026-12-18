@@ -20,8 +20,6 @@ from decimal import Decimal
 
 import pandas as pd
 import pytest
-
-os.environ.setdefault("DASHBOARD_PASSWORD", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 import src.strategy.builtin.rsi_mean_reversion as rsi_mod  # noqa: E402

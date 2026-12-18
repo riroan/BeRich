@@ -14,7 +14,6 @@ from src.web import app as web_app
 def state(monkeypatch):
     s = web_app.DashboardState()
     monkeypatch.setattr(web_app, "dashboard_state", s)
-    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "test-password")
     return s
 
 
