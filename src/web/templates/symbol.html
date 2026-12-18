@@ -86,7 +86,7 @@
                 <div class="symbol-stat-card">
                     <div class="symbol-label">Stop Loss</div>
                     <div class="symbol-stat-value {% if position %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
-                    <div class="symbol-stat-sub">{% if position %}{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below · stop {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
+                    <div class="symbol-stat-sub">{% if position %}{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
                 </div>
                 <div class="symbol-stat-card">
                     <div class="symbol-label">Last Trade</div>
@@ -125,7 +125,7 @@
             <div class="card">
                 <div class="label">Stop Loss</div>
                 <div class="value small {{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}">{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}</div>
-                <div class="delta dim">{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below · stop {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
+                <div class="delta dim">{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Today Change</div>
@@ -437,11 +437,16 @@
         const RSI_BUY_LINE = {{ rsi_buy_line if rsi_buy_line is not none else 35 }};
         const RSI_SELL_LINE = {{ rsi_sell_line if rsi_sell_line is not none else 65 }};
         // Add RSI reference lines
+        // On phones the RSI pane is short: the lines' own axis labels would sit
+        // on top of the scale's numbers, and the RSI tile already names both levels
+        const refLabels = !isMobileViewport();
         const oversoldLine = rsiChart.addLineSeries({
             color: colors.oversold,
             lineWidth: 1,
             lineStyle: 2,
             priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+            lastValueVisible: refLabels,
+            priceLineVisible: false,
         });
 
         const overboughtLine = rsiChart.addLineSeries({
@@ -449,6 +454,8 @@
             lineWidth: 1,
             lineStyle: 2,
             priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+            lastValueVisible: refLabels,
+            priceLineVisible: false,
         });
 
         // Parse time string to timestamp (server sends KST time)

@@ -4228,3 +4228,26 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .trade-row .trm-amt, .trades-cards-m .trade-card-m .trm-amt { grid-area: amt; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trade-row .trm-pct, .trades-cards-m .trade-card-m .trm-pct { grid-area: pct; justify-self: end; align-self: start; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trm-right.positive .trm-amt, .trm-right.negative .trm-amt { font-weight: 700; }
+
+/* ===================== 320px pass: remaining pages ===================== */
+@media (max-width: 768px) {
+    /* A section title and its toggle share one row */
+    .chart-tf-btn { padding-left: 14px; padding-right: 14px; }
+    .panel h2, .section-title { gap: 8px; }
+    /* Portfolio: the Correlation link drops under the title row instead of spilling out */
+    .section-title:has(.alloc-head-right) { flex-wrap: wrap; row-gap: 8px; }
+    .alloc-head-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+    .alloc-head-link { white-space: nowrap; }
+    .strategy-group > .section-title .strategy-name { overflow-wrap: normal; word-break: normal; }
+}
+@media (max-width: 360px) {
+    .chart-tf-btn { padding-left: 11px; padding-right: 11px; font-size: 13px; }
+    /* Portfolio hero: two stats; the holdings count is in the list title below */
+    .page-portfolio .mobile-hero .hero-stat:nth-child(3) { display: none; }
+    /* Symbols: two lines per card. Line two is the name, or the sector when there is none */
+    .strategy-group .sym-row .sym-row-name:not(:empty) ~ .sym-summary .sym-sum-sector { display: none; }
+    .strategy-group .sym-row.is-off .market-badge { display: none; }
+    /* Analytics: Win / Loss figures in one column so no label wraps */
+    .perf-win-card .wl-details { grid-template-columns: 1fr; row-gap: 8px; }
+    .perf-win-card .wl-col { gap: 8px; }
+}

@@ -217,6 +217,13 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                 },
                 width: equityChartContainer.clientWidth,
                 height: isMobile ? 250 : 400,
+                // Phones: "$147.1k" instead of "147140.48", which took a third of the chart
+                ...(isMobile ? { localization: { priceFormatter: v => {
+                    const a = Math.abs(v);
+                    if (a >= 1e6) return (v < 0 ? '-$' : '$') + (a / 1e6).toFixed(2) + 'M';
+                    if (a >= 1e4) return (v < 0 ? '-$' : '$') + (a / 1e3).toFixed(1) + 'k';
+                    return (v < 0 ? '-$' : '$') + a.toFixed(0);
+                } } } : {}),
                 timeScale: {
                     timeVisible: true,
                     secondsVisible: false,
