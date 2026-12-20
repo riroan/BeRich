@@ -43,5 +43,11 @@ set to "Larger Text", so the page is **320 CSS px wide** (not 402). Treat
   the `@supports` wrapper).
 - Prefer layouts that wrap between segments over ones that only fit at one
   width. Do not rely on ellipsis.
+- A mobile change is not checked until the desktop page (1280px) has been
+  looked at too. A shared class name once turned the desktop Trades table
+  into a grid (`.trade-row` was already on its `<tr>` rows) and no phone
+  check could see it. Grep for a class before reusing its name.
+- Phone conventions: every top-level block starts 10px from the screen edge;
+  card titles are 16px/600 sentence case on every page.
 - UI captions are English. Discord messages and Bot Activity details are
   Korean. Gains are red (`--gain`), losses blue (`--loss`).

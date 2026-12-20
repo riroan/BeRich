@@ -4314,7 +4314,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (max-width: 768px) {
     body[class*="page-"] main.container,
     .page-performance .container, .page-analytics .container, .page-settings .container {
-        padding-left: 10px; padding-right: 10px;
+        padding-left: calc(10px + env(safe-area-inset-left));
+        padding-right: calc(10px + env(safe-area-inset-right));
     }
     /* Transparent list wrappers add no inset of their own */
     .card.trades-card, .card.strategy-group { padding-left: 0; padding-right: 0; }
@@ -4340,4 +4341,26 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (min-width: 769px) and (max-width: 1099px) {
     .three-col.signals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .signals-grid .signal-card { min-width: 0; }
+}
+
+/* ===================== One card-title style on phones ===================== */
+/* Titles had drifted per page: sentence case at 16/600 on some, capitals at
+   12 to 16/800 on others. Small capitals stay for field labels and the menu's
+   group labels; a card's title is the same everywhere. */
+@media (max-width: 768px) {
+    body .section-title,
+    body .panel h2,
+    body .symbol-chart-header h2,
+    body.page-performance .perf-chart-header .section-title,
+    body.page-performance .monthly-section .panel h2,
+    body .perf-chart-header .section-title,
+    body .analytics-card h2,
+    body .analytics-card .section-title,
+    body .analytics-symbols-title,
+    body .strategy-content .card .section-title,
+    body .signal-card h3 {
+        /* !important: each page's own block set these with more specific selectors */
+        font-size: 16px !important; font-weight: 600 !important;
+        text-transform: none !important; letter-spacing: 0 !important; line-height: 1.25;
+    }
 }
