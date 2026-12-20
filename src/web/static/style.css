@@ -4373,3 +4373,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .symbol-trades-list-m .trade-line:first-child { border-top: 0; }
     .trade-line .trm-when { font-variant-numeric: tabular-nums; }
 }
+@media (min-width: 1100px) {
+    /* Sidebar candidate titles: the count as plain text, so title and count share a line */
+    .dash-side .cand-card h3 { white-space: nowrap; flex-wrap: nowrap; }
+    .dash-side .cand-card h3 .count { background: none; padding: 0; font-size: 13px; }
+}
