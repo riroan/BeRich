@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import delete, select
+from sqlalchemy import Float, delete, select, type_coerce
 from sqlalchemy.exc import DBAPIError
 import logging
 
@@ -936,8 +936,14 @@ class Storage:
         e = EquitySnapshot
         if slim:
             async with self.async_session() as session:
+                # type_coerce, not cast: the SQL is unchanged, the driver's
+                # value just skips the Decimal the Numeric type would build
+                # for each of several hundred thousand cells
                 query = select(
-                    e.timestamp, e.total_krw, e.total_usd, e.adjusted_total_usd,
+                    e.timestamp,
+                    type_coerce(e.total_krw, Float),
+                    type_coerce(e.total_usd, Float),
+                    type_coerce(e.adjusted_total_usd, Float),
                 )
                 if limit is not None:
                     if before is not None:
