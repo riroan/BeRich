@@ -1,5 +1,6 @@
 """Trade report generation - daily/weekly/monthly summaries"""
 
+from bisect import bisect_left
 from datetime import datetime, timedelta
 from decimal import Decimal
 from dataclasses import dataclass, field
@@ -47,9 +48,43 @@ class PeriodReport:
 class ReportGenerator:
     """Generates trading performance reports"""
 
-    def __init__(self, fills: list, equity_history: list):
+    def __init__(self, fills: list, equity_history: list, equity_index=None):
         self.fills = fills
         self.equity_history = equity_history
+        # (timestamps, totals, sorted?) — see build_equity_index. Pass one in
+        # to share it between generators built from the same history.
+        self._equity_index = equity_index
+
+    @staticmethod
+    def build_equity_index(equity_history: list) -> tuple[list, list, bool]:
+        """Parse the equity points once: every report needs the same
+        timestamps and totals, and parsing them per report tripled the work."""
+        stamps: list[datetime] = []
+        totals: list[float] = []
+        in_order = True
+        for point in equity_history or []:
+            timestamp = point.get("timestamp")
+            if not timestamp:
+                continue
+            if isinstance(timestamp, str):
+                try:
+                    ts = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+            else:
+                ts = timestamp
+            if hasattr(ts, "replace"):
+                ts = ts.replace(tzinfo=None)
+            total = (
+                point.get("adjusted_total_usd")
+                if point.get("adjusted_total_usd") is not None
+                else point.get("total_usd", 0)
+            ) or point.get("total_krw", 0)
+            if stamps and ts < stamps[-1]:
+                in_order = False
+            stamps.append(ts)
+            totals.append(total)
+        return stamps, totals, in_order
 
     def generate_daily_report(self, date: datetime | None = None) -> PeriodReport:
         """Generate daily report"""
@@ -201,29 +236,22 @@ class ReportGenerator:
         if not self.equity_history:
             return 0.0
 
+        if self._equity_index is None:
+            self._equity_index = self.build_equity_index(self.equity_history)
+        stamps, totals, in_order = self._equity_index
+
+        # The first point at or after ``start`` and the last one before ``end``
         start_equity = None
         end_equity = None
-
-        for point in self.equity_history:
-            timestamp = point.get("timestamp")
-            if timestamp:
-                if isinstance(timestamp, str):
-                    try:
-                        ts = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-                    except ValueError:
-                        continue
-                else:
-                    ts = timestamp
-
-                if hasattr(ts, 'replace'):
-                    ts = ts.replace(tzinfo=None)
-
-                total = (
-                    point.get("adjusted_total_usd")
-                    if point.get("adjusted_total_usd") is not None
-                    else point.get("total_usd", 0)
-                ) or point.get("total_krw", 0)
-
+        if in_order:
+            i = bisect_left(stamps, start)
+            if i < len(stamps):
+                start_equity = totals[i]
+            j = bisect_left(stamps, end)
+            if j > 0:
+                end_equity = totals[j - 1]
+        else:
+            for ts, total in zip(stamps, totals):
                 if ts >= start and start_equity is None:
                     start_equity = total
                 if ts < end:

@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -252,6 +252,13 @@ def test_principal_backfill_dates_the_flow_when_the_money_moved(tmp_path):
 
 def test_performance_page_computes_metrics_from_db_equity(tmp_path):
     db_url = f"sqlite+aiosqlite:///{tmp_path / 'equity.db'}"
+    # Recent days, not fixed dates: the page reads the last 90 days, and
+    # hard-coded July dates silently fell out of that window.
+    d0 = (datetime.now() - timedelta(days=3)).replace(
+        hour=10, minute=0, second=0, microsecond=0,
+    )
+    d1, d2 = d0 + timedelta(days=1), d0 + timedelta(days=2)
+    deposit_at = d1.replace(hour=15)
 
     async def seed_db():
         from sqlalchemy import select
@@ -260,9 +267,9 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
         storage = Storage(db_url)
         await storage.initialize()
         rows = [
-            (datetime(2026, 7, 1, 10, 0), "1000"),
-            (datetime(2026, 7, 2, 10, 0), "1100"),
-            (datetime(2026, 7, 3, 10, 0), "2100"),
+            (d0, "1000"),
+            (d1, "1100"),
+            (d2, "2100"),
         ]
         for _, usd in rows:
             await storage.save_equity_snapshot(
@@ -280,12 +287,12 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
             await session.commit()
         await storage.save_cash_flow(
             Decimal("1000"), flow_type="initial",
-            timestamp=datetime(2026, 7, 1, 9, 0),
+            timestamp=d0.replace(hour=9),
         )
         # $1000 deposited before the 2100 snapshot
         await storage.save_cash_flow(
             Decimal("1000"), flow_type="adjustment",
-            timestamp=datetime(2026, 7, 2, 15, 0),
+            timestamp=deposit_at,
         )
         await storage.close()
 
@@ -306,7 +313,10 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
     # $2000 in, worth $2100 — not the naive +110% off the opening $1000
     assert "+5.00%" in response.text
     # The equity chart's principal line steps from the ledger it's handed
-    assert '"flow_type": "adjustment", "timestamp": "2026-07-02T15:00:00"' in response.text
+    assert (
+        f'"flow_type": "adjustment", "timestamp": "{deposit_at.isoformat()}"'
+        in response.text
+    )
 
 
 def test_performance_page_loads_fills_from_db(tmp_path):

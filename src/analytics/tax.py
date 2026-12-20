@@ -10,6 +10,7 @@
 
 import asyncio
 import logging
+import time
 from datetime import date, datetime
 from functools import lru_cache
 
@@ -20,6 +21,14 @@ logger = logging.getLogger(__name__)
 
 TAX_RATE = 0.22
 DEDUCTION_KRW = 2_500_000
+
+# The Performance page waits on this lookup. A good answer is kept for half a
+# day; a failed one is not retried for a few minutes, so an unreachable or
+# slow Yahoo costs one wait rather than one per page view.
+RATES_TTL = 12 * 3600.0
+RATES_RETRY = 300.0
+FETCH_TIMEOUT = 5.0
+_rates_cache: dict[tuple[int, int], tuple[float, dict]] = {}
 
 
 def _fill_date(timestamp) -> date | None:
@@ -76,14 +85,25 @@ async def usdkrw_rates(fills: list[dict]) -> dict[date, float]:
         if filled_on:
             years.add(filled_on.year)
 
+    span = (min(years), max(years))
+    now = time.monotonic()
+    cached = _rates_cache.get(span)
+    if cached is not None and now - cached[0] < (RATES_TTL if cached[1] else RATES_RETRY):
+        return cached[1]
+
     try:
-        return await asyncio.wait_for(
-            asyncio.to_thread(_fetch_usdkrw, min(years), max(years)),
-            timeout=10.0,
+        rates = await asyncio.wait_for(
+            asyncio.to_thread(_fetch_usdkrw, *span),
+            timeout=FETCH_TIMEOUT,
         )
     except Exception as e:
         logger.warning(f"USD/KRW fetch failed, tax shown as unavailable: {e}")
-        return {}
+        rates = {}
+    if not rates:
+        # lru_cache would keep an empty answer for the process lifetime
+        getattr(_fetch_usdkrw, "cache_clear", lambda: None)()
+    _rates_cache[span] = (now, rates)
+    return rates
 
 
 def capital_gains_tax(

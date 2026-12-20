@@ -97,17 +97,26 @@ class DrawdownAnalyzer:
         if not self.equity_history:
             return analysis
 
-        peak = Decimal("0")  # peak of the drawdown basis
+        # Floats inside the loop: this walks every snapshot in the window
+        # (well over 100k on a long-running account), and a Decimal and a
+        # point object per snapshot was most of the page's load time. The
+        # figures that are kept become Decimals afterwards.
+        def dec(value: float) -> Decimal:
+            return Decimal(str(round(value, 8)))
+
+        peak = 0.0  # peak of the drawdown basis
         peak_time = None
-        mdd = Decimal("0")
+        mdd = 0.0
         mdd_pct = 0.0
         mdd_start = None
         mdd_bottom_time = None
         mdd_recovered = None
 
-        drawdown_points = []
+        # (timestamp, equity, drawdown, drawdown_pct) per snapshot
+        rows: list[tuple[datetime, float, float, float]] = []
         drawdown_durations = []
         in_drawdown = False
+        on_index = currency == "usd"
 
         for point in self.equity_history:
             timestamp = point.get("timestamp")
@@ -119,12 +128,11 @@ class DrawdownAnalyzer:
             else:
                 ts = timestamp
 
-            equity = Decimal(str(self._equity_value(point, currency) or 0))
+            equity = float(self._equity_value(point, currency) or 0)
             if equity <= 0:
                 continue
-            basis = equity
-            if currency == "usd" and point.get("twr_index"):
-                basis = Decimal(str(point["twr_index"]))
+            twr = point.get("twr_index") if on_index else None
+            basis = float(twr) if twr else equity
 
             # Reaching the old peak again (not only exceeding it) ends the
             # drawdown episode, which runs from the peak to the recovery.
@@ -137,12 +145,12 @@ class DrawdownAnalyzer:
                 peak = basis
                 peak_time = ts
 
-            drawdown_pct = float((peak - basis) / peak * 100)
+            drawdown_pct = (peak - basis) / peak * 100
             # Dollars needed to climb back to the peak
-            if basis is equity:
-                drawdown = peak - equity
-            else:
+            if twr:
                 drawdown = equity * (peak / basis - 1)
+            else:
+                drawdown = peak - equity
             if drawdown_pct > 0:
                 in_drawdown = True
 
@@ -155,32 +163,26 @@ class DrawdownAnalyzer:
                 mdd_bottom_time = ts
                 mdd_recovered = None
 
-            drawdown_points.append(DrawdownPoint(
-                timestamp=ts,
-                equity=equity,
-                peak=equity + drawdown,
-                drawdown=drawdown,
-                drawdown_pct=drawdown_pct,
-            ))
+            rows.append((ts, equity, drawdown, drawdown_pct))
 
-        if not drawdown_points:
+        if not rows:
             return analysis
 
         # Fill analysis
-        latest = drawdown_points[-1]
-        analysis.current_equity = latest.equity
-        analysis.peak_equity = latest.peak
-        analysis.current_drawdown = latest.drawdown
-        analysis.current_drawdown_pct = latest.drawdown_pct
+        _, last_equity, last_drawdown, last_pct = rows[-1]
+        analysis.current_equity = dec(last_equity)
+        analysis.peak_equity = dec(last_equity + last_drawdown)
+        analysis.current_drawdown = dec(last_drawdown)
+        analysis.current_drawdown_pct = last_pct
 
-        analysis.mdd = mdd
+        analysis.mdd = dec(mdd)
         analysis.mdd_pct = mdd_pct
         analysis.mdd_start = mdd_start
         analysis.mdd_bottom = mdd_bottom_time
         analysis.mdd_recovered = mdd_recovered
 
         # Calculate average drawdown
-        dd_values = [p.drawdown_pct for p in drawdown_points if p.drawdown_pct > 0]
+        dd_values = [pct for _, _, _, pct in rows if pct > 0]
         if dd_values:
             analysis.avg_drawdown_pct = sum(dd_values) / len(dd_values)
 
@@ -194,16 +196,16 @@ class DrawdownAnalyzer:
         if drawdown_durations:
             analysis.max_drawdown_duration_days = max(drawdown_durations)
 
-        # Convert to serializable format for history
+        # Serializable per-snapshot history
         analysis.drawdown_history = [
             {
-                "timestamp": p.timestamp.isoformat(),
-                "equity": float(p.equity),
-                "peak": float(p.peak),
-                "drawdown": float(p.drawdown),
-                "drawdown_pct": p.drawdown_pct,
+                "timestamp": ts.isoformat(),
+                "equity": equity,
+                "peak": equity + drawdown,
+                "drawdown": drawdown,
+                "drawdown_pct": pct,
             }
-            for p in drawdown_points
+            for ts, equity, drawdown, pct in rows
         ]
 
         # Check alert level

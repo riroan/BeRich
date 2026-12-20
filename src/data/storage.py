@@ -916,8 +916,13 @@ class Storage:
         days: int = 90,
         limit: int | None = None,
         before: datetime | None = None,
+        slim: bool = False,
     ) -> list[dict]:
         """Get equity history for the last N days.
+
+        ``slim`` returns only what the return/drawdown maths reads
+        (timestamp and the totals) — a third of the columns, for callers that
+        walk the whole window.
 
         With ``limit`` set, switches to cursor pagination instead (same
         convention as ``get_price_rsi_history``): newest ``limit`` rows
@@ -929,6 +934,34 @@ class Storage:
         # the performance page, and building an object per row (identity map,
         # attribute state) was most of the time spent.
         e = EquitySnapshot
+        if slim:
+            async with self.async_session() as session:
+                query = select(
+                    e.timestamp, e.total_krw, e.total_usd, e.adjusted_total_usd,
+                )
+                if limit is not None:
+                    if before is not None:
+                        query = query.where(e.timestamp < before)
+                    query = query.order_by(e.timestamp.desc()).limit(limit)
+                else:
+                    query = query.where(
+                        e.timestamp >= datetime.now() - timedelta(days=days)
+                    ).order_by(e.timestamp)
+                rows = (await session.execute(query)).all()
+                if limit is not None:
+                    rows.reverse()
+                return [
+                    {
+                        "timestamp": ts.isoformat(),
+                        "total_krw": float(total_krw),
+                        "total_usd": float(total_usd),
+                        "adjusted_total_usd": float(
+                            adjusted if adjusted is not None else total_usd
+                        ),
+                    }
+                    for ts, total_krw, total_usd, adjusted in rows
+                ]
+
         async with self.async_session() as session:
             query = select(
                 e.timestamp, e.total_krw, e.total_usd, e.cash_krw, e.cash_usd,

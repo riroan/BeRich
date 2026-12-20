@@ -1,6 +1,7 @@
 """Web dashboard for trading bot monitoring"""
 
 import asyncio
+import time
 import weakref
 import os
 from datetime import date, datetime, time as dtime, timedelta
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, PlainTextResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, model_validator
@@ -468,6 +470,12 @@ def flow_adjusted_series(
 
     return augmented, returns
 
+
+# How long the web keeps the built equity series; see _equity_bundle
+EQUITY_TTL = 60.0
+_equity_cache: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = (
+    weakref.WeakKeyDictionary()
+)
 
 # One Storage per (event loop, database) for the web; see _get_web_storage
 _web_storages: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = (
@@ -1257,14 +1265,22 @@ class DashboardState:
             error_message=error,
         )
 
-    def calculate_performance(self):
-        """Calculate performance metrics from equity history and fills"""
+    def calculate_performance(
+        self,
+        equity: tuple[list[dict[str, Any]], list[float]] | None = None,
+    ):
+        """Calculate performance metrics from equity history and fills.
+
+        ``equity`` is an already-built ``flow_adjusted_series`` result, so a
+        caller that has one (the web's shared, cached series) does not pay to
+        build it again.
+        """
         import math
 
         self.performance = PerformanceMetrics()
 
         # Calculate from equity history (deposit-neutral TWR series)
-        series, returns = flow_adjusted_series(
+        series, returns = equity if equity is not None else flow_adjusted_series(
             self.equity_history, self.cash_flows
         )
         if len(series) >= 2:
@@ -1685,6 +1701,9 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
     app.add_middleware(SlowAPIMiddleware)
+    # Pages and JSON compress about tenfold (the Trades page is megabytes of
+    # markup on a long-running account), and this is read on a phone.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     # Mount static files
     static_dir = BASE_DIR / "static"
@@ -1883,9 +1902,11 @@ def create_app() -> FastAPI:
             return RedirectResponse(url="/login", status_code=302)
 
         await _load_fills_for_web()
-        await _load_equity_history_for_web()
+        bundle = await _equity_bundle()
         # Recalculate performance metrics
-        dashboard_state.calculate_performance()
+        dashboard_state.calculate_performance(
+            (bundle["series"], bundle["returns"])
+        )
 
         fx = await usdkrw_rates(dashboard_state.fills)
 
@@ -2227,6 +2248,11 @@ def create_app() -> FastAPI:
                 raise HTTPException(
                     status_code=400, detail="Invalid 'before' timestamp format",
                 )
+
+        if daily and limit is None:
+            # The whole window, folded per day: served from the shared series
+            # the Performance page just built instead of reading it again
+            return {"data": _daily_rows(await _equity_bundle())}
 
         storage = await _get_web_storage()
         if storage:
@@ -2790,13 +2816,72 @@ def create_app() -> FastAPI:
             )
         try:
             # 4 days back covers a weekend with no snapshots
-            history = await storage.get_equity_history(days=4)
+            history = await storage.get_equity_history(days=4, slim=True)
             return day_start_equity(history, dashboard_state.cash_flows)
         except Exception as e:
             logger.warning(f"Failed to load day-start equity: {e}")
             return None
         finally:
             await storage.close()
+
+    async def _equity_bundle() -> dict[str, Any]:
+        """The 90-day equity window, read and chained once and shared.
+
+        The Performance and Analytics pages and their chart/drawdown APIs all
+        walk the whole window — well over a hundred thousand snapshots on a
+        long-running account. Each used to read and rebuild it for itself, so
+        opening one page did the work twice. It is now read slim (only the
+        totals), built once, and kept for EQUITY_TTL; a change in cash flows
+        (a principal edit) drops it at once.
+
+        Keys: history (slim points), series and returns (flow_adjusted_series),
+        plus results derived from them on first use (see _usd_drawdown).
+        """
+        loop = asyncio.get_running_loop()
+        storage = await _get_web_storage()
+        if not storage:
+            series, returns = flow_adjusted_series(
+                dashboard_state.equity_history, dashboard_state.cash_flows
+            )
+            return {
+                "history": dashboard_state.equity_history,
+                "series": series, "returns": returns,
+            }
+        try:
+            flows = await storage.get_cash_flows()
+            dashboard_state.cash_flows = flows
+            key = (
+                dashboard_state.db_url,
+                tuple((f.get("timestamp"), f.get("amount_usd")) for f in flows),
+            )
+            cached = _equity_cache.get(loop)
+            if (
+                cached is not None and cached["key"] == key
+                and time.monotonic() - cached["at"] < EQUITY_TTL
+            ):
+                return cached
+            history = await storage.get_equity_history(slim=True)
+            series, returns = flow_adjusted_series(history, flows)
+            bundle = {
+                "key": key, "at": time.monotonic(),
+                "history": history, "series": series, "returns": returns,
+            }
+            _equity_cache[loop] = bundle
+            return bundle
+        finally:
+            await storage.close()
+
+    def _usd_drawdown(bundle: dict[str, Any]):
+        """Deposit-neutral drawdown analysis of the bundle, computed once."""
+        if "drawdown" not in bundle:
+            from src.analytics import DrawdownAnalyzer
+            bundle["drawdown"] = DrawdownAnalyzer(bundle["series"]).analyze("usd")
+        return bundle["drawdown"]
+
+    def _daily_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
+        if "daily" not in bundle:
+            bundle["daily"] = daily_equity_rows(bundle["series"])
+        return bundle["daily"]
 
     async def _load_equity_history_for_web() -> None:
         """Read persisted equity history so performance metrics use the same
@@ -4155,14 +4240,19 @@ def create_app() -> FastAPI:
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
 
-        from src.analytics import ReportGenerator, DrawdownAnalyzer, TradeStatistics
+        from src.analytics import ReportGenerator, TradeStatistics
 
         await _load_fills_for_web()
-        await _load_equity_history_for_web()
+        bundle = await _equity_bundle()
         # Generate reports
+        if "report_index" not in bundle:
+            bundle["report_index"] = ReportGenerator.build_equity_index(
+                bundle["history"]
+            )
         report_gen = ReportGenerator(
             fills=dashboard_state.fills,
-            equity_history=dashboard_state.equity_history,
+            equity_history=bundle["history"],
+            equity_index=bundle["report_index"],
         )
         daily_report = report_gen.generate_daily_report()
         weekly_report = report_gen.generate_weekly_report()
@@ -4170,11 +4260,7 @@ def create_app() -> FastAPI:
 
         # Drawdown analysis
         # Deposit-neutral, like the Performance page's MDD
-        dd_series, _ = flow_adjusted_series(
-            dashboard_state.equity_history, dashboard_state.cash_flows
-        )
-        dd_analyzer = DrawdownAnalyzer(dd_series)
-        drawdown = dd_analyzer.analyze("usd")
+        drawdown = _usd_drawdown(bundle)
 
         # Trade statistics
         stats_calc = TradeStatistics(dashboard_state.fills)
@@ -4248,13 +4334,13 @@ def create_app() -> FastAPI:
         """Get drawdown analysis"""
         from src.analytics import DrawdownAnalyzer
 
-        await _load_fills_for_web()  # also loads cash_flows
-        await _load_equity_history_for_web()
-        history = dashboard_state.equity_history
         if currency == "usd":
-            history, _ = flow_adjusted_series(history, dashboard_state.cash_flows)
-        analyzer = DrawdownAnalyzer(history)
-        analysis = analyzer.analyze(currency)
+            analysis = _usd_drawdown(await _equity_bundle())
+        else:
+            await _load_equity_history_for_web()
+            analysis = DrawdownAnalyzer(
+                dashboard_state.equity_history
+            ).analyze(currency)
 
         return {
             "current_equity": float(analysis.current_equity),
