@@ -4364,3 +4364,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
         text-transform: none !important; letter-spacing: 0 !important; line-height: 1.25;
     }
 }
+
+/* Symbol page trade history: the shared trade line, in one card */
+@media (max-width: 768px) {
+    .symbol-trades-list-m {
+        display: block; background: var(--surface); border-radius: 14px; padding: 4px 14px;
+    }
+    .symbol-trades-list-m .trade-line:first-child { border-top: 0; }
+    .trade-line .trm-when { font-variant-numeric: tabular-nums; }
+}

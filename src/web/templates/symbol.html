@@ -228,18 +228,24 @@
                     {% set action_class = 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') %}
                     {% set trade_raw = log.timestamp|replace('T', ' ') %}
                     {% set trade_mobile_time = trade_raw[5:16] if trade_raw|length >= 16 and trade_raw[4:5] == '-' else trade_raw %}
-                    <div class="symbol-trade-card-m">
-                        <div class="symbol-trade-left">
-                            <span class="signal-tag {{ action_class }}">{{ action_text }}</span>
-                            <div class="symbol-trade-fill">
-                                <span class="symbol-trade-price">{% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>
-                                <span class="symbol-trade-qty">&times;{{ log.quantity }}</span>
-                            </div>
-                        </div>
-                        <div class="symbol-trade-right">
-                            <span class="symbol-trade-time" title="{{ log.timestamp }}">{{ trade_mobile_time }}</span>
-                            <span class="symbol-trade-rsi">{% if log.pnl_pct is not none %}<b class="{{ 'positive' if log.pnl_pct >= 0 else 'negative' }}">{{ "{:+.1f}%".format(log.pnl_pct) }}</b> · {% endif %}RSI {{ "{:.0f}".format(log.rsi) if log.rsi is not none else '-' }}</span>
-                        </div>
+                    {# The same row as Recent Trades and the Trades page; the date takes the symbol's place #}
+                    <div class="trade-line">
+                        <span class="signal-tag {{ action_class }}">{{ action_text }}</span>
+                        <span class="trm-main">
+                            <span class="sym-badge trm-when" title="{{ log.timestamp }}">{{ trade_mobile_time }}</span>
+                            <span class="trm-sub"><span>{{ log.quantity }} × {% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
+                        </span>
+                        {% if log.action != 'buy' and log.pnl is not none %}
+                        <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">
+                            <span class="trm-amt">{% if is_krx %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>
+                            <span class="trm-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</span>
+                        </span>
+                        {% else %}
+                        <span class="trm-right">
+                            <span class="trm-amt">{% if is_krx %}{{ "{:,.0f}".format(log.quantity * log.price) }}{% else %}${{ "{:,.2f}".format(log.quantity * log.price) }}{% endif %}</span>
+                            <span class="trm-pct">cost</span>
+                        </span>
+                        {% endif %}
                     </div>
                     {% endfor %}
                 </div>
