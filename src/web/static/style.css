@@ -1,6 +1,7 @@
 /* BeRich Dashboard — Modern Fintech (Variant B) */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+/* Inter is linked from base.html: an @import here made the browser fetch the
+   font sheet only after this file had arrived, one request behind the other. */
 
 :root {
     --bg: #0f172a;
@@ -4320,4 +4321,23 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .strategy-group > .section-title { padding-left: 4px !important; padding-right: 4px !important; }
     /* Portfolio hero: Invested and Cash; the holdings count is in the list title */
     .page-portfolio .mobile-hero .hero-stat:nth-child(3) { display: none; }
+}
+
+/* ===================== Desktop sidebar ===================== */
+@media (min-width: 1100px) {
+    /* The cards may shrink below their title's width instead of spilling past the sidebar */
+    .dash-side .three-col.signals-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .dash-side .signals-grid .signal-card { min-width: 0; }
+    .dash-side .signal-card h3 { white-space: normal; flex-wrap: wrap; }
+}
+@media (min-width: 481px) {
+    /* The sidebar is as narrow as a phone: same two-line activity entries */
+    .dash-side .activity-item { grid-template-columns: 38px auto minmax(0, 1fr); row-gap: 3px; }
+    .dash-side .activity-item .activity-tag { justify-self: start; }
+    .dash-side .activity-item .activity-detail { grid-column: 2 / -1; text-wrap: wrap; line-height: 1.4; }
+    .dash-side .activity-item .activity-syms { grid-column: 2 / -1; margin-top: 0; }
+}
+@media (min-width: 769px) and (max-width: 1099px) {
+    .three-col.signals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .signals-grid .signal-card { min-width: 0; }
 }
