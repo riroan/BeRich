@@ -4148,13 +4148,15 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
    Trades and the Trades page, so a fill reads the same everywhere. The
    details wrap between segments, never into the result column. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-.trade-row {
+/* Named .trade-line, not .trade-row: the Trades table's <tr> rows carry
+   .trade-row, and a grid rule on that name collapsed the desktop table. */
+.trade-line {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center; column-gap: 10px; padding: 9px 0;
     border-top: 1px solid var(--border); color: inherit; text-decoration: none;
 }
-.signal-card h3 + .trade-row { border-top: 0; }
-.trade-row .signal-tag, .trades-cards-m .trade-card-m .signal-tag { min-width: 50px; text-align: center; font-size: 10px; padding: 3px 6px; white-space: nowrap; }
+.signal-card h3 + .trade-line { border-top: 0; }
+.trade-line .signal-tag, .trades-cards-m .trade-card-m .signal-tag { min-width: 50px; text-align: center; font-size: 10px; padding: 3px 6px; white-space: nowrap; }
 .trm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .trm-main .sym-badge { font-size: 15px; font-weight: 700; line-height: 1.15; }
 .trm-sub { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 11px; line-height: 1.4; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -4215,18 +4217,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Trade row layout: action and symbol with the result on line one, the
    details across the full width on line two, so nothing competes for room */
-.trade-row, .trades-cards-m .trade-card-m {
+.trade-line, .trades-cards-m .trade-card-m {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "tag sym amt" "sub sub pct";
     align-items: center; column-gap: 8px; row-gap: 4px;
 }
-.trade-row .trm-main, .trade-row .trm-right,
+.trade-line .trm-main, .trade-line .trm-right,
 .trades-cards-m .trade-card-m .trm-main, .trades-cards-m .trade-card-m .trm-right { display: contents; }
-.trade-row > .signal-tag, .trades-cards-m .trade-card-m > .signal-tag { grid-area: tag; justify-self: start; }
-.trade-row .sym-badge, .trades-cards-m .trade-card-m .sym-badge { grid-area: sym; }
-.trade-row .trm-sub, .trades-cards-m .trade-card-m .trm-sub { grid-area: sub; }
-.trade-row .trm-amt, .trades-cards-m .trade-card-m .trm-amt { grid-area: amt; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.trade-row .trm-pct, .trades-cards-m .trade-card-m .trm-pct { grid-area: pct; justify-self: end; align-self: start; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trade-line > .signal-tag, .trades-cards-m .trade-card-m > .signal-tag { grid-area: tag; justify-self: start; }
+.trade-line .sym-badge, .trades-cards-m .trade-card-m .sym-badge { grid-area: sym; }
+.trade-line .trm-sub, .trades-cards-m .trade-card-m .trm-sub { grid-area: sub; }
+.trade-line .trm-amt, .trades-cards-m .trade-card-m .trm-amt { grid-area: amt; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trade-line .trm-pct, .trades-cards-m .trade-card-m .trm-pct { grid-area: pct; justify-self: end; align-self: start; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trm-right.positive .trm-amt, .trm-right.negative .trm-amt { font-weight: 700; }
 
 /* ===================== 320px pass: remaining pages ===================== */
@@ -4303,4 +4305,19 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (max-width: 768px) {
     /* A fixed P&L column keeps every card's value in the same place */
     .holding-card { grid-template-columns: minmax(0, 1fr) auto 76px; }
+}
+
+/* ===================== One page gutter on phones ===================== */
+/* Pages had drifted to 5, 8, 10 and 20px side margins; every top-level
+   block now starts 10px from the edge. */
+@media (max-width: 768px) {
+    body[class*="page-"] main.container,
+    .page-performance .container, .page-analytics .container, .page-settings .container {
+        padding-left: 10px; padding-right: 10px;
+    }
+    /* Transparent list wrappers add no inset of their own */
+    .card.trades-card, .card.strategy-group { padding-left: 0; padding-right: 0; }
+    .strategy-group > .section-title { padding-left: 4px !important; padding-right: 4px !important; }
+    /* Portfolio hero: Invested and Cash; the holdings count is in the list title */
+    .page-portfolio .mobile-hero .hero-stat:nth-child(3) { display: none; }
 }

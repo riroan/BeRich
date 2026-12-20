@@ -231,7 +231,7 @@
                 <h3>Recent Trades</h3>
                 {% for log in trade_logs[:5] %}
                 {% set t_raw = (log.timestamp|string)|replace('T', ' ') %}
-                <a class="trade-row" href="/symbol/{{ log.symbol }}" aria-label="Open {{ log.symbol }} chart">
+                <a class="trade-line" href="/symbol/{{ log.symbol }}" aria-label="Open {{ log.symbol }} chart">
                     <span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span>
                     <span class="trm-main">
                         <span class="sym-badge">{{ log.symbol }}</span>
