@@ -56,3 +56,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+# The rules this code is held to, stated outright. Left to ruff's default,
+# the set grows from release to release, and CI installs the newest one.
+select = ["E4", "E7", "E9", "F"]
