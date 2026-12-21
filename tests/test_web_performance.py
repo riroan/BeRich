@@ -313,9 +313,10 @@ def test_performance_page_computes_metrics_from_db_equity(tmp_path):
     # $2000 in, worth $2100 — not the naive +110% off the opening $1000
     assert "+5.00%" in response.text
     # The equity chart's principal line steps from the ledger it's handed
-    assert (
-        f'"flow_type": "adjustment", "timestamp": "{deposit_at.isoformat()}"'
-        in response.text
+    assert re.search(
+        r'"flow_type": "adjustment", "id": \d+, '
+        rf'"timestamp": "{re.escape(deposit_at.isoformat())}"',
+        response.text,
     )
 
 
@@ -408,3 +409,67 @@ def test_principal_form_has_no_backdate_field():
     html = Path("src/web/templates/performance.html").read_text()
     assert "principal-date" not in html
     assert "occurred_on" not in html
+
+
+def _principal_client(tmp_path, monkeypatch):
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'principal.db'}"
+    state = DashboardState()
+    state.db_url = db_url
+    monkeypatch.setattr(web_app, "MOCK_MODE", True)
+    monkeypatch.setattr(web_app, "dashboard_state", state)
+    return TestClient(web_app.create_app())
+
+
+def test_last_principal_entry_can_be_undone(tmp_path, monkeypatch):
+    """A mistyped deposit used to be permanent: the form only added."""
+    client = _principal_client(tmp_path, monkeypatch)
+    client.post("/api/principal", json={"principal_usd": 1000})
+    client.post("/api/principal", json={"principal_usd": 6000})
+
+    undone = client.delete("/api/principal/last")
+
+    assert undone.status_code == 200
+    assert undone.json()["removed"]["amount_usd"] == pytest.approx(5000.0)
+    assert undone.json()["principal_usd"] == pytest.approx(1000.0)
+    flows = client.get("/api/principal").json()["flows"]
+    assert [f["flow_type"] for f in flows] == ["initial"]
+
+
+def test_undo_removes_the_entry_recorded_last_not_dated_last(tmp_path, monkeypatch):
+    client = _principal_client(tmp_path, monkeypatch)
+    client.post("/api/principal", json={"principal_usd": 1000})
+    # a backfilled entry is dated before the first one but was typed last
+    client.post(
+        "/api/principal",
+        json={"principal_usd": 1300, "occurred_on": "2020-01-02"},
+    )
+
+    undone = client.delete("/api/principal/last")
+
+    assert undone.json()["removed"]["amount_usd"] == pytest.approx(300.0)
+    assert undone.json()["principal_usd"] == pytest.approx(1000.0)
+
+
+def test_undo_with_nothing_recorded_is_a_404(tmp_path, monkeypatch):
+    client = _principal_client(tmp_path, monkeypatch)
+    assert client.delete("/api/principal/last").status_code == 404
+
+
+def test_principal_refuses_an_absurd_amount(tmp_path, monkeypatch):
+    client = _principal_client(tmp_path, monkeypatch)
+    client.post("/api/principal", json={"principal_usd": 1000})
+
+    resp = client.post("/api/principal", json={"principal_usd": 1e12})
+
+    assert resp.status_code == 400
+    assert client.get("/api/principal").json()["principal_usd"] == pytest.approx(1000.0)
+
+
+def test_principal_form_offers_withdrawal_and_undo(tmp_path, monkeypatch):
+    client = _principal_client(tmp_path, monkeypatch)
+    client.post("/api/principal", json={"principal_usd": 1000})
+
+    html = client.get("/performance").text
+
+    assert 'value="withdrawal"' in html
+    assert 'id="principal-undo-btn"' in html

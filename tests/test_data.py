@@ -508,3 +508,19 @@ class TestEquitySnapshots:
         cursor = datetime.fromisoformat(page1[0]["timestamp"])
         page2 = await storage.get_equity_history(limit=3, before=cursor)
         assert [h["total_usd"] for h in page2] == [1000.0, 1001.0]
+
+
+def test_last_per_window_keeps_the_last_row_of_each_window():
+    from datetime import datetime, timedelta
+
+    from src.data.storage import _last_per_window
+
+    start = datetime(2026, 3, 2, 10, 0, 0)
+    rows = [(start + timedelta(seconds=50 * i), float(i)) for i in range(20)]
+
+    kept = _last_per_window(rows, 300)
+
+    # 20 rows over ~16 minutes fall into four 5-minute windows
+    assert [value for _, value in kept] == [5.0, 11.0, 17.0, 19.0]
+    assert kept[-1] == rows[-1]
+    assert _last_per_window([], 300) == []

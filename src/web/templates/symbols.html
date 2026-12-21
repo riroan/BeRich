@@ -26,8 +26,10 @@
                 <div class="form-field form-field-wide">
                     <label for="strategy-select">Strategy</label>
                     <select id="strategy-select" onchange="syncMarketToStrategy()">
+                        {# Open on a strategy that is trading: a symbol added to a paused one would sit idle #}
+                        {% set pick = namespace(done=false) %}
                         {% for s in strategies %}
-                        <option value="{{ s.name }}" data-market="{{ (s.market or '')|lower }}">{{ s.name }}</option>
+                        <option value="{{ s.name }}" data-market="{{ (s.market or '')|lower }}"{% if s.enabled and not pick.done %} selected{% set pick.done = true %}{% endif %}>{{ s.name }}{% if not s.enabled %} (off){% endif %}</option>
                         {% endfor %}
                     </select>
                 </div>

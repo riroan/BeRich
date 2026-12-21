@@ -18,8 +18,8 @@
             <div class="hero-stats">
                 <div class="hero-stat">
                     <div class="hero-stat-label">Unrealized P&L</div>
-                    <div class="hero-stat-value {{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="hero-pnl">{{ pnl_usd|usd_signed(2, true) }}</div>
-                    <div class="hero-stat-sub"><span class="{{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count }} positions</div>
+                    <div class="hero-stat-value {{ pnl_usd|tone }}" id="hero-pnl">{{ pnl_usd|usd_signed(2, true) }}</div>
+                    <div class="hero-stat-sub"><span class="{{ pnl_usd|tone }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count }} positions</div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Buying Power</div>
@@ -47,8 +47,8 @@
             </div>
             <div class="card">
                 <div class="label">Unrealized P&L</div>
-                <div class="value small {{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="pnl-usd">{{ pnl_usd|usd_signed(2, true) }}</div>
-                <div class="delta"><span class="{{ 'positive' if pnl_usd >= 0 else 'negative' }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count }} positions</span></div>
+                <div class="value small {{ pnl_usd|tone }}" id="pnl-usd">{{ pnl_usd|usd_signed(2, true) }}</div>
+                <div class="delta"><span class="{{ pnl_usd|tone }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count }} positions</span></div>
             </div>
         </div>
 
@@ -112,9 +112,9 @@
                             tabindex="0" role="link" aria-label="Open {{ pos.symbol }} chart">
                             <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% endif %}<span class="sym-name pos-market">{{ pos.market }}</span></td>
                             <td data-label="Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
-                            <td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.quantity * pos.current_price) }}{% else %}${{ "{:,.0f}".format(pos.quantity * pos.current_price) }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
-                            <td data-label="P&L" class="{{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}"><span class="pos-main">{{ "{:+.1f}%".format(pos.pnl_pct) }}</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl) }}{% else %}{{ pos.pnl|usd_signed }}{% endif %}</span></td>
-                            <td data-label="RSI" class="{{ rsi_class(pos.symbol, pos.rsi) }}">{{ "{:.1f}".format(pos.rsi) if pos.rsi is not none else '-' }}</td>
+                            {% set pos_value = pos.quantity * pos.current_price %}<td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos_value)|fit(pos_value, 7) }}{% else %}{{ ("$" ~ "{:,.0f}".format(pos_value))|fit(pos_value, 7, "$") }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
+                            <td data-label="P&L" class="{{ pos.pnl_pct|tone }}"><span class="pos-main">{{ "{:+.1f}%".format(pos.pnl_pct) }}</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl)|fit(pos.pnl, 10, "", true) }}{% else %}{{ pos.pnl|usd_signed|fit(pos.pnl, 10, "$", true) }}{% endif %}</span></td>
+                            <td data-label="RSI" class="{{ rsi_class(pos.symbol, pos.rsi) }}">{{ pos.rsi|rsi_text }}</td>
                             <td data-label="Stage">
                                 <span class="stage-mini" aria-hidden="true"><span class="b{{ ' on' if pos.buy_stage }}">B{{ pos.buy_stage }}</span><span class="s{{ ' on' if pos.sell_stage }}">S{{ pos.sell_stage }}</span></span>
                                 <div class="stage-stack">
@@ -238,7 +238,7 @@
                         <span class="trm-sub"><span>{{ t_raw[5:16] }}</span><span>{{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span></span>
                     </span>
                     {% if log.action != 'buy' and log.pnl is not none %}
-                    <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">
+                    <span class="trm-right {{ log.pnl|tone }}">
                         <span class="trm-amt">{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>
                         <span class="trm-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</span>
                     </span>

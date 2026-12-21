@@ -306,7 +306,7 @@
                         // Phones: "15.8k" instead of "15779.02"
                         ...(window.innerWidth <= 768 ? { localization: { priceFormatter: v => {
                             const a = Math.abs(v);
-                            return a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : a >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(0);
+                            return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : a >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(0);
                         } } } : {}),
                     });
                     benchSeries = chart.addLineSeries({ color: '#94a3b8', lineWidth: 1.5, priceLineVisible: false });
@@ -379,7 +379,7 @@
                     });
                     const data = await resp.json().catch(() => ({}));
                     if (!resp.ok) {
-                        const detail = Array.isArray(data.detail) ? (data.detail[0] || {}).msg : data.detail;
+                        const detail = validationMessage(data.detail);
                         showError(ERRORS[data.error] || detail || `Request failed (${resp.status})`);
                         return;
                     }

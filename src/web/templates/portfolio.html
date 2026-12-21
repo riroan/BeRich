@@ -11,12 +11,13 @@
             <div class="hero-stats">
                 <div class="hero-stat">
                     <div class="hero-stat-label">Invested</div>
-                    <div class="hero-stat-value">${{ "{:,.2f}".format(total_value - cash_total) }}</div>
+                    <div class="hero-stat-value">{{ ("$" ~ "{:,.2f}".format(total_value - cash_total))|fit(total_value - cash_total, 13, "$") }}</div>
                     <div class="hero-stat-sub">{{ "{:.1f}".format(100 - cash_weight) }}%</div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Cash</div>
-                    <div class="hero-stat-value">${{ "{:,.2f}".format(cash_total) }}</div>
+                    {# usd_signed keeps the sign outside the symbol: -$1,234.56, not $-1,234.56 #}
+                    <div class="hero-stat-value">{{ (cash_total|usd_signed if cash_total < 0 else "$" ~ "{:,.2f}".format(cash_total))|fit(cash_total, 13, "$") }}</div>
                     <div class="hero-stat-sub">{{ "{:.1f}".format(cash_weight) }}%</div>
                 </div>
                 <div class="hero-stat">
@@ -96,12 +97,12 @@
                             <td data-label="Qty">{{ pos.quantity }}</td>
                             <td data-label="Avg Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.avg_price) }}{% else %}${{ "{:,.2f}".format(pos.avg_price) }}{% endif %}</td>
                             <td data-label="Current">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
-                            <td data-label="Value">${{ "{:,.2f}".format(pos.value) }}</td>
+                            <td data-label="Value">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.value) }}{% else %}${{ "{:,.2f}".format(pos.value) }}{% endif %}</td>
                             <td data-label="Weight" class="{{ 'over-limit' if pos.over_limit else '' }}">
                                 {{ "{:.1f}".format(pos.weight) }}%
                             </td>
                             <td data-label="Limit">{{ "{:.0f}".format(pos.max_weight) }}%</td>
-                            <td data-label="P&L" class="{{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}">
+                            <td data-label="P&L" class="{{ pos.pnl_pct|tone }}">
                                 {{ "{:+.1f}".format(pos.pnl_pct) }}%
                             </td>
                         </tr>
@@ -151,12 +152,12 @@
                         <div class="holding-sub">{{ "{:,}".format(pos.quantity) }} × {% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.avg_price) }}{% else %}${{ "{:,.2f}".format(pos.avg_price) }}{% endif %}</div>
                     </div>
                     <div class="holding-value">
-                        <div class="holding-val-amt">${{ "{:,.2f}".format(pos.value) }}</div>
+                        <div class="holding-val-amt">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.value)|fit(pos.value, 11) }}{% else %}{{ ("$" ~ "{:,.2f}".format(pos.value))|fit(pos.value, 11, "$") }}{% endif %}</div>
                         <div class="holding-val-pct">{{ "{:.1f}".format(pos.weight) }}%</div>
                     </div>
-                    <div class="holding-pnl {{ 'positive' if pos.pnl_pct >= 0 else 'negative' }}">
+                    <div class="holding-pnl {{ pos.pnl_pct|tone }}">
                         <div class="holding-pnl-pct">{{ "{:+.1f}%".format(pos.pnl_pct) }}</div>
-                        <div class="holding-pnl-amt">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl) }}{% else %}{{ pos.pnl|usd_signed }}{% endif %}</div>
+                        <div class="holding-pnl-amt">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl)|fit(pos.pnl, 10, "", true) }}{% else %}{{ pos.pnl|usd_signed|fit(pos.pnl, 10, "$", true) }}{% endif %}</div>
                     </div>
                 </a>
                 {% else %}

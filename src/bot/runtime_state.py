@@ -9,7 +9,9 @@ Kubernetes reschedule included):
   the loss ladder after cooldown_days);
 - the notifier's repeat-suppression for failure alerts;
 - the order manager's buy backoff after an insufficient-funds rejection;
-- the dashboard's activity feed.
+- the dashboard's activity feed;
+- the trading pause (its own key, written the moment the button is pressed:
+  a restart must never resume trading the owner had stopped).
 
 They are saved as one JSON document under RUNTIME_STATE_KEY: restored before
 trading starts, saved every SAVE_INTERVAL seconds when it changed, and once
@@ -29,6 +31,7 @@ from src.core import decisions
 logger = logging.getLogger(__name__)
 
 RUNTIME_STATE_KEY = "runtime_state"
+PAUSE_KEY = "trading_paused"
 SAVE_INTERVAL = 30
 # Strategy attributes holding {symbol: datetime}
 STRATEGY_TIMERS = ("_last_exit_time", "_last_stop_exit_time", "_last_sl_time")
@@ -159,6 +162,7 @@ class RuntimeStateMixin:
     async def load_runtime_state(self) -> None:
         if not self.storage:
             return
+        await self.load_trading_pause()
         try:
             raw = await self.storage.get_bot_state(RUNTIME_STATE_KEY)
             if raw:
@@ -167,6 +171,29 @@ class RuntimeStateMixin:
                 logger.info("Runtime state restored")
         except Exception as e:
             logger.warning(f"Failed to restore runtime state: {e}")
+
+    async def load_trading_pause(self) -> None:
+        """Restore the pause before any signal can be processed.
+
+        If the flag cannot be read the bot starts paused: resuming by
+        accident is the worse mistake, and the owner can press resume.
+        """
+        from src.web.app import get_dashboard_state
+
+        dashboard = get_dashboard_state()
+        try:
+            paused = await self.storage.get_bot_state(PAUSE_KEY) == "1"
+        except Exception as e:
+            logger.error(f"Could not read the trading pause, starting paused: {e}")
+            paused = True
+            if self.notifier:
+                await self.notifier.notify_account_error(
+                    error="일시정지 상태를 읽지 못해 매매를 정지한 채 시작합니다. "
+                          "대시보드에서 재개하세요.",
+                )
+        if paused:
+            dashboard.trading_paused = True
+            logger.warning("Trading is PAUSED (restored from the last session)")
 
     async def save_runtime_state(self) -> None:
         if not self.storage:

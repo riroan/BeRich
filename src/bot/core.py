@@ -67,8 +67,12 @@ class TradingBot(
         self._warmup = WarmupManager(warmup_hours)
 
         # Equity snapshot settings
-        self._equity_save_interval = 5  # Every 5 ticks (5 minutes)
-        self._equity_save_counter: int = 0
+        # One equity snapshot every five minutes. This used to count ticks
+        # ("every 5 ticks"), written when a tick was a minute; with the 10 s
+        # scheduler it stored a row every ~50 s, six times the intended
+        # volume, and the Performance pages read every one of them.
+        self._equity_save_seconds: float = 300.0
+        self._equity_saved_at: float | None = None  # time.monotonic()
 
         # Daily-bar confirmation poll (RSI base slide on regular close)
         self._last_session: Session | None = None

@@ -1,6 +1,7 @@
 """Web dashboard for trading bot monitoring"""
 
 import asyncio
+import math
 import time
 import weakref
 import os
@@ -20,6 +21,7 @@ from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 import secure
+from markupsafe import Markup, escape
 import logging
 import json
 import re
@@ -175,6 +177,8 @@ class PerformanceMetrics(BaseModel):
     avg_loss: float = 0.0
     profit_factor: float | None = None
     sharpe_ratio: float = 0.0
+    # Daily returns behind the Sharpe ratio; below SHARPE_MIN_DAYS it is noise
+    sharpe_days: int = 0
     total_pnl: float = 0.0
     best_trade: float = 0.0
     worst_trade: float = 0.0
@@ -204,6 +208,13 @@ class PricePoint(BaseModel):
     low: float
     close: float
     volume: int = 0
+
+
+# Far above any real account; a typo such as 1e12 stops here
+MAX_PRINCIPAL_USD = 1_000_000_000.0
+
+# Tickers as the brokers write them: AAPL, BRK.B, 005930, 0001A0
+SYMBOL_RE = re.compile(r"[A-Z0-9](?:[A-Z0-9.\-]{0,10}[A-Z0-9])?")
 
 
 class BacktestRequest(BaseModel):
@@ -473,6 +484,9 @@ def flow_adjusted_series(
 
 # How long the web keeps the built equity series; see _equity_bundle
 EQUITY_TTL = 60.0
+# The cached window keeps one snapshot per this many seconds (the cadence
+# the bot writes at); older stretches of the table are several times denser
+EQUITY_THIN_SECONDS = 300
 _equity_cache: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = (
     weakref.WeakKeyDictionary()
 )
@@ -549,6 +563,48 @@ def daily_equity_rows(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
             row["close"] = value
             row["twr_index"] = twr
     return [days[d] for d in sorted(days)]
+
+
+SHARPE_MIN_DAYS = 5
+
+
+def daily_sharpe(series: list[dict[str, Any]]) -> tuple[float | None, int]:
+    """Annualized Sharpe ratio (risk-free rate 0) from daily TWR returns.
+
+    Returns (ratio, number of daily returns); the ratio is None when there
+    are fewer than SHARPE_MIN_DAYS of them or the account never moved.
+
+    It used to be taken over every snapshot-to-snapshot return — one per
+    minute or so — and scaled by sqrt(252) as if each were a day, which is
+    off by the square root of the snapshots in a day.
+
+    The days are calendar days as recorded, closed days included, so the
+    scale factor is the observed number of returns per year rather than a
+    fixed 252: a closed day adds a zero return and one more period, and the
+    two cancel.
+    """
+    closes: dict[str, float] = {}
+    for point in series:
+        twr = point.get("twr_index")
+        if twr is None or twr <= 0:
+            continue
+        closes[str(point.get("timestamp", ""))[:10]] = float(twr)
+    days = sorted(closes)
+    returns = [
+        closes[day] / closes[prev] - 1.0 for prev, day in zip(days, days[1:])
+    ]
+    if len(returns) < SHARPE_MIN_DAYS:
+        return None, len(returns)
+    try:
+        span_days = (date.fromisoformat(days[-1]) - date.fromisoformat(days[0])).days
+    except ValueError:
+        return None, len(returns)
+    mean = sum(returns) / len(returns)
+    variance = sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
+    if variance <= 0 or span_days <= 0:
+        return None, len(returns)
+    per_year = len(returns) / (span_days / 365.25)
+    return mean / math.sqrt(variance) * math.sqrt(per_year), len(returns)
 
 
 class DashboardState:
@@ -1275,7 +1331,6 @@ class DashboardState:
         caller that has one (the web's shared, cached series) does not pay to
         build it again.
         """
-        import math
 
         self.performance = PerformanceMetrics()
 
@@ -1324,16 +1379,10 @@ class DashboardState:
                     )
                     self.performance.cagr = max(min(cagr, 9999.99), -9999.99)
 
-            # Calculate Sharpe Ratio (simplified - daily returns)
-            if len(series) > 2:
-                if returns:
-                    avg_return = sum(returns) / len(returns)
-                    variance = sum((r - avg_return) ** 2 for r in returns) / len(returns)
-                    std_dev = math.sqrt(variance) if variance > 0 else 0
-                    if std_dev > 0:
-                        # Annualized Sharpe (assuming ~252 trading days)
-                        sharpe = avg_return / std_dev * math.sqrt(252)
-                        self.performance.sharpe_ratio = max(min(sharpe, 99.99), -99.99)
+            sharpe, sharpe_days = daily_sharpe(series)
+            self.performance.sharpe_days = sharpe_days
+            if sharpe is not None:
+                self.performance.sharpe_ratio = max(min(sharpe, 99.99), -99.99)
 
         # Calculate from fills/trades
         if self.fills:
@@ -1489,6 +1538,73 @@ def _usd_signed(
 templates.env.filters["usd_signed"] = _usd_signed
 
 
+def _tone(value: float | None) -> str:
+    """CSS class for a P&L figure: a gain, a loss, or neither.
+
+    Zero used to count as a gain, so a flat account showed a red $0.00.
+    Anything that prints as 0.00 is neutral.
+    """
+    if value is None or abs(value) < 0.005:
+        return ""
+    return "positive" if value > 0 else "negative"
+
+
+templates.env.filters["tone"] = _tone
+
+
+def _compact_number(value: float, prefix: str = "", signed: bool = False) -> str:
+    """Short form of a large figure: $123.5K, -$2.14M, 6.70B.
+
+    Mirrors compactNumber() in script.js.
+    """
+    magnitude = abs(value)
+    body = f"{magnitude:,.0f}"
+    for limit, unit, digits in (
+        (1e3, "K", 1), (1e6, "M", 2), (1e9, "B", 2), (1e12, "T", 2),
+    ):
+        # 999,960 is 1.00M, not 1000.0K: step up where the unit below
+        # would round to a thousand
+        if magnitude >= limit * 0.9995:
+            body = f"{magnitude / limit:.{digits}f}{unit}"
+    sign = "-" if value < 0 else ("+" if signed and value > 0 else "")
+    return f"{sign}{prefix}{body}"
+
+
+def _fit(
+    full: str, value: float | None, max_chars: int,
+    prefix: str = "", signed: bool = False,
+) -> Markup:
+    """A figure for a slot that holds max_chars on a 320px phone.
+
+    Short enough: printed as is. Longer: the full figure for desktop and a
+    compact one for phones, swapped by CSS (.n-full / .n-short), because a
+    figure that does not fit was being broken in the middle of its digits.
+    """
+    text = str(full).strip()
+    if value is None or len(text) <= max_chars:
+        return Markup(escape(text))
+    short = _compact_number(float(value), prefix, signed)
+    if len(short) >= len(text):
+        return Markup(escape(text))
+    return Markup(
+        f'<span class="n-full">{escape(text)}</span>'
+        f'<span class="n-short">{escape(short)}</span>'
+    )
+
+
+templates.env.filters["fit"] = _fit
+
+
+def _rsi_text(value: float | None) -> str:
+    """RSI to one decimal; exactly 100 drops it so the column fits 4 chars."""
+    if value is None:
+        return "-"
+    return "100" if value >= 99.95 else f"{value:.1f}"
+
+
+templates.env.filters["rsi_text"] = _rsi_text
+
+
 def _asset_version(name: str) -> int:
     """Cache-buster derived from the file's mtime.
 
@@ -1507,6 +1623,7 @@ _ACTION_LABELS = {
     "buy": "BUY", "sell": "SELL", "partial_sell": "PARTIAL",
     "stop_loss": "STOP", "take_profit": "TP",
 }
+templates.env.globals["action_labels"] = _ACTION_LABELS
 templates.env.globals["action_label"] = (
     lambda action: _ACTION_LABELS.get(str(action), str(action).upper())
 )
@@ -2309,9 +2426,14 @@ def create_app() -> FastAPI:
         metrics need to strip it out of the right interval. Backfilling
         several deposits means one call each, oldest first.
         """
-        if body.principal_usd < 0:
+        if not math.isfinite(body.principal_usd) or body.principal_usd < 0:
             raise HTTPException(
                 status_code=400, detail="Principal must be >= 0",
+            )
+        if body.principal_usd > MAX_PRINCIPAL_USD:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Principal must be at most ${MAX_PRINCIPAL_USD:,.0f}",
             )
         if body.occurred_on and body.occurred_on > date.today():
             raise HTTPException(
@@ -2348,6 +2470,35 @@ def create_app() -> FastAPI:
         dashboard_state.calculate_performance()
         return {
             "success": True,
+            "principal_usd": sum(f["amount_usd"] for f in flows),
+        }
+
+    @app.delete("/api/principal/last")
+    async def undo_last_principal_entry():
+        """Remove the entry recorded last, to take back a mistyped amount.
+
+        An offsetting withdrawal would not undo it: both flows would stay
+        in the ledger and bend the time-weighted return between them.
+        """
+        storage = await _get_web_storage()
+        if not storage:
+            raise HTTPException(
+                status_code=503, detail="Storage not available",
+            )
+        try:
+            removed = await storage.delete_last_cash_flow()
+            if removed is None:
+                raise HTTPException(status_code=404, detail="Nothing to undo")
+            flows = await storage.get_cash_flows()
+        finally:
+            await storage.close()
+
+        logger.info(f"Principal entry removed: {removed}")
+        dashboard_state.cash_flows = flows
+        dashboard_state.calculate_performance()
+        return {
+            "success": True,
+            "removed": removed,
             "principal_usd": sum(f["amount_usd"] for f in flows),
         }
 
@@ -2546,19 +2697,32 @@ def create_app() -> FastAPI:
 
     # ==================== Trading Control ====================
 
+    async def _persist_pause(paused: bool) -> bool:
+        """Write the pause so a restart keeps it; False if it could not."""
+        from src.bot.runtime_state import PAUSE_KEY
+
+        try:
+            storage = await _get_web_storage()
+            await storage.set_bot_state(PAUSE_KEY, "1" if paused else "0")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to persist trading pause={paused}: {e}")
+            return False
+
     @app.post("/api/trading/pause")
     async def pause_trading():
         """Pause trading (data collection continues)"""
+        # Stop first, save second: the pause must hold even if the DB is down
         dashboard_state.trading_paused = True
         logger.info("Trading PAUSED by user")
-        return {"paused": True}
+        return {"paused": True, "persisted": await _persist_pause(True)}
 
     @app.post("/api/trading/resume")
     async def resume_trading():
         """Resume trading"""
         dashboard_state.trading_paused = False
         logger.info("Trading RESUMED by user")
-        return {"paused": False}
+        return {"paused": False, "persisted": await _persist_pause(False)}
 
     @app.get("/api/trading/status")
     async def trading_status():
@@ -2860,7 +3024,9 @@ def create_app() -> FastAPI:
                 and time.monotonic() - cached["at"] < EQUITY_TTL
             ):
                 return cached
-            history = await storage.get_equity_history(slim=True)
+            history = await storage.get_equity_history(
+                slim=True, thin_seconds=EQUITY_THIN_SECONDS,
+            )
             series, returns = flow_adjusted_series(history, flows)
             bundle = {
                 "key": key, "at": time.monotonic(),
@@ -2975,7 +3141,7 @@ def create_app() -> FastAPI:
 
         # Build flat symbol list from strategy_configs
         symbols = []
-        strategies: list[dict[str, str]] = []
+        strategies: list[dict[str, Any]] = []
         storage = await _get_web_storage()
         if storage:
             try:
@@ -2985,7 +3151,11 @@ def create_app() -> FastAPI:
                 # market comes with the name so a row can only offer the
                 # strategies its symbol can actually move to
                 strategies = [
-                    {"name": cfg["name"], "market": cfg["market"]}
+                    {
+                        "name": cfg["name"],
+                        "market": cfg["market"],
+                        "enabled": cfg["enabled"],
+                    }
                     for cfg in configs
                 ]
                 for cfg in configs:
@@ -3182,6 +3352,18 @@ def create_app() -> FastAPI:
 
         return {"valid": True, "price": price}
 
+    async def _strategy_holding(
+        storage: Any, symbol: str, except_id: int | None = None,
+    ) -> str | None:
+        """Name of a strategy (other than except_id) that lists the symbol."""
+        for cfg in await storage.get_all_strategy_configs():
+            if cfg["id"] == except_id:
+                continue
+            for s in cfg["symbols"]:
+                if (s["symbol"] if isinstance(s, dict) else s) == symbol:
+                    return cfg["name"]
+        return None
+
     @app.post("/api/symbols")
     async def add_symbol(body: WatchedSymbolCreate):
         """Add a symbol to a strategy config's symbols list"""
@@ -3190,6 +3372,26 @@ def create_app() -> FastAPI:
                 status_code=400,
                 detail="Weight must be between 1 and 100",
             )
+
+        # The ticker ends up in URLs, DOM ids and broker requests, so its
+        # shape is checked here whether or not the broker can be asked
+        symbol_upper = body.symbol.strip().upper()
+        if not SYMBOL_RE.fullmatch(symbol_upper):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Ticker must be 1-12 letters or digits "
+                    "(a dot or dash inside is allowed)"
+                ),
+            )
+        try:
+            from src.core.types import Market
+            Market.from_string(body.market)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown market '{body.market}'",
+            )
+        body.symbol = symbol_upper
 
         storage = await _get_web_storage()
         if not storage:
@@ -3232,6 +3434,20 @@ def create_app() -> FastAPI:
             ]
             if symbol_upper in existing:
                 return {"symbol": symbol_upper, "duplicate": True}
+
+            # One symbol, one strategy: the account holds a single position
+            # per symbol, and two strategies would both trade it
+            holder = await _strategy_holding(
+                storage, symbol_upper, except_id=config["id"],
+            )
+            if holder:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"{symbol_upper} is already in '{holder}'. A symbol "
+                        f"can be in one strategy only; move it instead."
+                    ),
+                )
 
             entry = {
                 "symbol": symbol_upper,
@@ -4022,6 +4238,15 @@ def create_app() -> FastAPI:
         params: dict | None = None
         enabled: bool | None = None
 
+    def _checked_params(params: dict) -> dict:
+        """Saved params go straight to the live bot; refuse a bad shape."""
+        from src.strategy.params import validate_strategy_params
+
+        try:
+            return validate_strategy_params(params)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     def _validate_strategy_name(name: str) -> str:
         """Strategy names become DOM ids and inline JS string literals on the
         settings page, so anything outside this set can break that markup."""
@@ -4088,6 +4313,8 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=400, detail=str(e),
             )
+
+        _checked_params(body.params)
 
         storage = await _get_web_storage()
         if not storage:
@@ -4177,6 +4404,16 @@ def create_app() -> FastAPI:
                         detail=f"Strategy '{renamed_to}' already exists",
                     )
                 kwargs["new_name"] = renamed_to
+            if body.params is not None:
+                # Check what this request sends, then keep the keys it does
+                # not mention: the settings form only sends the ones it
+                # shows. Keys already stored are left as they are, so an old
+                # config cannot block its own next save.
+                current = await storage.get_strategy_config(name)
+                kwargs["params"] = {
+                    **((current or {}).get("params") or {}),
+                    **_checked_params(body.params),
+                }
             result = (
                 await storage.update_strategy_config(
                     name, **kwargs,

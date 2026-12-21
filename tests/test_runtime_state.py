@@ -104,3 +104,44 @@ def test_hot_reload_carries_timers_to_the_new_instance():
     RuntimeStateMixin.carry_strategy_timers([old], [new])
 
     assert new._last_stop_exit_time["AAPL"] == datetime(2026, 11, 3, 10)
+
+
+# ---------- trading pause ----------
+
+
+@pytest.fixture
+def _dashboard():
+    from src.web.app import get_dashboard_state
+
+    state = get_dashboard_state()
+    before = state.trading_paused
+    state.trading_paused = False
+    yield state
+    state.trading_paused = before
+
+
+async def test_pause_survives_a_restart(_dashboard):
+    from src.bot.runtime_state import PAUSE_KEY
+
+    store = _Store()
+    store.data[PAUSE_KEY] = "1"
+    await _Bot(store).load_runtime_state()
+    assert _dashboard.trading_paused is True
+
+
+async def test_resumed_state_survives_a_restart(_dashboard):
+    from src.bot.runtime_state import PAUSE_KEY
+
+    store = _Store()
+    store.data[PAUSE_KEY] = "0"
+    await _Bot(store).load_runtime_state()
+    assert _dashboard.trading_paused is False
+
+
+async def test_unreadable_pause_starts_paused(_dashboard):
+    class _Broken(_Store):
+        async def get_bot_state(self, key):
+            raise RuntimeError("db down")
+
+    await _Bot(_Broken()).load_runtime_state()
+    assert _dashboard.trading_paused is True

@@ -1,5 +1,6 @@
 """Dashboard synchronization for trading bot"""
 
+import time
 import asyncio
 from datetime import datetime
 from decimal import Decimal
@@ -18,6 +19,10 @@ logger = logging.getLogger(__name__)
 
 class DashboardSyncMixin:
     """Mixin for dashboard synchronization methods"""
+
+    # Set by TradingBot.__init__
+    _equity_save_seconds: float
+    _equity_saved_at: float | None
 
     async def update_dashboard_positions(self: "TradingBot") -> None:
         """Update dashboard with current positions"""
@@ -285,11 +290,14 @@ class DashboardSyncMixin:
     async def _save_equity_snapshot(self: "TradingBot") -> None:
         """Save equity snapshot periodically"""
         assert self.storage is not None
-        self._equity_save_counter += 1
-        if self._equity_save_counter < self._equity_save_interval:
+        now = time.monotonic()
+        if (
+            self._equity_saved_at is not None
+            and now - self._equity_saved_at < self._equity_save_seconds
+        ):
             return
 
-        self._equity_save_counter = 0
+        self._equity_saved_at = now
 
         position_value_krw = self.dashboard.balance_krw - self.dashboard.cash_krw
         # balance_usd is execution basis, so back the unsettled leg out of the

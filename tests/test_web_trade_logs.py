@@ -45,4 +45,7 @@ def test_trades_page_lists_each_symbol_once_in_filter():
 
     assert html.count('<option value="TQQQ">') == 1
     assert html.index('<option value="SOXL">') < html.index('<option value="TQQQ">')
-    assert html.count('data-symbol="TQQQ"') == 2
+    # rows are drawn in the browser from one embedded list, one entry per trade
+    data = html[html.index("const TRADES = ["):html.index("].map(")]
+    assert data.count('"TQQQ"') == 2
+    assert data.count('"SOXL"') == 1

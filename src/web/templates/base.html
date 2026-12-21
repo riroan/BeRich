@@ -45,6 +45,9 @@
             window.alert("Could not " + (isPaused ? "resume" : "pause") + " trading. Check the connection and try again.");
             return;
         }
+        if (data.persisted === false) {
+            window.alert("Trading is " + (data.paused ? "paused" : "resumed") + " now, but the change could not be saved. A restart would undo it — try again.");
+        }
         if (data.paused) {
             btn.setAttribute("aria-label", "Trading paused — resume");
             btn.classList.add("paused");

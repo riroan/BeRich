@@ -1387,10 +1387,7 @@
                             showError(errorMessage(data.error));
                         } else if (resp.status === 422 && data.detail) {
                             // Pydantic validation error array
-                            const msg = Array.isArray(data.detail)
-                                ? data.detail.map(d => d.msg || d).join('; ')
-                                : String(data.detail);
-                            showError(msg);
+                            showError(validationMessage(data.detail));
                         } else if (resp.status === 429) {
                             showError('Too many requests (10 per minute). Try again shortly.');
                         } else if (resp.status === 401) {

@@ -132,8 +132,8 @@ class TestTradingBot:
 
     def test_equity_save_interval(self, bot):
         """Test equity save interval configuration"""
-        assert bot._equity_save_interval == 5
-        assert bot._equity_save_counter == 0
+        assert bot._equity_save_seconds == 300
+        assert bot._equity_saved_at is None
 
     @pytest.mark.asyncio
     async def test_confirm_poll_triggers_on_regular_to_after(self, bot):

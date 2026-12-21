@@ -4378,3 +4378,45 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .dash-side .cand-card h3 { white-space: nowrap; flex-wrap: nowrap; }
     .dash-side .cand-card h3 .count { background: none; padding: 0; font-size: 13px; }
 }
+
+
+/* ==========================================================================
+   Figures never break in the middle of their digits
+   ========================================================================== */
+/* `fit` filter / fitNumber(): the full figure on desktop, a compact one
+   ($123.5K) on phones, only where the full one is too long for its slot */
+.n-short { display: none; }
+@media (max-width: 768px) {
+    .n-full { display: none; }
+    .n-short { display: inline; }
+}
+
+/* The body rule (overflow-wrap: break-word) is for prose. A figure that
+   runs out of room must move as a whole or be shortened, never split. */
+.hero-balance, .hero-stat-value, .pos-main, .pos-sub, .trm-amt, .trm-pct,
+.rsi-value, .holding-val-amt, .holding-pnl-amt, .holding-pnl-pct,
+.perf-hero-value, .perf-hero-delta, .perf-hero-stat strong,
+.analytics-kpi-value, .analytics-stat-value, .symbol-stat-value,
+td[data-label="RSI"], td[data-label="Price"] {
+    overflow-wrap: normal;
+    word-break: keep-all;
+}
+.pos-main, .trm-amt, .trm-pct, .rsi-value, .holding-val-amt,
+.holding-pnl-amt, .holding-pnl-pct, .perf-hero-value, .perf-hero-delta,
+.perf-hero-stat strong, .analytics-stat-value { white-space: nowrap; }
+
+/* An empty RSI Monitor: the note spans the grid instead of sitting in one
+   narrow column, where it was set one letter per line */
+.rsi-grid > .empty { grid-column: 1 / -1; margin: 0; }
+
+@media (max-width: 768px) {
+    /* Total return: the amount drops under the percentage when both do
+       not fit on one line */
+    .perf-hero-row { flex-wrap: wrap; row-gap: 2px; }
+    .analytics-kpi-value { overflow: visible; text-overflow: clip; white-space: nowrap; }
+    /* Report rows: the label keeps its words, the value wraps under it
+       rather than squeezing the label to one letter per line */
+    .analytics-report-grid .analytics-stat-line { flex-wrap: wrap; row-gap: 2px; }
+    .analytics-report-grid .analytics-stat-label { white-space: nowrap; }
+    .analytics-report-grid .analytics-stat-value { margin-left: auto; }
+}

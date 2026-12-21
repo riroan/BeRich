@@ -182,3 +182,64 @@ def test_add_symbol_rejects_out_of_range_weight(client):
 
     assert resp.status_code == 400
     assert "between 1 and 100" in resp.json()["detail"]
+
+
+def test_add_symbol_held_by_another_strategy_is_refused(client):
+    """One position per symbol: two strategies would both trade it."""
+    resp = client.post(
+        "/api/symbols",
+        json={"symbol": "aapl", "market": "nasdaq", "strategy_name": "momentum"},
+    )
+
+    assert resp.status_code == 400
+    assert "already in 'rsi'" in resp.json()["detail"]
+    after = {
+        s["name"]: s for s in client.get("/api/strategies").json()["strategies"]
+    }
+    assert [s["symbol"] for s in after["momentum"]["symbols"]] == ["MSFT"]
+
+
+@pytest.mark.parametrize("ticker", ["ZZ SP", "ZZ<B>X", "", "-AB", "AB/CD", "A" * 13])
+def test_add_symbol_refuses_a_malformed_ticker(client, ticker):
+    resp = client.post(
+        "/api/symbols",
+        json={"symbol": ticker, "market": "nasdaq", "strategy_name": "momentum"},
+    )
+
+    assert resp.status_code == 400
+    assert "Ticker must be" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize("ticker", ["brk.b", "005930", "0001A0", "BF-B", "F"])
+def test_add_symbol_accepts_real_ticker_shapes(client, ticker):
+    resp = client.post(
+        "/api/symbols",
+        json={"symbol": ticker, "market": "nasdaq", "strategy_name": "momentum"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["symbol"] == ticker.upper()
+
+
+def test_add_symbol_refuses_an_unknown_market(client):
+    resp = client.post(
+        "/api/symbols",
+        json={"symbol": "TSLA", "market": "mars", "strategy_name": "momentum"},
+    )
+
+    assert resp.status_code == 400
+
+
+def test_add_form_opens_on_an_enabled_strategy(client):
+    """A symbol added to a switched-off strategy would never trade."""
+    client.put("/api/strategies/krx_rsi", json={"enabled": False})
+    client.put("/api/strategies/momentum", json={"enabled": True})
+    client.put("/api/strategies/rsi", json={"enabled": True})
+    # 'krx_rsi' sorts first; it must not be the default once it is off
+    html = client.get("/symbols").text
+    form = html[html.index('id="strategy-select"'):]
+    form = form[:form.index("</select>")]
+    selected = [line for line in form.splitlines() if " selected" in line]
+    assert len(selected) == 1
+    assert 'value="momentum"' in selected[0]
+    assert "krx_rsi (off)" in form

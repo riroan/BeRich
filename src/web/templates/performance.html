@@ -26,6 +26,18 @@
         .principal-onboarding p { margin: 0; font-size: 13px; color: var(--text); word-break: keep-all; }
         .principal-start-btn { flex-shrink: 0; padding: 8px 14px; font-size: 13px; }
         .principal-form input { flex: 1 1 120px; min-width: 0; }
+        .principal-form select { flex: 0 0 auto; }
+        .principal-last {
+            flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between;
+            gap: 8px; font-size: 12px; color: var(--text-muted);
+        }
+        .principal-last strong { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .principal-last-date { white-space: nowrap; }
+        .principal-undo-btn {
+            flex-shrink: 0; background: none; border: 1px solid var(--border); border-radius: 6px;
+            color: var(--text-muted); font: inherit; padding: 4px 10px; cursor: pointer;
+        }
+        .principal-undo-btn:hover { color: var(--text); border-color: var(--text-muted); }
         .principal-form[hidden] { display: none; }
         .principal-error { color: var(--red); font-size: 12px; margin-top: 6px; }
     </style>
@@ -67,7 +79,7 @@
                 <div class="perf-hero-stats">
                     <div class="perf-hero-stat">
                         <span class="perf-label">Balance</span>
-                        <strong>${{ "{:,.2f}".format(balance_usd) }}</strong>
+                        <strong>{{ ("$" ~ "{:,.2f}".format(balance_usd))|fit(balance_usd, 13, "$") }}</strong>
                     </div>
                     <div class="perf-hero-stat">
                         <span class="perf-label">CAGR</span>
@@ -84,9 +96,21 @@
                     <button type="button" class="principal-edit-btn" id="principal-edit-btn">Edit</button>
                 </div>
                 <form class="principal-form" id="principal-form" hidden>
-                    <input type="number" id="principal-input" step="0.01" min="0"
-                           placeholder="Deposit (USD)" aria-label="Deposit (USD)">
+                    <select id="principal-kind" aria-label="Entry type">
+                        <option value="deposit">Deposit</option>
+                        <option value="withdrawal"{% if principal_usd <= 0 %} disabled{% endif %}>Withdrawal</option>
+                    </select>
+                    <input type="number" id="principal-input" step="0.01" min="0.01" inputmode="decimal"
+                           placeholder="Amount (USD)" aria-label="Amount (USD)">
                     <button type="submit" class="btn-save">Save</button>
+                    {% set last_flow = (cash_flows|sort(attribute='id')|last) if cash_flows else none %}
+                    {% if last_flow and last_flow.id is defined %}
+                    <div class="principal-last">
+                        <span>Last entry <strong>{{ last_flow.amount_usd|usd_signed }}</strong> <span class="principal-last-date">{{ last_flow.timestamp[:10] }}</span></span>
+                        <button type="button" class="principal-undo-btn" id="principal-undo-btn"
+                                data-amount="{{ last_flow.amount_usd|usd_signed }}" data-date="{{ last_flow.timestamp[:10] }}">Undo</button>
+                    </div>
+                    {% endif %}
                 </form>
                 <div class="principal-error" id="principal-error" hidden></div>
             </section>
@@ -95,7 +119,13 @@
             <div class="perf-stat-grid">
                 <div class="perf-stat-card">
                     <div class="label">Sharpe Ratio</div>
+                    {# From daily returns; a handful of days says nothing, so no number until there are enough #}
+                    {% if performance.sharpe_days >= 5 %}
                     <div class="value small {{ sharpe_class }}">{{ "{:.2f}".format(performance.sharpe_ratio) }}</div>
+                    {% else %}
+                    <div class="value small">—</div>
+                    <div class="delta dim">Needs 5 days of history</div>
+                    {% endif %}
                 </div>
                 <a class="perf-stat-card perf-link-card" href="/analytics">
                     <div class="label">Trade Analytics</div>
@@ -220,6 +250,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                 // Phones: "$147.1k" instead of "147140.48", which took a third of the chart
                 ...(isMobile ? { localization: { priceFormatter: v => {
                     const a = Math.abs(v);
+                    if (a >= 1e9) return (v < 0 ? '-$' : '$') + (a / 1e9).toFixed(2) + 'B';
                     if (a >= 1e6) return (v < 0 ? '-$' : '$') + (a / 1e6).toFixed(2) + 'M';
                     if (a >= 1e4) return (v < 0 ? '-$' : '$') + (a / 1e3).toFixed(1) + 'k';
                     return (v < 0 ? '-$' : '$') + a.toFixed(0);
@@ -475,35 +506,59 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                 .catch(() => monthlyEmpty('Failed to load monthly returns'));
         }
 
-        // Principal (원금) editor — 입금액만 입력하면 기존 원금에 더해서 저장.
-        // 서버는 여전히 새 총액을 받아 차액을 입출금 이력으로 쌓는다.
+        // Principal editor. A deposit or withdrawal is entered as an amount;
+        // the server takes the new total and records the difference.
         const currentPrincipal = {{ '%.2f'|format(principal_usd) }};
         const principalBtn = document.getElementById('principal-edit-btn');
         const principalForm = document.getElementById('principal-form');
         if (principalBtn && principalForm) {
+            const errEl = document.getElementById('principal-error');
+            const money = v => '$' + v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const fail = msg => { errEl.textContent = msg; errEl.hidden = false; };
             principalBtn.addEventListener('click', () => {
                 principalForm.hidden = !principalForm.hidden;
+                errEl.hidden = true;
                 if (!principalForm.hidden) document.getElementById('principal-input').focus();
             });
             principalForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const errEl = document.getElementById('principal-error');
                 errEl.hidden = true;
-                const deposit = parseFloat(document.getElementById('principal-input').value);
-                if (!(deposit >= 0)) return;
+                const amount = parseFloat(document.getElementById('principal-input').value);
+                const withdrawing = document.getElementById('principal-kind').value === 'withdrawal';
+                if (!(amount > 0)) return fail('Enter an amount greater than 0.');
+                if (withdrawing && amount > currentPrincipal + 0.005) {
+                    return fail('The withdrawal is larger than the principal (' + money(currentPrincipal) + ').');
+                }
+                const total = Math.max(0, Math.round((currentPrincipal + (withdrawing ? -amount : amount)) * 100) / 100);
+                // A typo here rewrites every return figure, so show the result first
+                const question = (withdrawing ? 'Record a withdrawal of ' : 'Record a deposit of ') + money(amount) + '?\n\n'
+                    + 'Principal: ' + money(currentPrincipal) + ' → ' + money(total);
+                if (!window.confirm(question)) return;
                 try {
                     const res = await fetch('/api/principal', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            principal_usd: currentPrincipal + deposit,
-                        }),
+                        body: JSON.stringify({ principal_usd: total }),
                     });
+                    if (!res.ok) {
+                        const body = await res.json().catch(() => ({}));
+                        throw new Error(typeof body.detail === 'string' ? body.detail : 'HTTP ' + res.status);
+                    }
+                    location.reload();
+                } catch (err) {
+                    fail('Save failed: ' + err.message);
+                }
+            });
+            const undoBtn = document.getElementById('principal-undo-btn');
+            if (undoBtn) undoBtn.addEventListener('click', async () => {
+                errEl.hidden = true;
+                if (!window.confirm('Remove the last entry (' + undoBtn.dataset.amount + ', ' + undoBtn.dataset.date + ')?')) return;
+                try {
+                    const res = await fetch('/api/principal/last', { method: 'DELETE' });
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     location.reload();
                 } catch (err) {
-                    errEl.textContent = 'Save failed: ' + err.message;
-                    errEl.hidden = false;
+                    fail('Undo failed: ' + err.message);
                 }
             });
         }

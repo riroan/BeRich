@@ -1,11 +1,74 @@
 // BeRich Dashboard Scripts - WebSocket Real-time Updates
 
+// CSS class for a P&L figure. Zero is neither a gain nor a loss: anything
+// that would print as 0.00 gets no colour (same rule as the `tone` filter).
+function pnlTone(value, epsilon = 0.005) {
+    if (!Number.isFinite(value) || Math.abs(value) < epsilon) return '';
+    return value > 0 ? 'positive' : 'negative';
+}
+
+// Short form of a large figure: $123.5K, -$2.14M, 6.70B.
+// Mirrors _compact_number() in app.py.
+function compactNumber(value, prefix = '', signed = false) {
+    const magnitude = Math.abs(value);
+    let body = Math.round(magnitude).toLocaleString('en-US');
+    for (const [limit, unit, digits] of [[1e3, 'K', 1], [1e6, 'M', 2], [1e9, 'B', 2], [1e12, 'T', 2]]) {
+        // step up where the unit below would round to a thousand
+        if (magnitude >= limit * 0.9995) body = (magnitude / limit).toFixed(digits) + unit;
+    }
+    const sign = value < 0 ? '-' : (signed && value > 0 ? '+' : '');
+    return sign + prefix + body;
+}
+
+// A figure for a slot that holds maxChars on a 320px phone: as is when it
+// fits, else the full figure for desktop plus a compact one for phones
+// (swapped by CSS). Mirrors the `fit` template filter. Returns HTML.
+function fitNumber(full, value, maxChars, prefix = '', signed = false) {
+    const text = String(full).trim();
+    if (!Number.isFinite(value) || text.length <= maxChars) return text;
+    const short = compactNumber(value, prefix, signed);
+    if (short.length >= text.length) return text;
+    return `<span class="n-full">${text}</span><span class="n-short">${short}</span>`;
+}
+
+function rsiText(value) {
+    if (value === null || value === undefined || value === '') return '-';
+    const n = Number(value);
+    return n >= 99.95 ? '100' : n.toFixed(1);
+}
+
+// A FastAPI validation error as a sentence a person can act on. The raw
+// form read "Value error, date_range_invalid: end_date must be after
+// start_date" or "String should have at least 1 character".
+function validationMessage(detail) {
+    if (!Array.isArray(detail)) return String(detail || '');
+    const words = name => String(name).replace(/_/g, ' ').replace(/\brsi\b/g, 'RSI');
+    const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
+    const seen = new Set();
+    return detail.map(d => {
+        let msg = String((d && d.msg) || d);
+        const loc = d && Array.isArray(d.loc) ? d.loc.filter(p => typeof p === 'string' && p !== 'body') : [];
+        const field = loc.length ? words(loc[loc.length - 1]) : '';
+        if (/^Value error,/i.test(msg)) {
+            // Our own checks: drop the prefix and the machine code, keep the reason
+            msg = msg.replace(/^Value error,\s*/i, '').replace(/^[a-z_]+:\s*/, '');
+            msg = msg.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, words);
+        } else if (field) {
+            if (/at least 1 character|Field required/i.test(msg)) msg = `${field} is required`;
+            else if (/valid (number|integer)|unable to parse/i.test(msg)) msg = `${field} must be a number`;
+            else msg = msg.replace(/^(Input|String|Value)\b/, field);
+        }
+        return sentence(msg);
+    }).filter(m => !seen.has(m) && seen.add(m)).join('. ');
+}
+
 class DashboardWebSocket {
     constructor() {
         this.ws = null;
         this.reconnectAttempts = 0;
-        this.maxReconnectAttempts = 10;
         this.reconnectDelay = 3000;
+        this.maxReconnectDelay = 30000;
+        this.reconnectTimer = null;
         this.pingInterval = null;
         this.isConnected = false;
     }
@@ -115,7 +178,7 @@ class DashboardWebSocket {
         const krwPnl = document.getElementById('pnl-krw');
         if (krwPnl && data.pnl_krw !== undefined) {
             krwPnl.textContent = this.formatKRW(data.pnl_krw, true);
-            krwPnl.className = `value small ${data.pnl_krw >= 0 ? 'positive' : 'negative'}`;
+            krwPnl.className = `value small ${pnlTone(data.pnl_krw, 0.5)}`;
         }
 
         // USD Balance
@@ -159,20 +222,20 @@ class DashboardWebSocket {
         const usdPnl = document.getElementById('pnl-usd');
         if (usdPnl && data.pnl_usd !== undefined) {
             usdPnl.textContent = this.formatUSD(data.pnl_usd, true, 2, true);
-            usdPnl.className = `value small ${data.pnl_usd >= 0 ? 'positive' : 'negative'}`;
+            usdPnl.className = `value small ${pnlTone(data.pnl_usd)}`;
         }
 
         const usdPnlPct = document.getElementById('pnl-usd-pct');
         if (usdPnlPct && data.pnl_usd !== undefined && data.balance_usd) {
             const pct = data.pnl_usd / data.balance_usd * 100;
             usdPnlPct.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-            usdPnlPct.className = data.pnl_usd >= 0 ? 'positive' : 'negative';
+            usdPnlPct.className = pnlTone(data.pnl_usd);
         }
 
         const stickyUsdPnl = document.getElementById('sticky-pnl-usd');
         if (stickyUsdPnl && data.pnl_usd !== undefined) {
             stickyUsdPnl.textContent = this.formatUSD(data.pnl_usd, true, 2, true);
-            stickyUsdPnl.className = `sticky-value ${data.pnl_usd >= 0 ? 'positive' : 'negative'}`;
+            stickyUsdPnl.className = `sticky-value ${pnlTone(data.pnl_usd)}`;
         }
 
         // Mobile hero summary (mirrors the desktop cards above)
@@ -184,7 +247,7 @@ class DashboardWebSocket {
         const heroPnl = document.getElementById('hero-pnl');
         if (heroPnl && data.pnl_usd !== undefined) {
             heroPnl.textContent = this.formatUSD(data.pnl_usd, true, 2, true);
-            const sign = data.pnl_usd >= 0 ? 'positive' : 'negative';
+            const sign = pnlTone(data.pnl_usd);
             heroPnl.className = `hero-stat-value ${sign}`;
             const heroPnlPct = document.getElementById('hero-pnl-pct');
             if (heroPnlPct && data.balance_usd) {
@@ -236,10 +299,10 @@ class DashboardWebSocket {
                     tabindex="0" role="link" aria-label="Open ${escapedSymbol} chart">
                     <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span></td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
-                    <td data-label="Value"><span class="pos-main">${krx ? Math.round(value).toLocaleString('en-US') : this.formatUSD(value, false, 0)}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
-                    <td data-label="P&L" class="${pos.pnl_pct >= 0 ? 'positive' : 'negative'}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? (pnl >= 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US') : this.formatUSD(pnl, true)}</span></td>
+                    <td data-label="Value"><span class="pos-main">${krx ? fitNumber(Math.round(value).toLocaleString('en-US'), value, 7) : fitNumber(this.formatUSD(value, false, 0), value, 7, '$')}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
+                    <td data-label="P&L" class="${pnlTone(pos.pnl_pct)}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? fitNumber((pnl > 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US'), pnl, 10, '', true) : fitNumber(this.formatUSD(pnl, true), pnl, 10, '$', true)}</span></td>
                     <td data-label="RSI" class="${this.getRSIClass(pos.rsi)}">
-                        ${pos.rsi != null ? Number(pos.rsi).toFixed(1) : '-'}
+                        ${rsiText(pos.rsi)}
                     </td>
                     <td data-label="Stage">${this.renderStageCell(pos)}</td>
                 </tr>
@@ -528,19 +591,31 @@ class DashboardWebSocket {
         }
     }
 
+    // Keep trying for as long as the page is open. It used to give up after
+    // ten attempts (under three minutes), so a longer outage — a deploy, a
+    // tunnel on the train — left the page showing old numbers for good.
     scheduleReconnect() {
-        if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-            console.log('Max reconnect attempts reached');
-            return;
-        }
-
+        if (this.reconnectTimer) return;
         this.reconnectAttempts++;
-        const delay = this.reconnectDelay * this.reconnectAttempts;
+        const delay = Math.min(
+            this.reconnectDelay * this.reconnectAttempts, this.maxReconnectDelay);
         console.log(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
-        setTimeout(() => {
+        this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
             this.connect();
         }, delay);
+    }
+
+    // Reconnect now instead of waiting out the current delay
+    reconnectNow() {
+        if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
+        if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
+        this.reconnectAttempts = 0;
+        this.connect();
     }
 
     // Utility functions
@@ -639,11 +714,11 @@ function onResume() {
         window.location.reload();
         return;
     }
-    if (dashboardWS && (!dashboardWS.ws || dashboardWS.ws.readyState > WebSocket.OPEN)) {
-        dashboardWS.reconnectAttempts = 0;
-        dashboardWS.connect();
-    }
+    if (dashboardWS) dashboardWS.reconnectNow();
 }
+
+// The network came back: do not sit out the rest of a 30 s wait
+window.addEventListener('online', () => { if (dashboardWS) dashboardWS.reconnectNow(); });
 
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') hiddenSince = Date.now();

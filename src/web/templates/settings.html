@@ -872,6 +872,20 @@
                 params.sell_levels.push([rsi, portion]);
             });
 
+            const filled = rows => rows.every(r => r.every(Number.isFinite));
+            if (!filled(params.avg_down_levels) || !filled(params.sell_levels)) {
+                return {error: 'Fill in every buy and sell level'};
+            }
+            if (!ordered(params.avg_down_levels, (a, b) => a < b)) {
+                return {error: 'Buy levels must get lower: each RSI below the one before'};
+            }
+            if (!ordered(params.sell_levels, (a, b) => a > b)) {
+                return {error: 'Sell levels must get higher: each RSI above the one before'};
+            }
+            for (const key of ['rsi_period', 'cooldown_days', 'stop_loss_reentry_days']) {
+                if (!Number.isFinite(params[key])) return {error: 'Fill in ' + PARAM_LABELS[key]};
+            }
+
             return {params};
         }
 

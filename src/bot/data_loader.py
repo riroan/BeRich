@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Equity snapshots kept in memory (dashboard_sync trims to the same)
+EQUITY_MEMORY_POINTS = 1000
+
 
 class DataLoaderMixin:
     """Mixin for data loading methods"""
@@ -97,7 +100,12 @@ class DataLoaderMixin:
         """Load equity history from database for equity curve chart"""
         assert self.storage is not None
         try:
-            history = await self.storage.get_equity_history(days=90)
+            # Only the tail: the in-memory list is trimmed to this many on the
+            # next snapshot anyway, and the pages read their 90 days from the
+            # DB. Loading the whole window first held every row at startup.
+            history = await self.storage.get_equity_history(
+                limit=EQUITY_MEMORY_POINTS,
+            )
             self.dashboard.equity_history = history
             self.dashboard.cash_flows = await self.storage.get_cash_flows()
             logger.info(

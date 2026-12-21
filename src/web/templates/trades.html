@@ -34,7 +34,7 @@
             </div>
             <div class="card">
                 <div class="label">Realized P&amp;L</div>
-                <div class="value small {{ 'positive' if total_pnl >= 0 else 'negative' }}">{{ total_pnl|usd_signed }}</div>
+                <div class="value small {{ total_pnl|tone }}">{{ total_pnl|usd_signed }}</div>
             </div>
         </div>
 
@@ -53,9 +53,13 @@
                 <select id="action-filter" class="sort-select" aria-label="Filter by action">
                     <option value="all">Action</option>
                     <option value="buy">Buy</option>
+                    {# Labels stay within the 66px the box has on a 320px phone.
+                       "Sell" is every exit, the same set the summary counts as sells;
+                       "Signal" is the sells the strategy signalled (not stops or take-profits). #}
                     <option value="sell">Sell</option>
-                    <option value="stop_loss">Stop Loss</option>
-                    <option value="take_profit">Take Profit</option>
+                    <option value="signal_sell">Signal</option>
+                    <option value="stop_loss">Stop</option>
+                    <option value="take_profit">Profit</option>
                 </select>
                 <select id="symbol-filter" class="sort-select" aria-label="Filter by symbol">
                     <option value="">Symbol</option>
@@ -81,65 +85,21 @@
                         <th>P&L %</th>
                     </tr>
                 </thead>
+                {# Rows are drawn by the script below, one page at a time. Rendering
+                   every trade here (and again as phone cards) made the page
+                   megabytes of HTML and tens of thousands of nodes. #}
                 <tbody id="trades-body">
-                    {% for log in trade_logs %}
-                    <tr class="trade-row {{ log.action }}" data-action="{{ log.action }}" data-symbol="{{ log.symbol }}" data-date="{{ log.timestamp[:10] }}" data-idx="{{ loop.index0 }}">
-                        <td data-label="Time" class="full-width">{{ log.timestamp }}</td>
-                        <td data-label="Symbol"><a href="/symbol/{{ log.symbol }}" class="sym-badge">{{ log.symbol }}</a></td>
-                        <td data-label="Market"><span class="market-badge market-{{ log.market|lower }}">{{ log.market }}</span></td>
-                        <td data-label="Action">
-                            <span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">
-                                {{ action_label(log.action) }}
-                            </span>
-                        </td>
-                        <td data-label="Price">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</td>
-                        <td data-label="Qty">{{ log.quantity }}</td>
-                        <td data-label="RSI">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</td>
-                        <td data-label="Result" class="{{ 'result-ok' if log.result == 'success' else 'result-fail' }}">{{ log.result }}</td>
-                        <td data-label="P&L" class="{{ 'positive' if log.pnl is not none and log.pnl >= 0 else ('negative' if log.pnl is not none else '') }}">
-                            {% if log.pnl is not none %}{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}{% else %}-{% endif %}
-                        </td>
-                        <td data-label="P&L %" class="{{ 'positive' if log.pnl_pct is not none and log.pnl_pct >= 0 else ('negative' if log.pnl_pct is not none else '') }}">
-                            {{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '-' }}
-                        </td>
-                    </tr>
-                    {% else %}
+                    {% if not trade_logs %}
                     <tr>
                         <td colspan="10" class="empty">No trades recorded</td>
                     </tr>
-                    {% endfor %}
-                    <tr id="trades-empty-filter" hidden>
-                        <td colspan="10" class="empty">No trades match this filter</td>
-                    </tr>
+                    {% endif %}
                 </tbody>
             </table>
             </div>
 
-            <!-- Mobile trade cards (6a) — mirror the table rows (filter/pagination sync in JS) -->
-            <div class="trades-cards-m">
-                {% for log in trade_logs %}
-                {% set tagcls = 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') %}
-                {% set trade_raw = log.timestamp|replace('T', ' ') %}
-                {% set trade_time_mobile = trade_raw[0:16] if trade_raw|length >= 16 and trade_raw[4:5] == '-' else trade_raw %}
-                <a class="trade-card-m" href="/symbol/{{ log.symbol }}" data-action="{{ log.action }}" data-date="{{ log.timestamp[:10] }}" data-pnl="{{ log.pnl if log.pnl is not none and log.market != 'KRX' else '' }}" data-idx="{{ loop.index0 }}" aria-label="{{ log.symbol }} trade">
-                    <span class="signal-tag {{ tagcls }}">{{ action_label(log.action) }}</span>
-                    <span class="trm-main">
-                        <span class="sym-badge">{{ log.symbol }}</span>
-                        <span class="trm-sub" title="{{ log.timestamp }}"><span>{{ trade_raw[11:16] }}</span><span>{{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
-                    </span>
-                    {% if log.pnl is not none %}
-                    <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">
-                        <span class="trm-amt">{% if log.market == 'KRX' %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>
-                        <span class="trm-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</span>
-                    </span>
-                    {% else %}
-                    <span class="trm-right">
-                        <span class="trm-amt">{% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.quantity * log.price) }}{% else %}${{ "{:,.2f}".format(log.quantity * log.price) }}{% endif %}</span>
-                        <span class="trm-pct">cost</span>
-                    </span>
-                    {% endif %}
-                </a>
-                {% endfor %}
+            <!-- Mobile trade cards (6a) — the same page of trades as the table -->
+            <div class="trades-cards-m" id="trades-cards">
                 {# showPage() never runs without trades, so the no-trades state is rendered here #}
                 <div class="empty-state trades-empty-m"{{ ' hidden' if trade_logs }}>{{ 'No trades match this filter' if trade_logs else 'No trades recorded' }}</div>
             </div>
@@ -151,6 +111,13 @@
 
 {% block scripts %}
     <script>
+        // [timestamp, symbol, market, action, price, quantity, rsi, result, pnl, pnl_pct], newest first
+        const TRADES = [{% for log in trade_logs %}[{{ log.timestamp|tojson }},{{ log.symbol|tojson }},{{ log.market|tojson }},{{ log.action|tojson }},{{ log.price|tojson }},{{ log.quantity|tojson }},{{ log.rsi|tojson }},{{ log.result|tojson }},{{ log.pnl|tojson }},{{ log.pnl_pct|tojson }}],
+        {% endfor %}].map((r, idx) => ({
+            idx, ts: r[0], symbol: r[1], market: r[2], action: r[3], price: r[4],
+            qty: r[5], rsi: r[6], result: r[7], pnl: r[8], pct: r[9], date: String(r[0]).slice(0, 10),
+        }));
+        const ACTION_LABELS = {{ action_labels|tojson }};
         const ROWS_PER_PAGE = 20;
         let currentPage = 1;
         const actionFilter = document.getElementById('action-filter');
@@ -166,47 +133,107 @@
         }
         let currentFilter = actionFilter.value;
         let currentSymbol = symbolFilter.value;
-        const rows = Array.from(document.querySelectorAll('.trade-row'));
-        const emptyFilterRow = document.getElementById('trades-empty-filter');
-        const visibleCount = document.getElementById('visible-trade-count');
-        // Mobile cards mirror the table rows (same filter + pagination)
-        const cardByIdx = {};
-        document.querySelectorAll('.trade-card-m').forEach(c => { cardByIdx[c.dataset.idx] = c; });
+        const tableBody = document.getElementById('trades-body');
+        const cardList = document.getElementById('trades-cards');
         const emptyMobile = document.querySelector('.trades-empty-m');
+        const visibleCount = document.getElementById('visible-trade-count');
 
-        function rowMatchesFilter(row, filter) {
-            const action = row.dataset.action;
+        const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        const num = (v, d) => Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+        const isKrx = t => t.market === 'KRX';
+        const priceText = (t, v) => isKrx(t) ? num(v, 0) : '$' + num(v, 2);
+        const pnlText = t => isKrx(t)
+            ? (t.pnl < 0 ? '-' : '+') + num(Math.abs(t.pnl), 0)
+            : (t.pnl > 0 ? '+' : (t.pnl < 0 ? '-' : '')) + '$' + num(Math.abs(t.pnl), 2);
+        const pctText = v => (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%';
+        // Zero is neither a gain nor a loss
+        const tone = v => (v === null || Math.abs(v) < 0.005) ? '' : (v > 0 ? 'positive' : 'negative');
+        const tagClass = a => a === 'buy' ? 'buy' : (a === 'stop_loss' ? 'stop' : 'sell');
+        const label = a => ACTION_LABELS[a] || String(a).toUpperCase();
+        const symbolHref = t => '/symbol/' + encodeURIComponent(t.symbol);
+
+        function matchesAction(action, filter) {
             if (filter === 'all') return true;
-            if (filter === 'sell') return action === 'sell' || action === 'partial_sell';
+            if (filter === 'sell') return action !== 'buy';
+            if (filter === 'signal_sell') return action === 'sell' || action === 'partial_sell';
             return action === filter;
         }
 
-        function getVisibleRows() {
-            return rows.filter(row => rowMatchesFilter(row, currentFilter)
-                && (!currentSymbol || row.dataset.symbol === currentSymbol)
-                && (!periodStart || row.dataset.date >= periodStart));
+        function visibleTrades() {
+            return TRADES.filter(t => matchesAction(t.action, currentFilter)
+                && (!currentSymbol || t.symbol === currentSymbol)
+                && (!periodStart || t.date >= periodStart));
+        }
+
+        function rowHtml(t) {
+            return `<tr class="trade-row ${esc(t.action)}" data-action="${esc(t.action)}" data-symbol="${esc(t.symbol)}" data-date="${esc(t.date)}" data-idx="${t.idx}">
+                <td data-label="Time" class="full-width">${esc(t.ts)}</td>
+                <td data-label="Symbol"><a href="${symbolHref(t)}" class="sym-badge">${esc(t.symbol)}</a></td>
+                <td data-label="Market"><span class="market-badge market-${esc(String(t.market).toLowerCase())}">${esc(t.market)}</span></td>
+                <td data-label="Action"><span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span></td>
+                <td data-label="Price">${priceText(t, t.price)}</td>
+                <td data-label="Qty">${esc(t.qty)}</td>
+                <td data-label="RSI">${t.rsi !== null ? Number(t.rsi).toFixed(1) : '-'}</td>
+                <td data-label="Result" class="${t.result === 'success' ? 'result-ok' : 'result-fail'}">${esc(t.result)}</td>
+                <td data-label="P&L" class="${tone(t.pnl)}">${t.pnl !== null ? pnlText(t) : '-'}</td>
+                <td data-label="P&L %" class="${tone(t.pct)}">${t.pct !== null ? pctText(t.pct) : '-'}</td>
+            </tr>`;
+        }
+
+        function cardHtml(t) {
+            const raw = String(t.ts).replace('T', ' ');
+            const right = t.pnl !== null
+                ? `<span class="trm-right ${tone(t.pnl)}"><span class="trm-amt">${pnlText(t)}</span><span class="trm-pct">${t.pct !== null ? pctText(t.pct) : ''}</span></span>`
+                : `<span class="trm-right"><span class="trm-amt">${priceText(t, t.qty * t.price)}</span><span class="trm-pct">cost</span></span>`;
+            return `<a class="trade-card-m" href="${symbolHref(t)}" data-action="${esc(t.action)}" data-symbol="${esc(t.symbol)}" data-date="${esc(t.date)}" data-idx="${t.idx}" aria-label="${esc(t.symbol)} trade">
+                <span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span>
+                <span class="trm-main">
+                    <span class="sym-badge">${esc(t.symbol)}</span>
+                    <span class="trm-sub" title="${esc(t.ts)}"><span>${esc(raw.slice(11, 16))}</span><span>${esc(t.qty)} × ${priceText(t, t.price)}</span>${t.rsi !== null ? `<span>RSI ${Number(t.rsi).toFixed(0)}</span>` : ''}</span>
+                </span>
+                ${right}
+            </a>`;
+        }
+
+        // A date header above each day's first card, with that day's realized
+        // P&L over every trade the filter keeps (not just the ones on this page)
+        function dayHeaderHtml(day, pnl) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+            const text = m
+                ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+                : day;
+            const sum = pnl === undefined ? '' :
+                `<span class="trade-day-pnl ${tone(pnl)}">${(pnl > 0 ? '+$' : (pnl < 0 ? '-$' : '$')) + num(Math.abs(pnl), 2)}</span>`;
+            return `<div class="trade-day-m"><span>${esc(text)}</span>${sum}</div>`;
         }
 
         function showPage(page) {
-            const visibleRows = getVisibleRows();
-            const pages = Math.max(1, Math.ceil(visibleRows.length / ROWS_PER_PAGE));
+            const visible = visibleTrades();
+            const pages = Math.max(1, Math.ceil(visible.length / ROWS_PER_PAGE));
             currentPage = Math.min(Math.max(page, 1), pages);
             const start = (currentPage - 1) * ROWS_PER_PAGE;
-            const end = start + ROWS_PER_PAGE;
-            const pageRows = new Set(visibleRows.slice(start, end));
+            const pageTrades = visible.slice(start, start + ROWS_PER_PAGE);
 
-            rows.forEach(row => {
-                const hidden = !pageRows.has(row);
-                row.hidden = hidden;
-                const card = cardByIdx[row.dataset.idx];
-                if (card) card.hidden = hidden;
+            tableBody.innerHTML = pageTrades.length
+                ? pageTrades.map(rowHtml).join('')
+                : '<tr id="trades-empty-filter"><td colspan="10" class="empty">No trades match this filter</td></tr>';
+
+            const dayPnl = {};
+            visible.forEach(t => {
+                if (t.pnl !== null && !isKrx(t)) dayPnl[t.date] = (dayPnl[t.date] || 0) + t.pnl;
             });
-            if (emptyFilterRow) emptyFilterRow.hidden = visibleRows.length > 0 || rows.length === 0;
-            if (emptyMobile) emptyMobile.hidden = visibleRows.length > 0;
-            groupCardsByDay();
-            if (visibleCount) visibleCount.textContent = visibleRows.length;
+            let lastDay = null;
+            const cards = pageTrades.map(t => {
+                const header = t.date && t.date !== lastDay ? dayHeaderHtml(t.date, dayPnl[t.date]) : '';
+                lastDay = t.date || lastDay;
+                return header + cardHtml(t);
+            }).join('');
+            cardList.querySelectorAll('.trade-card-m, .trade-day-m').forEach(el => el.remove());
+            emptyMobile.insertAdjacentHTML('beforebegin', cards);
+            emptyMobile.hidden = visible.length > 0;
+            if (visibleCount) visibleCount.textContent = visible.length;
 
-            renderPagination(visibleRows.length);
+            renderPagination(visible.length);
         }
 
         function renderPagination(visibleTotal) {
@@ -225,44 +252,6 @@
             }
             html += `<button class="page-btn ${currentPage === pages ? 'disabled' : ''}" data-page="${currentPage + 1}" ${currentPage === pages ? 'disabled' : ''} aria-label="Next page">&gt;</button>`;
             container.innerHTML = html;
-        }
-
-        // Mobile cards: a date header above each day's first visible card
-        function groupCardsByDay() {
-            document.querySelectorAll('.trade-day-m').forEach(h => h.remove());
-            let lastDay = null;
-            let header = null;
-            let dayPnl = null;
-            document.querySelectorAll('.trade-card-m').forEach(card => {
-                if (card.hidden) return;
-                const day = card.dataset.date;
-                if (day && day !== lastDay) {
-                    header = document.createElement('div');
-                    header.className = 'trade-day-m';
-                    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-                    const label = document.createElement('span');
-                    label.textContent = m
-                        ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-                        : day;
-                    header.appendChild(label);
-                    card.before(header);
-                    lastDay = day;
-                    dayPnl = null;
-                }
-                // The day's realized P&L, summed over the rows shown under it
-                const pnl = parseFloat(card.dataset.pnl);
-                if (header && Number.isFinite(pnl)) {
-                    dayPnl = (dayPnl || 0) + pnl;
-                    let sum = header.querySelector('.trade-day-pnl');
-                    if (!sum) {
-                        sum = document.createElement('span');
-                        header.appendChild(sum);
-                    }
-                    sum.className = 'trade-day-pnl ' + (dayPnl > 0 ? 'positive' : (dayPnl < 0 ? 'negative' : ''));
-                    sum.textContent = (dayPnl > 0 ? '+$' : (dayPnl < 0 ? '-$' : '$')) +
-                        Math.abs(dayPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                }
-            });
         }
 
         // Filter functionality
@@ -286,6 +275,6 @@
         });
 
         // Init
-        if (rows.length > 0) showPage(1);
+        if (TRADES.length > 0) showPage(1);
     </script>
 {% endblock %}

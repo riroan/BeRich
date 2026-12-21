@@ -18,6 +18,21 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
+def _last_per_window(rows: list, seconds: int) -> list:
+    """Chronological rows (timestamp first) thinned to the last of each
+    ``seconds``-long window, so the newest row always survives."""
+    kept: list = []
+    current = None
+    for row in rows:
+        window = int(row[0].timestamp() // seconds)
+        if window == current:
+            kept[-1] = row
+        else:
+            kept.append(row)
+            current = window
+    return kept
+
+
 class Storage:
     """Async database storage"""
 
@@ -917,12 +932,18 @@ class Storage:
         limit: int | None = None,
         before: datetime | None = None,
         slim: bool = False,
+        thin_seconds: int | None = None,
     ) -> list[dict]:
         """Get equity history for the last N days.
 
         ``slim`` returns only what the return/drawdown maths reads
         (timestamp and the totals) — a third of the columns, for callers that
         walk the whole window.
+
+        ``thin_seconds`` (slim only) keeps the last snapshot of each window
+        of that many seconds. The table holds stretches written every minute
+        or so; a 90-day curve does not need them, and holding all of them in
+        the web's cache cost a few hundred megabytes.
 
         With ``limit`` set, switches to cursor pagination instead (same
         convention as ``get_price_rsi_history``): newest ``limit`` rows
@@ -956,6 +977,8 @@ class Storage:
                 rows = (await session.execute(query)).all()
                 if limit is not None:
                     rows.reverse()
+                if thin_seconds:
+                    rows = _last_per_window(rows, thin_seconds)
                 return [
                     {
                         "timestamp": ts.isoformat(),
@@ -1034,12 +1057,31 @@ class Storage:
 
             return [
                 {
+                    "id": row.id,
                     "timestamp": row.timestamp.isoformat(),
                     "amount_usd": float(row.amount_usd),
                     "flow_type": row.flow_type,
                 }
                 for row in rows
             ]
+
+    async def delete_last_cash_flow(self) -> dict | None:
+        """Remove the entry recorded last (not the one dated last) and
+        return it; None when the ledger is empty."""
+        async with self.async_session() as session:
+            query = select(CashFlow).order_by(CashFlow.id.desc()).limit(1)
+            row = (await session.execute(query)).scalar_one_or_none()
+            if row is None:
+                return None
+            removed = {
+                "id": row.id,
+                "timestamp": row.timestamp.isoformat(),
+                "amount_usd": float(row.amount_usd),
+                "flow_type": row.flow_type,
+            }
+            await session.delete(row)
+            await session.commit()
+            return removed
 
     # ==================== Strategy Params ====================
 

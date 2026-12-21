@@ -38,8 +38,8 @@
         </div>
         <div class="analytics-kpi-card">
             <div class="analytics-label">Total P&amp;L</div>
-            <div class="analytics-kpi-value {{ 'positive' if statistics.total_pnl >= 0 else 'negative' }}">
-                {{ money0(statistics.total_pnl) }}
+            <div class="analytics-kpi-value {{ statistics.total_pnl|tone }}">
+                {{ money0(statistics.total_pnl)|fit(statistics.total_pnl, 10, "$") }}
             </div>
         </div>
         <div class="analytics-kpi-card">
@@ -138,19 +138,19 @@
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Total P&amp;L</span>
                 <span class="analytics-stat-value {{ 'positive' if daily_report.total_pnl > 0 else ('negative' if daily_report.total_pnl < 0 else '') }}" id="report-pnl">
-                    {{ money0(daily_report.total_pnl, true) }}
+                    {{ money0(daily_report.total_pnl, true)|fit(daily_report.total_pnl, 11, "$", true) }}
                 </span>
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Avg Win</span>
                 <span class="analytics-stat-value {{ 'positive' if daily_report.avg_win > 0 else '' }}" id="report-avgwin">
-                    {{ money0(daily_report.avg_win, true) }}
+                    {{ money0(daily_report.avg_win, true)|fit(daily_report.avg_win, 11, "$", true) }}
                 </span>
             </div>
             <div class="analytics-stat-line">
                 <span class="analytics-stat-label">Avg Loss</span>
                 <span class="analytics-stat-value {{ 'negative' if daily_report.avg_loss < 0 else '' }}" id="report-avgloss">
-                    {{ money0(daily_report.avg_loss) }}
+                    {{ money0(daily_report.avg_loss)|fit(daily_report.avg_loss, 11, "$", false) }}
                 </span>
             </div>
             <div class="analytics-stat-line analytics-report-extra">
@@ -241,7 +241,7 @@
                     </div>
                     <div>
                         <span>P&amp;L</span>
-                        <strong class="{{ 'positive' if s.total_pnl >= 0 else 'negative' }}">{{ money0(s.total_pnl, true) }}</strong>
+                        <strong class="{{ s.total_pnl|tone }}">{{ money0(s.total_pnl, true) }}</strong>
                     </div>
                 </div>
             </a>
@@ -267,7 +267,7 @@
                         <td class="{{ 'positive' if s.win_rate >= 50 else 'negative' }}">
                             {{ "{:.1f}%".format(s.win_rate) }}
                         </td>
-                        <td class="{{ 'positive' if s.total_pnl >= 0 else 'negative' }}">
+                        <td class="{{ s.total_pnl|tone }}">
                             {{ money0(s.total_pnl, true) }}
                         </td>
                         <td>{{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</td>
@@ -354,7 +354,16 @@
         const el = document.getElementById(id);
         if (!el) return;
         el.textContent = value;
-        if (className) el.className = `analytics-stat-value ${className}`;
+        el.className = `analytics-stat-value ${className || ''}`.trim();
+    }
+
+    // Money in the two-column report: compact on phones when it is long
+    function setMetricMoney(id, amount, signed, className) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const value = Number(amount || 0);
+        el.innerHTML = fitNumber(formatMoney(value, signed), value, 11, '$', signed);
+        el.className = `analytics-stat-value ${className || ''}`.trim();
     }
 
     const reportTabs = document.querySelectorAll('.report-tab');
@@ -381,9 +390,9 @@
             setMetricText('report-trades', data.total_trades, '');
             setMetricText('report-winrate', `${data.win_rate.toFixed(1)}%`, data.total_trades ? (data.win_rate >= 50 ? 'positive' : 'negative') : '');
             setMetricText('report-wl', `${data.winning_trades} / ${data.losing_trades}`, '');
-            setMetricText('report-pnl', formatMoney(data.total_pnl, true), data.total_pnl > 0 ? 'positive' : (data.total_pnl < 0 ? 'negative' : ''));
-            setMetricText('report-avgwin', formatMoney(data.avg_win, true), data.avg_win > 0 ? 'positive' : '');
-            setMetricText('report-avgloss', formatMoney(data.avg_loss), data.avg_loss < 0 ? 'negative' : '');
+            setMetricMoney('report-pnl', data.total_pnl, true, data.total_pnl > 0 ? 'positive' : (data.total_pnl < 0 ? 'negative' : ''));
+            setMetricMoney('report-avgwin', data.avg_win, true, data.avg_win > 0 ? 'positive' : '');
+            setMetricMoney('report-avgloss', data.avg_loss, false, data.avg_loss < 0 ? 'negative' : '');
 
             let pfText = '-';
             if (data.total_pnl > 0 && data.losing_trades === 0) {

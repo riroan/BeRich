@@ -46,8 +46,8 @@
                     <div class="symbol-hero-metric">
                         <div class="symbol-label">P&amp;L</div>
                         {% if position %}
-                        <div class="symbol-hero-metric-value {{ 'positive' if position.pnl >= 0 else 'negative' }}">{{ "{:+.1f}%".format(position.pnl_pct) }}</div>
-                        <div class="symbol-hero-metric-sub {{ 'positive' if position.pnl >= 0 else 'negative' }}">
+                        <div class="symbol-hero-metric-value {{ position.pnl|tone }}">{{ "{:+.1f}%".format(position.pnl_pct) }}</div>
+                        <div class="symbol-hero-metric-sub {{ position.pnl|tone }}">
                             {% if is_krx %}
                                 {{ "{:+,.0f}".format(position.pnl) }}
                             {% else %}
@@ -122,8 +122,8 @@
             </div>
             <div class="card">
                 <div class="label">P&L</div>
-                <div class="value small {{ 'positive' if position.pnl >= 0 else 'negative' }}">{{ "{:+.1f}%".format(position.pnl_pct) }}</div>
-                <div class="delta {{ 'positive' if position.pnl >= 0 else 'negative' }}">{% if position.market == 'KRX' %}{{ "{:+,.0f}".format(position.pnl) }}{% else %}{{ position.pnl|usd_signed }}{% endif %}</div>
+                <div class="value small {{ position.pnl|tone }}">{{ "{:+.1f}%".format(position.pnl_pct) }}</div>
+                <div class="delta {{ position.pnl|tone }}">{% if position.market == 'KRX' %}{{ "{:+,.0f}".format(position.pnl) }}{% else %}{{ position.pnl|usd_signed }}{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">RSI</div>
@@ -236,7 +236,7 @@
                             <span class="trm-sub"><span>{{ log.quantity }} × {% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
                         </span>
                         {% if log.action != 'buy' and log.pnl is not none %}
-                        <span class="trm-right {{ 'positive' if log.pnl >= 0 else 'negative' }}">
+                        <span class="trm-right {{ log.pnl|tone }}">
                             <span class="trm-amt">{% if is_krx %}{{ "{:+,.0f}".format(log.pnl) }}{% else %}{{ log.pnl|usd_signed }}{% endif %}</span>
                             <span class="trm-pct">{{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '' }}</span>
                         </span>
@@ -564,7 +564,9 @@
             document.querySelectorAll('.js-today-change').forEach((el) => {
                 el.textContent = (change >= 0 ? '+' : '') + change + '%';
                 el.classList.remove('positive', 'negative');
-                el.classList.add(change >= 0 ? 'positive' : 'negative');
+                const n = Number(change);
+                if (n > 0) el.classList.add('positive');
+                else if (n < 0) el.classList.add('negative');
             });
         }
 
