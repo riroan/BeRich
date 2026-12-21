@@ -2,7 +2,6 @@
 
 import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
-from decimal import Decimal
 
 from src.core.types import Market
 from src.data.storage import Storage

@@ -10,11 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Load .env before any module imports so module-level os.getenv() calls are populated
-from dotenv import load_dotenv
+from dotenv import load_dotenv  # noqa: E402 (after the path and .env setup above)
 load_dotenv()
 
-from src.bot import TradingBot
-from src.utils.logger import setup_logger
+from src.bot import TradingBot  # noqa: E402
+from src.utils.logger import setup_logger  # noqa: E402
 
 logger = setup_logger("TradingBot")
 

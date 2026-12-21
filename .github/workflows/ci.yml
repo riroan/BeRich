@@ -1,0 +1,41 @@
+name: CI
+
+# Lint and tests on every push and pull request. Nothing ran them before, so
+# a failing test could go out with the next version tag unnoticed.
+# mypy is left out on purpose: it still reports a backlog of old errors.
+on:
+  push:
+    branches:
+      - main
+      - "claude/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Test
+        run: pytest -q

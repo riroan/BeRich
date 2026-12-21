@@ -3,7 +3,7 @@
 import pytest
 from decimal import Decimal
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock
 import pandas as pd
 
 from src.strategy.builtin.rsi_mean_reversion import RSIMeanReversionStrategy

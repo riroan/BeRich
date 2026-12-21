@@ -7,13 +7,13 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv  # noqa: E402 (after the path and .env setup above)
 load_dotenv()
 
-import os
-import uvicorn
-import src.web.app as web_app
-from src.web.app import create_app, get_dashboard_state
+import os  # noqa: E402
+import uvicorn  # noqa: E402
+import src.web.app as web_app  # noqa: E402
+from src.web.app import create_app, get_dashboard_state  # noqa: E402
 
 # Create mock data for testing
 def setup_mock_data():

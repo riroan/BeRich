@@ -54,7 +54,7 @@ async def migrate():
 
         # Read old tables
         from collections import defaultdict
-        from sqlalchemy import select, text
+        from sqlalchemy import text
 
         # Get watched symbols grouped by strategy
         symbols_by_strategy = defaultdict(list)

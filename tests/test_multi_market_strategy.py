@@ -159,7 +159,6 @@ async def test_engine_marks_a_fill_complete_only_when_the_order_is_done():
     ORDER_PARTIAL_FILLED and ORDER_FILLED both route to the same handler, so
     this flag is the only thing separating "money moved" from "rung spent".
     """
-    from datetime import datetime
     from decimal import Decimal
     from unittest.mock import MagicMock
 
