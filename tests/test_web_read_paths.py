@@ -1,0 +1,126 @@
+"""Read paths that every page takes: they must not redo work that cannot
+have changed, and the shortcuts must return what the long way did."""
+
+import asyncio
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.core.types import Fill, Market, OrderSide
+from src.data.storage import Storage, _last_per_window
+from src.web import app as web_app
+from src.web.app import DashboardState
+
+
+def _fill(i, when):
+    return Fill(
+        order_id=f"o{i}", symbol="AAPL", market=Market.NASDAQ,
+        side=OrderSide.SELL if i % 2 else OrderSide.BUY, quantity=1,
+        price=Decimal("100"), commission=Decimal("0"), timestamp=when,
+        pnl=Decimal("5") if i % 2 else None, rsi=50.0,
+        reason="staged_sell_1" if i % 2 else "avg_down_stage_1",
+    )
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'read.db'}"
+
+    async def seed():
+        storage = Storage(db_url)
+        await storage.initialize()
+        for i in range(6):
+            await storage.save_fill(_fill(i, datetime.now() - timedelta(hours=6 - i)))
+        await storage.close()
+
+    asyncio.run(seed())
+    state = DashboardState()
+    state.db_url = db_url
+    monkeypatch.setattr(web_app, "MOCK_MODE", True)
+    monkeypatch.setattr(web_app, "dashboard_state", state)
+    monkeypatch.setattr(web_app, "_fills_cache", {})
+    return TestClient(web_app.create_app()), state, db_url
+
+
+def test_fills_are_read_once_while_nothing_changes(site, monkeypatch):
+    client, state, _ = site
+    reads = []
+    original = Storage.get_all_fills
+
+    async def counting(self):
+        reads.append(1)
+        return await original(self)
+
+    monkeypatch.setattr(Storage, "get_all_fills", counting)
+
+    first = client.get("/trades").text
+    second = client.get("/trades").text
+    client.get("/")
+
+    assert len(reads) == 1
+    assert first.count('"AAPL"') == second.count('"AAPL"') > 0
+    assert len(state.trade_logs) == 6
+
+
+def test_a_new_fill_is_picked_up(site):
+    client, state, db_url = site
+    client.get("/trades")
+
+    async def add():
+        storage = Storage(db_url)
+        await storage.initialize()
+        await storage.save_fill(_fill(99, datetime.now()))
+        await storage.close()
+
+    asyncio.run(add())
+    client.get("/trades")
+
+    assert len(state.trade_logs) == 7
+
+
+def test_bot_added_entries_do_not_leak_into_the_next_page(site):
+    """Each load starts from the fills in the database, cached or not."""
+    client, state, _ = site
+    client.get("/trades")
+    state.add_trade_log(
+        symbol="ZZZ", market="NASDAQ", action="buy", price=1.0, quantity=1,
+        trigger_rule="test",
+    )
+    assert len(state.trade_logs) == 7
+
+    client.get("/trades")
+
+    assert [log.symbol for log in state.trade_logs].count("ZZZ") == 0
+    assert len(state.trade_logs) == 6
+
+
+@pytest.mark.asyncio
+async def test_thinning_in_the_database_matches_thinning_in_python(tmp_path):
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 'eq.db'}")
+    await storage.initialize()
+    from src.data.models import EquitySnapshot
+
+    start = datetime.now().replace(microsecond=0) - timedelta(hours=5)
+    async with storage.async_session() as session:
+        for i in range(240):          # one snapshot every 50 s
+            session.add(EquitySnapshot(
+                timestamp=start + timedelta(seconds=50 * i),
+                total_krw=Decimal("0"), total_usd=Decimal(str(1000 + i)),
+                cash_krw=Decimal("0"), cash_usd=Decimal("0"),
+                position_value_krw=Decimal("0"), position_value_usd=Decimal("0"),
+                adjusted_total_usd=Decimal(str(1000 + i)),
+            ))
+        await session.commit()
+
+    every = await storage.get_equity_history(slim=True)
+    thinned = await storage.get_equity_history(slim=True, thin_seconds=300)
+    await storage.close()
+
+    expected = _last_per_window(
+        [(datetime.fromisoformat(p["timestamp"]), p) for p in every], 300,
+    )
+    assert thinned == [p for _, p in expected]
+    assert len(thinned) < len(every) / 4
+    assert thinned[-1] == every[-1]

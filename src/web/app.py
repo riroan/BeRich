@@ -482,6 +482,10 @@ def flow_adjusted_series(
     return augmented, returns
 
 
+# What _load_fills_for_web built last, keyed by database and the fills
+# table's (row count, newest id)
+_fills_cache: dict[str, Any] = {}
+
 # How long the web keeps the built equity series; see _equity_bundle
 EQUITY_TTL = 60.0
 # The cached window keeps one snapshot per this many seconds (the cadence
@@ -3074,6 +3078,21 @@ def create_app() -> FastAPI:
                 dashboard_state.cash_flows = await storage.get_cash_flows()
             except Exception as e:
                 logger.warning(f"Failed to load cash flows for web: {e}")
+            # Nearly every page calls this, and it used to read the whole
+            # fills table and rebuild the trade log each time. The table only
+            # grows, so its row count and newest id say whether anything is
+            # new; when nothing is, the lists built last time are reused.
+            key = (dashboard_state.db_url, await storage.get_fills_signature())
+            cached = _fills_cache.get("built")
+            if cached is not None and cached["key"] == key:
+                dashboard_state.fills = list(cached["fills"])
+                dashboard_state.trade_logs = list(cached["trade_logs"])
+                dashboard_state.trade_points = {
+                    symbol: list(points)
+                    for symbol, points in cached["trade_points"].items()
+                }
+                dashboard_state.calculate_performance()
+                return
             fills = await storage.get_all_fills()
         except Exception as e:
             logger.warning(f"Failed to load fills for web: {e}")
@@ -3131,6 +3150,16 @@ def create_app() -> FastAPI:
                 timestamp=fill.timestamp,
             )
 
+        # Copies: the bot adds to these lists between page loads
+        _fills_cache["built"] = {
+            "key": key,
+            "fills": list(dashboard_state.fills),
+            "trade_logs": list(dashboard_state.trade_logs),
+            "trade_points": {
+                symbol: list(points)
+                for symbol, points in dashboard_state.trade_points.items()
+            },
+        }
         dashboard_state.calculate_performance()
 
     @app.get("/symbols", response_class=HTMLResponse)

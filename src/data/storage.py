@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import Float, delete, select, type_coerce
+from sqlalchemy import Float, Integer, cast, delete, func, select, type_coerce
 from sqlalchemy.exc import DBAPIError
 import logging
 
@@ -448,6 +448,15 @@ class Storage:
             session.add(fill_model)
             await session.commit()
 
+    async def get_fills_signature(self) -> tuple[int, int]:
+        """(row count, newest id) of the fills table — cheap, and different
+        whenever a fill has been added or removed."""
+        async with self.async_session() as session:
+            row = (await session.execute(
+                select(func.count(FillModel.id), func.max(FillModel.id))
+            )).one()
+            return int(row[0] or 0), int(row[1] or 0)
+
     async def get_all_fills(self) -> list[Fill]:
         """Get all fills for performance calculation"""
         async with self.async_session() as session:
@@ -705,29 +714,34 @@ class Storage:
         if not symbols:
             return {}
 
+        # ``limit`` trading days fit in twice as many calendar days with
+        # room for holidays. The table keeps every day ever folded, and
+        # reading all of it as ORM objects (then throwing most away) made
+        # the pages built on this take a third of a second.
+        since = (datetime.now() - timedelta(days=max(limit * 2, 30))).date()
+        d = DailyCloseRSIModel
         async with self.async_session() as session:
             result = await session.execute(
-                select(DailyCloseRSIModel)
+                select(
+                    d.symbol, d.day,
+                    type_coerce(d.close, Float), type_coerce(d.rsi, Float),
+                )
                 .where(
-                    DailyCloseRSIModel.symbol.in_(symbols),
-                    DailyCloseRSIModel.rsi.isnot(None),
+                    d.symbol.in_(symbols),
+                    d.rsi.isnot(None),
+                    d.day >= since,
                 )
-                .order_by(
-                    DailyCloseRSIModel.symbol, DailyCloseRSIModel.day,
-                )
+                .order_by(d.symbol, d.day)
             )
-            rows = result.scalars().all()
+            rows = result.all()
 
         out: dict[str, list[dict]] = {}
-        for row in rows:
-            out.setdefault(row.symbol, []).append({
-                "day": row.day.isoformat(),
-                "close": float(row.close),
-                "rsi": float(row.rsi),
+        for symbol, day, close, rsi in rows:
+            out.setdefault(symbol, []).append({
+                "day": day.isoformat(),
+                "close": float(close),
+                "rsi": float(rsi),
             })
-        # One table scan beats a per-symbol LIMIT, and the table holds one
-        # row per symbol-day (a few thousand), so trimming here is cheaper
-        # than the window function it would otherwise take.
         return {sym: days[-limit:] for sym, days in out.items()}
 
     async def get_all_symbols_with_history(self) -> list[str]:
@@ -995,6 +1009,26 @@ class Storage:
             session.add(snapshot)
             await session.commit()
 
+    def _thinned_equity_query(self, query, since: datetime, seconds: int):
+        """``query`` restricted to the newest snapshot of each
+        ``seconds``-long window since ``since``; None where the database's
+        time functions are not known here (the caller thins in Python)."""
+        e = EquitySnapshot
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            window = cast(func.strftime("%s", e.timestamp), Integer) // seconds
+        elif dialect in ("mysql", "mariadb"):
+            window = func.floor(func.unix_timestamp(e.timestamp) / seconds)
+        else:
+            return None
+        newest = (
+            select(func.max(e.id).label("id"))
+            .where(e.timestamp >= since)
+            .group_by(window)
+            .subquery()
+        )
+        return query.join(newest, e.id == newest.c.id).order_by(e.timestamp)
+
     async def get_equity_history(
         self,
         days: int = 90,
@@ -1035,15 +1069,30 @@ class Storage:
                     type_coerce(e.total_usd, Float),
                     type_coerce(e.adjusted_total_usd, Float),
                 )
+                rows = None
                 if limit is not None:
                     if before is not None:
                         query = query.where(e.timestamp < before)
                     query = query.order_by(e.timestamp.desc()).limit(limit)
                 else:
-                    query = query.where(
-                        e.timestamp >= datetime.now() - timedelta(days=days)
-                    ).order_by(e.timestamp)
-                rows = (await session.execute(query)).all()
+                    since = datetime.now() - timedelta(days=days)
+                    if thin_seconds:
+                        # Let the database pick each window's last row, so
+                        # the dense stretches never leave it. Reading every
+                        # row and thinning here was most of a cold load.
+                        thinned = self._thinned_equity_query(query, since, thin_seconds)
+                        if thinned is not None:
+                            try:
+                                rows = (await session.execute(thinned)).all()
+                            except DBAPIError as exc:
+                                logger.warning(
+                                    f"Thinned equity query failed, reading "
+                                    f"every row instead: {exc}"
+                                )
+                                await session.rollback()
+                    query = query.where(e.timestamp >= since).order_by(e.timestamp)
+                if rows is None:
+                    rows = (await session.execute(query)).all()
                 if limit is not None:
                     rows.reverse()
                 if thin_seconds:
