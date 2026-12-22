@@ -120,7 +120,6 @@ class DashboardWebSocket {
             if (data === 'pong') return;
 
             const message = JSON.parse(data);
-            console.log('Received:', message.type);
 
             if (message.type === 'init' || message.type === 'tick' || message.type === 'update') {
                 this.updateDashboard(message.data);
