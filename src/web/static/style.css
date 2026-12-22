@@ -4456,6 +4456,11 @@ td[data-label="RSI"], td[data-label="Price"] {
     text-align: center; font-size: 13px; color: var(--text-muted);
 }
 
+/* Performance: best and worst day take the gain and loss colours (the other
+   tiles' figures are not gains or losses, so they stay neutral) */
+.page-performance .perf-stat-card .value.day-move.positive { color: var(--gain); }
+.page-performance .perf-stat-card .value.day-move.negative { color: var(--loss); }
+
 /* A strategy that is switched off, in the Symbols list: its symbols are not
    trading whatever their own switches say */
 .strategy-off-tag {

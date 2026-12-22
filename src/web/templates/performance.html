@@ -122,12 +122,28 @@
                     {# From daily returns; a handful of days says nothing, so no number until there are enough #}
                     {% if performance.sharpe_days >= 5 %}
                     <div class="value small {{ sharpe_class }}">{{ "{:.2f}".format(performance.sharpe_ratio) }}</div>
+                    {% if performance.daily_extremes %}
+                    <div class="delta dim">{{ performance.daily_extremes.up_days }} up · {{ performance.daily_extremes.down_days }} down days</div>
+                    {% else %}
                     <div class="delta dim">{{ performance.sharpe_days|plural('daily return') }}</div>
+                    {% endif %}
                     {% else %}
                     <div class="value small">—</div>
                     <div class="delta dim">Needs 5 days of history</div>
                     {% endif %}
                 </div>
+                {# The largest single-day moves, from the same deposit-neutral daily returns #}
+                {% for label, pct_key, day_key in (('Best Day', 'best_pct', 'best_day'), ('Worst Day', 'worst_pct', 'worst_day')) %}
+                <div class="perf-stat-card">
+                    <div class="label">{{ label }}</div>
+                    {% if performance.daily_extremes %}
+                    <div class="value small day-move {{ performance.daily_extremes[pct_key]|tone }}">{{ "{:+.2f}%".format(performance.daily_extremes[pct_key]) }}</div>
+                    <div class="delta dim">{{ performance.daily_extremes[day_key] }}</div>
+                    {% else %}
+                    <div class="value small">—</div>
+                    {% endif %}
+                </div>
+                {% endfor %}
                 <a class="perf-stat-card perf-link-card" href="/analytics">
                     <div class="label">Trade Analytics</div>
                     <div class="value small">Win rate →</div>
@@ -255,7 +271,10 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                     if (a >= 1e6) return (v < 0 ? '-$' : '$') + (a / 1e6).toFixed(2) + 'M';
                     if (a >= 1e4) return (v < 0 ? '-$' : '$') + (a / 1e3).toFixed(1) + 'k';
                     return (v < 0 ? '-$' : '$') + a.toFixed(0);
-                } } } : {}),
+                } } } : { localization: {
+                    // Desktop has the room for the full figure: "$147,140", not "147140.48"
+                    priceFormatter: v => (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: Math.abs(v) < 1000 ? 2 : 0}),
+                } }),
                 timeScale: {
                     timeVisible: true,
                     secondsVisible: false,

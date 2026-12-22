@@ -67,3 +67,32 @@ def test_performance_reports_the_days_behind_the_ratio():
     state.calculate_performance()
     assert state.performance.sharpe_days == 9
     assert state.performance.sharpe_ratio != 0
+
+
+def test_daily_extremes_name_the_best_and_worst_days():
+    from src.web.app import daily_extremes
+
+    stats = daily_extremes(_series(CLOSES))
+
+    returns = [b / a - 1 for a, b in zip(CLOSES, CLOSES[1:])]
+    assert stats["best_pct"] == pytest.approx(max(returns) * 100)
+    assert stats["worst_pct"] == pytest.approx(min(returns) * 100)
+    # day 0 is 2026-01-05; a return belongs to the day it ends on
+    best_at = datetime(2026, 1, 5) + timedelta(days=returns.index(max(returns)) + 1)
+    assert stats["best_day"] == best_at.date().isoformat()
+    assert stats["up_days"] + stats["down_days"] == 9
+    assert stats["up_days"] == sum(1 for r in returns if r > 0)
+
+
+def test_closed_days_count_as_neither_up_nor_down():
+    from src.web.app import daily_extremes
+
+    stats = daily_extremes(_series([100, 101, 101, 101, 102, 101, 103]))
+
+    assert (stats["up_days"], stats["down_days"]) == (3, 1)
+
+
+def test_daily_extremes_need_enough_days():
+    from src.web.app import daily_extremes
+
+    assert daily_extremes(_series(CLOSES[:4])) is None

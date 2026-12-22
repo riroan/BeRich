@@ -180,6 +180,8 @@ class PerformanceMetrics(BaseModel):
     sharpe_ratio: float = 0.0
     # Daily returns behind the Sharpe ratio; below SHARPE_MIN_DAYS it is noise
     sharpe_days: int = 0
+    # See daily_extremes; None until there are enough days
+    daily_extremes: dict[str, Any] | None = None
     total_pnl: float = 0.0
     best_trade: float = 0.0
     worst_trade: float = 0.0
@@ -588,6 +590,23 @@ def daily_equity_rows(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
 SHARPE_MIN_DAYS = 5
 
 
+def daily_twr_returns(series: list[dict[str, Any]]) -> tuple[list[str], list[float]]:
+    """Day-over-day returns of the TWR index, one per recorded calendar day
+    after the first. Returns (days, returns), with returns[i] being the
+    return of days[i + 1]."""
+    closes: dict[str, float] = {}
+    for point in series:
+        twr = point.get("twr_index")
+        if twr is None or twr <= 0:
+            continue
+        closes[str(point.get("timestamp", ""))[:10]] = float(twr)
+    days = sorted(closes)
+    returns = [
+        closes[day] / closes[prev] - 1.0 for prev, day in zip(days, days[1:])
+    ]
+    return days, returns
+
+
 def daily_sharpe(series: list[dict[str, Any]]) -> tuple[float | None, int]:
     """Annualized Sharpe ratio (risk-free rate 0) from daily TWR returns.
 
@@ -603,16 +622,7 @@ def daily_sharpe(series: list[dict[str, Any]]) -> tuple[float | None, int]:
     fixed 252: a closed day adds a zero return and one more period, and the
     two cancel.
     """
-    closes: dict[str, float] = {}
-    for point in series:
-        twr = point.get("twr_index")
-        if twr is None or twr <= 0:
-            continue
-        closes[str(point.get("timestamp", ""))[:10]] = float(twr)
-    days = sorted(closes)
-    returns = [
-        closes[day] / closes[prev] - 1.0 for prev, day in zip(days, days[1:])
-    ]
+    days, returns = daily_twr_returns(series)
     if len(returns) < SHARPE_MIN_DAYS:
         return None, len(returns)
     try:
@@ -625,6 +635,25 @@ def daily_sharpe(series: list[dict[str, Any]]) -> tuple[float | None, int]:
         return None, len(returns)
     per_year = len(returns) / (span_days / 365.25)
     return mean / math.sqrt(variance) * math.sqrt(per_year), len(returns)
+
+
+def daily_extremes(series: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Best day, worst day and how many days moved each way, from the same
+    daily returns as the Sharpe ratio. Days on which nothing moved (the
+    market was closed) count as neither up nor down. None below
+    SHARPE_MIN_DAYS."""
+    days, returns = daily_twr_returns(series)
+    if len(returns) < SHARPE_MIN_DAYS:
+        return None
+    best = max(range(len(returns)), key=returns.__getitem__)
+    worst = min(range(len(returns)), key=returns.__getitem__)
+    up = sum(1 for r in returns if r > 1e-9)
+    down = sum(1 for r in returns if r < -1e-9)
+    return {
+        "best_pct": returns[best] * 100, "best_day": days[best + 1],
+        "worst_pct": returns[worst] * 100, "worst_day": days[worst + 1],
+        "up_days": up, "down_days": down,
+    }
 
 
 class DashboardState:
@@ -1401,6 +1430,7 @@ class DashboardState:
 
             sharpe, sharpe_days = daily_sharpe(series)
             self.performance.sharpe_days = sharpe_days
+            self.performance.daily_extremes = daily_extremes(series)
             if sharpe is not None:
                 self.performance.sharpe_ratio = max(min(sharpe, 99.99), -99.99)
 
