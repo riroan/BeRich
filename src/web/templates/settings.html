@@ -29,7 +29,10 @@
         .settings-create-btn { flex-shrink: 0; white-space: nowrap; }
         .settings-create-plus { display: none; }
         .settings-select-wrap { display: none; }
-        .settings-form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        /* Four parameters: four columns where there is room, two below that
+           (three left the fourth alone on a second row) */
+        .settings-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        @media (min-width: 1100px) { .settings-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
         .form-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
         .form-group label { font-size: 12px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
         .form-group .hint { font-size: 11px; color: var(--dim); }
@@ -673,7 +676,7 @@
                             <label for="cfg-{{ cfg_idx }}-cooldown-days">Cooldown Days</label>
                             <span class="read-val">{{ params.get('cooldown_days', 1) }}</span>
                             <input type="number" id="cfg-{{ cfg_idx }}-cooldown-days" name="cooldown_days" value="{{ params.get('cooldown_days', 1) }}" min="1" max="365" step="1" inputmode="numeric">
-                            <span class="hint">Wait period after trade</span>
+                            <span class="hint">Days before a used-up buy or sell ladder can start over</span>
                         </div>
                         <div class="form-group">
                             <label for="cfg-{{ cfg_idx }}-stop-reentry-days">Stop Re-entry Days</label>
