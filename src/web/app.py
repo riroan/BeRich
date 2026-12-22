@@ -1776,8 +1776,8 @@ _csp = (
     secure.ContentSecurityPolicy()
     .default_src("'self'")
     .script_src("'self'", "'unsafe-inline'")
-    .style_src("'self'", "'unsafe-inline'", "https://fonts.googleapis.com")
-    .font_src("'self'", "https://fonts.gstatic.com")
+    .style_src("'self'", "'unsafe-inline'")
+    .font_src("'self'")
     .img_src("'self'", "data:")
     .connect_src("'self'", "ws:", "wss:")
     .object_src("'none'")
@@ -1882,6 +1882,14 @@ def create_app() -> FastAPI:
                 )
         response = await call_next(request)
         secure_headers.set_headers(response)
+        if request.url.path.startswith("/static/") and response.status_code == 200:
+            # A URL carrying ?v= changes whenever the file does, so it can
+            # be kept for good; the rest are revalidated after a day.
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable"
+                if "v" in request.query_params
+                else "public, max-age=86400"
+            )
         return response
 
     @app.get("/login")

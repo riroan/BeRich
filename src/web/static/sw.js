@@ -5,7 +5,7 @@
  *   - /api/*, /ws, websockets                     → bypass (always network)
  *   - /login, /logout, /oauth2/* (Google login)   → bypass (auth-sensitive)
  */
-const CACHE_VERSION = "berich-v15";
+const CACHE_VERSION = "berich-v16";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const HTML_CACHE = `${CACHE_VERSION}-html`;
 
@@ -14,6 +14,7 @@ const HTML_CACHE = `${CACHE_VERSION}-html`;
 // a dead entry. The fetch handler caches them on first request instead.
 const PRECACHE_URLS = [
     "/static/lightweight-charts.js",
+    "/static/fonts/inter-latin.woff2?v=21",
     "/static/icons/icon-192.png",
     "/static/icons/icon-512.png",
     "/static/icons/icon-maskable-512.png",

@@ -12,9 +12,9 @@
     <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
     <title>{% block title %}BeRich Dashboard{% endblock %}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    {# Inter is served from here (one 48 KB variable file, declared in style.css):
+       no third-party request before first paint, and it works offline in the PWA #}
+    <link rel="preload" href="/static/fonts/inter-latin.woff2?v=21" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
     {% block head_extra %}{% endblock %}
 </head>
