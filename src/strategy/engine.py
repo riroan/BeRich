@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from decimal import Decimal
 import logging
@@ -33,6 +34,26 @@ class StrategyEngine:
         # correct on both the WS and REST-poller paths.
         self._applied_fills: dict[str, int] = {}
         self._applied_avg: dict[str, Decimal] = {}
+        # What sync_positions() last learned from the broker, and which
+        # markets answered (None until it has run). The bot reconciles the
+        # restored state against these.
+        self.synced_positions: dict[str, Position] = {}
+        self.synced_markets: set[Market] | None = None
+        # Awaited after a fill has been applied to a strategy, with
+        # (strategy, symbol) — the bot persists the new ladder state there
+        self.on_position_changed: Callable[[BaseStrategy, str], Awaitable[None]] | None = None
+
+    def adopt_open_order(self, order) -> None:
+        """Note how much of a still-open order had filled before a restart.
+
+        Those shares are already in the position the broker reported. With
+        no baseline, the order's next fill event (a cumulative quantity)
+        would be applied from zero and count them a second time.
+        """
+        if not getattr(order, "order_id", None):
+            return
+        self._applied_fills[order.order_id] = order.filled_quantity or 0
+        self._applied_avg[order.order_id] = order.filled_avg_price or Decimal("0")
 
     def register_strategy(self, strategy: BaseStrategy) -> None:
         """Register a strategy"""
@@ -164,6 +185,14 @@ class StrategyEngine:
                     complete=cum_q >= (order.quantity or 0),
                 )
                 await strategy.on_fill(fill)
+                if self.on_position_changed is not None:
+                    try:
+                        await self.on_position_changed(strategy, order.symbol)
+                    except Exception as e:
+                        logger.warning(
+                            f"[{order.symbol}] Could not persist state "
+                            f"after fill: {e}"
+                        )
 
     async def _emit_signal(self, signal: Signal, strategy_name: str) -> None:
         """Emit signal event"""
@@ -195,15 +224,19 @@ class StrategyEngine:
 
         # Fetch positions for each market
         all_positions: dict[str, Position] = {}
+        answered: set[Market] = set()
         for market in markets:
             try:
                 await asyncio.sleep(0.5)
                 positions = await self.broker.get_positions(market)
                 for pos in positions:
                     all_positions[pos.symbol] = pos
+                answered.add(market)
                 logger.info(f"Fetched {len(positions)} positions from {market.value}")
             except Exception as e:
                 logger.error(f"Failed to fetch positions for {market.value}: {e}")
+        self.synced_positions = all_positions
+        self.synced_markets = answered
 
         if not all_positions:
             logger.info("No existing positions found")

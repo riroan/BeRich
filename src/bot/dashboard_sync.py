@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 import logging
 
+from src.bot.position_state import stage_fields
 from src.core.types import Market
 from src.strategy.rsi_rules import as_levels
 from src.web.app import broadcast_update
@@ -77,6 +78,36 @@ class DashboardSyncMixin:
 
         except Exception as e:
             logger.debug(f"Error updating dashboard positions: {e}")
+
+    async def persist_symbol_state(self: "TradingBot", strategy, symbol: str) -> None:
+        """Save one symbol's ladder state right after a fill changed it.
+
+        Stages used to reach the database only with the next tick's sweep.
+        A fill followed by a restart before that tick — a deploy, or the
+        last tick before the market closed — came back with the old stage
+        and fired the same rung again.
+        """
+        fields = stage_fields(strategy, symbol)
+        if fields is None:
+            return  # flat, or a strategy without ladders: the sweep handles it
+        position = self.dashboard.positions.get(symbol)
+        if position is not None:
+            for key, value in fields.items():
+                if hasattr(position, key):
+                    setattr(position, key, value)
+        if self.storage:
+            await self.storage.update_current_position_state(symbol, fields)
+
+    async def persist_all_symbol_states(self: "TradingBot") -> None:
+        """Shutdown: write every held symbol's ladder state one last time."""
+        if not self.strategy_engine:
+            return
+        for strategy in self.strategy_engine.get_strategies():
+            for symbol in list(getattr(strategy, "symbols", [])):
+                try:
+                    await self.persist_symbol_state(strategy, symbol)
+                except Exception as e:
+                    logger.warning(f"[{symbol}] Could not save ladder state: {e}")
 
     def _get_strategy_states(self: "TradingBot") -> dict:
         """Get strategy states for all symbols"""

@@ -219,6 +219,8 @@ class TestTradingBot:
         strategy.symbols = ["AAPL"]
         strategy.market = MagicMock()
         strategy.initialize = MagicMock()
+        strategy._positions = {}
+        strategy.has_history = lambda symbol: symbol == "AAPL"
 
         bot.strategy_engine = MagicMock()
         bot.strategy_engine.get_strategies.return_value = [strategy]

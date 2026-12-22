@@ -125,6 +125,12 @@ class BaseStrategy(ABC):
         """Get DataFrame for a symbol"""
         return self._bars.get(symbol, pd.DataFrame())
 
+    def has_history(self, symbol: str) -> bool:
+        """Whether price history has been loaded for the symbol. Without it
+        the strategy cannot compute anything and emits no signal."""
+        frame = self._bars.get(symbol)
+        return frame is not None and len(frame) > 0
+
     def get_position(self, symbol: str) -> int:
         """Get current position for a symbol"""
         return self._positions.get(symbol, 0)

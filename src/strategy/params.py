@@ -19,7 +19,9 @@ MAX_LEVELS = 10
 # name: (lowest, highest)
 _INTS = {
     "rsi_period": (1, 100),
-    "cooldown_days": (0, 365),
+    # At least a day: the ladders re-arm after it, and 0 re-armed them on
+    # the next tick
+    "cooldown_days": (1, 365),
     "reentry_cooldown_days": (0, 365),
     "stop_loss_reentry_days": (0, 365),
     "fast_ma": (1, 500),
@@ -68,9 +70,12 @@ def _check_ladder(name: str, levels: Any) -> None:
                 f"{label} row {index}: {threshold:g} must be between "
                 f"{low:g} and {high:g}"
             )
-        if not (0 <= portion <= 1.001):
+        # 0% is not "off": a sell rung of 0 used to sell everything, and a
+        # buy rung of 0 can never fill, which stalls the ladder at that rung
+        if not (0 < portion <= 1.001):
             raise ValueError(
-                f"{label} row {index}: portion must be between 0% and 100%"
+                f"{label} row {index}: portion must be above 0% and at most "
+                f"100% (remove the row to switch it off)"
             )
         # A later rung that is not deeper than the one before can never fire
         if previous is not None and (

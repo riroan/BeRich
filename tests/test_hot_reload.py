@@ -24,6 +24,9 @@ def _bot_with_running_strategy(old_strategy, cfg):
         strategy_names=[], strategy_instances=[],
     )
     bot.restore_strategy_state_from_positions = MagicMock()
+    bot._reload_lock = asyncio.Lock()
+    bot._reload_retry_pending = False
+    bot.notifier = None
     return bot
 
 
@@ -71,6 +74,8 @@ def test_failed_init_keeps_the_running_strategy():
     assert broken not in bot.strategy_engine._strategies
     # The name stays listed exactly once — the dashboard still shows it active.
     assert bot.dashboard.strategy_names == ["Normal_RSI"]
+    # ...and the saved settings are not forgotten: the sync loop retries
+    assert bot._reload_retry_pending is True
 
 
 def test_successful_init_swaps_in_the_new_strategy():
@@ -90,6 +95,7 @@ def test_successful_init_swaps_in_the_new_strategy():
         asyncio.run(bot.reload_strategies())
 
     assert bot.strategy_engine._strategies == [fresh]
+    assert bot._reload_retry_pending is False
 
 
 def test_symbolless_strategy_is_skipped_not_failed():

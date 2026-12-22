@@ -7,7 +7,8 @@ from pathlib import Path
 import logging
 
 from src.core.events import EventBus
-from src.core.types import Market
+from src.bot.position_state import mark_stage_used
+from src.core.types import Market, OrderStatus
 from src.broker.base import Broker
 from src.broker.factory import create_broker
 from src.bot import daily_briefing
@@ -86,6 +87,14 @@ class TradingBot(
         self._retention_task: asyncio.Task | None = None
         self._briefing_task: asyncio.Task | None = None
         self._config_sync_interval = 15  # seconds
+        # See TickHandlerMixin: state of symbols removed from a strategy,
+        # retry bookkeeping for history loads and for failed reloads
+        self._parked_symbol_state: dict = {}
+        self._history_retry: dict = {}
+        self._reload_retry_pending: bool = False
+        self._reload_not_before: datetime = datetime.min
+        self._reload_lock: asyncio.Lock = asyncio.Lock()
+        self._orders_filled_while_down: list = []
 
     async def initialize(self) -> None:
         """Initialize all components"""
@@ -164,6 +173,8 @@ class TradingBot(
             notifier=self.notifier,
         )
         await self._load_strategies()
+        # A fill's new ladder stage goes to the DB at once, not a tick later
+        self.strategy_engine.on_position_changed = self.persist_symbol_state
 
         # Share strategy instances for live param updates
         self.dashboard.strategy_instances = (
@@ -293,7 +304,16 @@ class TradingBot(
             )
 
     async def reload_strategies(self) -> None:
-        """Hot reload: rebuild strategies from DB (atomic swap)"""
+        """Hot reload: rebuild strategies from DB (atomic swap).
+
+        One at a time: a Settings save and the config sync loop can both
+        ask, and two overlapping rebuilds would each fetch every symbol's
+        history and swap in their own list.
+        """
+        async with self._reload_lock:
+            await self._reload_strategies()
+
+    async def _reload_strategies(self) -> None:
         assert self.storage is not None
         assert self.strategy_engine is not None
         assert self.broker is not None
@@ -307,6 +327,8 @@ class TradingBot(
 
         new_list = []
         new_names = []
+        # Strategies whose saved config could not be applied this time
+        failed: list[str] = []
 
         for cfg in configs:
             if not cfg["enabled"]:
@@ -358,6 +380,7 @@ class TradingBot(
                         f"[{name}] Init failed, keeping the running "
                         f"instance: {e}"
                     )
+                    failed.append(name)
                     if old is not None:
                         new_list.append(old)
                     continue
@@ -369,6 +392,7 @@ class TradingBot(
                 logger.error(
                     f"Failed to reload strategy {name}: {e}"
                 )
+                failed.append(name)
 
         # Fresh instances start with empty timers (re-entry / stop re-arm)
         self.carry_strategy_timers(self.strategy_engine.get_strategies(), new_list)
@@ -385,6 +409,18 @@ class TradingBot(
             f"Strategies reloaded: {len(new_list)} active"
         )
 
+        # The dashboard shows the saved settings either way, so a strategy
+        # still running on its old ones has to be said out loud — and tried
+        # again (the config sync loop does, see _reload_if_out_of_step).
+        self._reload_retry_pending = bool(failed)
+        if failed and self.notifier:
+            await self.notifier.notify_account_error(
+                error=(
+                    f"전략 설정을 적용하지 못했습니다: {', '.join(failed)}. "
+                    f"이전 설정으로 계속 매매하며 자동으로 다시 시도합니다."
+                ),
+            )
+
     def _strategy_unchanged(
         self, strategy, cfg: dict,
     ) -> bool:
@@ -398,13 +434,16 @@ class TradingBot(
     async def _reconcile_open_orders(self) -> None:
         """Reconcile orders left SUBMITTED/PARTIAL by a previous process.
 
-        KISBroker._orders is memory-only, so without this an order that
-        filled while the bot was down would stay SUBMITTED in the DB
-        forever. Terminal-state changes are persisted here; the strategy
-        position itself is restored separately by sync_positions().
+        The broker is asked what became of each one. Those still open are
+        handed back to the order manager and the engine, whose bookkeeping
+        is memory-only: without that the duplicate guards cannot see them
+        and their later fills are ignored. Those that filled while nothing
+        was running are kept for _apply_fills_missed_while_down, which runs
+        once the strategies have their state back.
         """
         assert self.storage is not None
         assert self.broker is not None
+        self._orders_filled_while_down = []
         try:
             open_orders = await self.storage.get_open_orders()
             if not open_orders:
@@ -415,8 +454,56 @@ class TradingBot(
             changed = await self.broker.reconcile_open_orders(open_orders)
             for order in changed:
                 await self.storage.save_order(order)
+
+            still_open = (OrderStatus.SUBMITTED, OrderStatus.PARTIAL_FILLED)
+            for order in open_orders:
+                if order.market == Market.KRX:
+                    continue  # the broker does not track domestic orders
+                if order.status in still_open:
+                    if self.order_manager:
+                        self.order_manager.adopt_open_order(order)
+                    if self.strategy_engine:
+                        self.strategy_engine.adopt_open_order(order)
+                elif (order.filled_quantity or 0) > 0:
+                    # Finished while we were away. Fills are booked when an
+                    # order ends, so this one never was — including any
+                    # part that filled before the restart.
+                    self._orders_filled_while_down.append(order)
         except Exception as e:
             logger.warning(f"Open-order reconciliation failed: {e!r}")
+
+    async def _apply_fills_missed_while_down(self) -> None:
+        """Give orders that filled during the downtime their consequences.
+
+        The shares themselves arrive with the broker's positions. What does
+        not is the ladder stage the fill used up — the saved stage is from
+        before it, so the same rung would fire again — and the fill's row
+        in the trade history.
+        """
+        orders = getattr(self, "_orders_filled_while_down", None) or []
+        self._orders_filled_while_down = []
+        for order in orders:
+            try:
+                complete = (order.filled_quantity or 0) >= (order.quantity or 0)
+                if self.strategy_engine:
+                    for strategy in self.strategy_engine.get_strategies():
+                        if order.symbol in strategy.symbols:
+                            mark_stage_used(
+                                strategy, order.symbol, order.side.value,
+                                order.metadata or {}, complete,
+                            )
+                            await self.persist_symbol_state(strategy, order.symbol)
+                if self.order_manager:
+                    await self.order_manager.account_missed_fill(order)
+                logger.info(
+                    f"[{order.symbol}] Order {order.order_id} filled while "
+                    f"the bot was down ({order.filled_quantity}/"
+                    f"{order.quantity}): stage and trade history updated"
+                )
+            except Exception as e:
+                logger.warning(
+                    f"Could not apply missed fill {order.order_id}: {e!r}"
+                )
 
     async def _handle_session_transition(self) -> None:
         """React to US trading-session changes on each tick.
@@ -558,6 +645,16 @@ class TradingBot(
         # Load historical data
         await self.load_current_positions()
         self.restore_strategy_state_from_positions()
+        # The rows above are from before the last shutdown; where the broker
+        # disagrees on what is held, the broker is right
+        adjusted = self.reconcile_strategies_with_broker()
+        await self._apply_fills_missed_while_down()
+        if adjusted and self.notifier:
+            # Worth a look: it means something traded while the bot was down
+            await self.notifier.send(
+                "ℹ️ **[시작] 저장된 보유 상태를 증권사 잔고에 맞췄습니다**\n```\n"
+                + "\n".join(adjusted[:15]) + "\n```",
+            )
         # Timers, alert suppression, buy backoff and the activity feed
         await self.load_runtime_state()
         await self.load_chart_history()
@@ -669,6 +766,14 @@ class TradingBot(
             await self.strategy_engine.stop()
 
         await self.event_bus.stop()
+
+        # Orders cancelled or filled while stopping have been handled by
+        # now: save the ladder stages and timers as they finally stand
+        try:
+            await self.persist_all_symbol_states()
+        except Exception as e:
+            logger.warning(f"Could not save ladder state on shutdown: {e}")
+        await self.save_runtime_state()
 
         if self.broker:
             await self.broker.disconnect()

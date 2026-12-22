@@ -46,6 +46,10 @@ class OrderModel(Base):
     status = Column(SQLEnum(OrderStatus), nullable=False)
     filled_quantity = Column(Integer, default=0)
     filled_avg_price = Column(Numeric(20, 8))
+    # The originating signal's metadata (reason, ladder stage, cost basis).
+    # An order still open across a restart needs it back: without the stage
+    # its fill cannot advance the ladder, and the same rung fires again.
+    metadata_json = Column(Text)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 

@@ -1,11 +1,14 @@
 """Tick handler for trading bot"""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 import logging
 
 from src.bot._utils import extract_symbols, extract_symbol_markets
+from src.bot.position_state import (
+    apply_position_record, clear_symbol_state, snapshot_symbol_state,
+)
 from src.core.events import Event, EventType
 from src.core.types import Bar
 from src.utils.scheduler import daytime_tag
@@ -14,6 +17,13 @@ if TYPE_CHECKING:
     from src.bot.core import TradingBot
 
 logger = logging.getLogger(__name__)
+
+# A symbol whose daily bars failed to load is retried after this long,
+# doubling each time up to the maximum
+HISTORY_RETRY_BASE = timedelta(minutes=2)
+HISTORY_RETRY_MAX = timedelta(hours=1)
+# Shortest gap between automatic strategy reloads
+RELOAD_RETRY_AFTER = timedelta(minutes=5)
 
 
 class TickHandlerMixin:
@@ -48,7 +58,13 @@ class TickHandlerMixin:
         await self.broadcast_tick_update()
 
     async def _sync_enabled_symbols(self: "TradingBot") -> None:
-        """Sync strategy symbols with DB (strategy_configs)"""
+        """Bring the running strategies in line with strategy_configs.
+
+        Runs every few seconds whether or not the market is open. Symbols
+        are added to and removed from running instances here; a strategy
+        that has no instance yet, and history that failed to load, are
+        picked up at the end.
+        """
         assert self.storage is not None
         assert self.strategy_engine is not None
         assert self.broker is not None
@@ -70,7 +86,19 @@ class TickHandlerMixin:
                     extract_symbol_markets(cfg)
                 )
 
-            for strategy in self.strategy_engine.get_strategies():
+            strategies = list(self.strategy_engine.get_strategies())
+            # What each instance knows about the symbols it holds, taken
+            # before anything changes: a symbol moving to another strategy
+            # has to take its quantity, cost basis and ladder stages along.
+            # The receiving instance used to start from nothing — no stop
+            # loss, no sells, and a fresh stage-1 buy on top of the shares.
+            held: dict = {}
+            for strategy in strategies:
+                for symbol in list(strategy.symbols):
+                    if (state := snapshot_symbol_state(strategy, symbol)) is not None:
+                        held[symbol] = state
+
+            for strategy in strategies:
                 name = strategy.name_with_market
                 enabled = symbols_by_strategy.get(name, set())
                 current = set(strategy.symbols)
@@ -87,36 +115,137 @@ class TickHandlerMixin:
                         if sym in enabled
                     }
 
-                    for symbol in added:
-                        try:
-                            await asyncio.sleep(0.5)
-                            bars = await self.broker.get_historical_bars(
-                                symbol=symbol,
-                                market=strategy.market_for(symbol),
-                                days=strategy.history_window,
-                            )
-                            if bars and hasattr(strategy, "initialize"):
-                                strategy.initialize({symbol: bars})
-                            logger.info(
-                                f"[{symbol}] Loaded {len(bars)} "
-                                f"bars (newly enabled)"
-                            )
-                        except Exception as e:
-                            logger.error(
-                                f"[{symbol}] Failed to load "
-                                f"history: {e}"
-                            )
-
                     for symbol in removed:
+                        # Park what the instance knew in case the symbol
+                        # comes back (switched off and on again), then
+                        # forget it so stale counters cannot resurface.
+                        if (state := held.get(symbol)) is not None:
+                            self._parked_symbol_state[symbol] = state
+                        clear_symbol_state(strategy, symbol)
                         self.dashboard.rsi_values.pop(symbol, None)
                         self.dashboard.rsi_prices.pop(symbol, None)
+
+                    for symbol in added:
+                        if apply_position_record(
+                            strategy, symbol, self._state_for_added_symbol(symbol, held),
+                        ):
+                            logger.info(
+                                f"[{symbol}] Position state carried into {name}"
+                            )
+                        self._parked_symbol_state.pop(symbol, None)
 
                     logger.info(
                         f"[{name}] Symbols synced: "
                         f"{sorted(enabled)}"
                     )
+
+            await self._load_missing_history()
+            await self._reload_if_out_of_step(configs)
         except Exception as e:
-            logger.debug(f"Symbol sync error: {e}")
+            logger.warning(f"Symbol sync error: {e}")
+
+    def _state_for_added_symbol(self: "TradingBot", symbol: str, held: dict):
+        """Where a symbol that just joined a strategy gets its state from.
+
+        First choice: the instance that held it a moment ago (a move). Then
+        what was parked when it was last removed — only if the broker still
+        shows the same quantity, since anything else means it was traded in
+        between. Otherwise the broker-backed dashboard record.
+        """
+        if (state := held.get(symbol)) is not None:
+            return state
+        record = self.dashboard.positions.get(symbol)
+        parked = self._parked_symbol_state.get(symbol)
+        if (
+            parked is not None and record is not None
+            and int(record.quantity) == int(parked.quantity)
+        ):
+            return parked
+        return record
+
+    async def _load_missing_history(self: "TradingBot") -> None:
+        """Fetch daily bars for any traded symbol that has none.
+
+        Without bars a symbol has no RSI and produces no signal at all — not
+        even a stop loss — and one failed request at startup or when the
+        symbol was added used to leave it that way until the next restart.
+        Each symbol is retried with a growing delay, and a held one that
+        stays without bars is reported.
+        """
+        assert self.strategy_engine is not None
+        assert self.broker is not None
+        now = datetime.now()
+        for strategy in list(self.strategy_engine.get_strategies()):
+            has_history = getattr(strategy, "has_history", None)
+            if not callable(has_history):
+                continue
+            for symbol in list(strategy.symbols):
+                key = (strategy.name_with_market, symbol)
+                if has_history(symbol):
+                    self._history_retry.pop(key, None)
+                    continue
+                attempts, not_before = self._history_retry.get(key, (0, now))
+                if now < not_before:
+                    continue
+                try:
+                    await asyncio.sleep(0.5)
+                    bars = await self.broker.get_historical_bars(
+                        symbol=symbol,
+                        market=strategy.market_for(symbol),
+                        days=strategy.history_window,
+                    )
+                    if not bars:
+                        raise ValueError("no bars returned")
+                    strategy.initialize({symbol: bars})
+                    self._history_retry.pop(key, None)
+                    logger.info(f"[{symbol}] Loaded {len(bars)} daily bars")
+                except Exception as e:
+                    delay = min(
+                        HISTORY_RETRY_BASE * (2 ** attempts), HISTORY_RETRY_MAX,
+                    )
+                    self._history_retry[key] = (attempts + 1, now + delay)
+                    logger.error(
+                        f"[{symbol}] No price history ({e}); no signals until "
+                        f"it loads. Retrying in {delay.total_seconds() / 60:.0f} min"
+                    )
+                    if self.notifier and strategy.get_position(symbol) > 0:
+                        await self.notifier.notify_account_error(
+                            error=(
+                                f"{symbol} 과거 시세를 불러오지 못했습니다. "
+                                f"불러올 때까지 손절을 포함한 모든 신호가 "
+                                f"나가지 않습니다. 자동으로 다시 시도합니다."
+                            ),
+                        )
+
+    async def _reload_if_out_of_step(self: "TradingBot", configs: list) -> None:
+        """Rebuild strategies when the running set does not match the DB.
+
+        Two cases reach here. A strategy created with no symbols has no
+        instance, and adding symbols on the Symbols page did not create one
+        — it showed as active and traded nothing until a restart. And a
+        reload that failed (a history request died) kept the old instance
+        and was never tried again, while the dashboard showed the new
+        settings as saved.
+        """
+        assert self.strategy_engine is not None
+        wanted = {
+            cfg["name"] for cfg in configs
+            if cfg["enabled"] and extract_symbols(cfg["symbols"])
+        }
+        running = {
+            s.name_with_market for s in self.strategy_engine.get_strategies()
+        }
+        if wanted == running and not self._reload_retry_pending:
+            return
+        now = datetime.now()
+        if now < self._reload_not_before:
+            return
+        self._reload_not_before = now + RELOAD_RETRY_AFTER
+        logger.info(
+            f"Strategies out of step with the DB (wanted {sorted(wanted)}, "
+            f"running {sorted(running)}) — reloading"
+        )
+        await self.reload_strategies()
 
     async def _process_symbol_tick(self: "TradingBot", strategy, symbol: str) -> None:
         """Process tick for a single symbol"""

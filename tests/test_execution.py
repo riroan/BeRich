@@ -943,3 +943,77 @@ class TestPartialCancelAccounting:
         om.risk_manager.record_trade.assert_not_called()
         om.storage.save_fill.assert_not_awaited()
         assert "z1" not in om._order_meta
+
+
+class TestCashBoundBuySizing:
+    """A buy capped by cash is sized at what the order will actually cost."""
+
+    def _dashboard(self, buying_power):
+        dashboard_mock = MagicMock()
+        dashboard_mock.balance_usd = Decimal("100000")
+        dashboard_mock.cash_usd = Decimal("0")
+        dashboard_mock.buying_power_usd = Decimal(str(buying_power))
+        dashboard_mock.positions = {}
+        dashboard_mock.storage = AsyncMock()
+        dashboard_mock.storage.get_all_strategy_configs = AsyncMock(
+            return_value=[{"symbols": [{"symbol": "AAPL", "max_weight": 20.0}]}]
+        )
+        return dashboard_mock
+
+    @pytest.mark.asyncio
+    async def test_quantity_fits_the_limit_price_and_fee(self, order_manager):
+        # $5,020 at a $100 quote used to size 50 shares; the order goes out
+        # at $101, so 50 needs $5,050 and KIS rejected it for lack of funds
+        order_manager.broker.buy_cost_factor = 1.01 * 1.003
+        with patch(PATCH_DASHBOARD, return_value=self._dashboard(5020)):
+            quantity = await order_manager._calculate_buy_quantity(
+                "AAPL", Market.NASDAQ, Decimal("100"), 1.0,
+            )
+
+        assert quantity == 49
+        assert quantity * 100 * 1.01 * 1.003 <= 5020
+
+    @pytest.mark.asyncio
+    async def test_weight_room_is_still_measured_at_the_quote(self, order_manager):
+        # Plenty of cash: the cap is 20% of $100,000 = $20,000 at the quote
+        order_manager.broker.buy_cost_factor = 1.01 * 1.003
+        with patch(PATCH_DASHBOARD, return_value=self._dashboard(90000)):
+            quantity = await order_manager._calculate_buy_quantity(
+                "AAPL", Market.NASDAQ, Decimal("100"), 1.0,
+            )
+
+        assert quantity == 200
+
+    @pytest.mark.asyncio
+    async def test_broker_without_a_cost_factor_sizes_at_the_quote(self, order_manager):
+        with patch(PATCH_DASHBOARD, return_value=self._dashboard(5020)):
+            quantity = await order_manager._calculate_buy_quantity(
+                "AAPL", Market.NASDAQ, Decimal("100"), 1.0,
+            )
+
+        assert quantity == 50
+
+
+class TestZeroPortionSell:
+    @pytest.mark.asyncio
+    async def test_zero_portion_sells_nothing(self, order_manager, broker):
+        """A 0% rung used to fall through `or 1.0` and sell everything."""
+        broker.get_current_price = AsyncMock(return_value=Decimal("100"))
+        broker.get_positions = AsyncMock(return_value=[
+            MagicMock(symbol="AAPL", quantity=40),
+        ])
+        signal = _make_signal(signal_type=SignalType.EXIT_LONG, strength=0.0)
+
+        assert await order_manager._signal_to_order(signal) is None
+
+    @pytest.mark.asyncio
+    async def test_a_real_portion_still_sells_that_share(self, order_manager, broker):
+        broker.get_current_price = AsyncMock(return_value=Decimal("100"))
+        broker.get_positions = AsyncMock(return_value=[
+            MagicMock(symbol="AAPL", quantity=40),
+        ])
+        signal = _make_signal(signal_type=SignalType.EXIT_LONG, strength=0.3)
+
+        order = await order_manager._signal_to_order(signal)
+
+        assert order.quantity == 12

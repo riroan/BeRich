@@ -366,6 +366,30 @@ class TestRSIMeanReversionStrategy:
         assert signal.metadata["reason"] == "staged_sell_1"
 
     @pytest.mark.asyncio
+    async def test_zero_cooldown_does_not_rearm_the_sell_ladder_at_once(self, strategy):
+        """cooldown_days 0 used to re-arm a spent ladder on the next tick:
+        SELL1 again seconds after the last stage filled."""
+        strategy.params["cooldown_days"] = 0
+        bars = self._bars(lambda i: 90.0 + i * 0.1)
+        strategy.initialize({"AAPL": bars})
+        df = strategy.get_daily_dataframe("AAPL")
+        strategy._calculate_rsi = MagicMock(
+            return_value=pd.Series([72.0] * len(df), index=df.index)
+        )
+        strategy._positions["AAPL"] = 100
+        strategy._entry_prices["AAPL"] = Decimal("60")
+        strategy._sell_stages["AAPL"] = 1
+        strategy._last_sell_time["AAPL"] = datetime.now() - timedelta(seconds=30)
+
+        assert await strategy.calculate_signal("AAPL") is None
+
+        # a day later it may start over, as with cooldown_days 1
+        strategy._last_sell_time["AAPL"] = datetime.now() - timedelta(days=1, minutes=1)
+        signal = await strategy.calculate_signal("AAPL")
+        assert signal is not None
+        assert signal.metadata["reason"] == "staged_sell_1"
+
+    @pytest.mark.asyncio
     async def test_sell_cooldown_resets_to_stage_one_from_deeper_stage(
         self, strategy,
     ):

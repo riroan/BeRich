@@ -192,7 +192,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         if self.pos.shares > 0:
             sell_repeat_ready = (
                 self.last_sell_date is not None
-                and (date - self.last_sell_date).days >= self.cooldown_days
+                and (date - self.last_sell_date).days >= max(self.cooldown_days, 1)
             )
             sell_stage_idx, _ = resolve_sell_stage(
                 rsi, self.sell_stage, self.sell_levels, sell_repeat_ready,
@@ -224,7 +224,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
 
         buy_repeat_ready = (
             self.last_buy_date is not None
-            and (date - self.last_buy_date).days >= self.cooldown_days
+            and (date - self.last_buy_date).days >= max(self.cooldown_days, 1)
             and (not self.reset_requires_recovery or self.rsi_recovered)
         )
         buy_stage_idx, _ = resolve_buy_stage(

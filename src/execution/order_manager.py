@@ -99,6 +99,35 @@ class OrderManager:
         await self.cancel_all_orders()
         logger.info("Order manager stopped")
 
+    def adopt_open_order(self, order: Order) -> None:
+        """Take over an order a previous process left open at the broker.
+
+        Everything here is memory-only, so after a restart such an order was
+        invisible: the in-flight guard let the same rung be ordered again,
+        and when the old order filled it was "not an order we submitted" —
+        no fill row, no P&L, no notification.
+        """
+        if not order.order_id:
+            return
+        self._active_orders[order.order_id] = order
+        self._order_meta.setdefault(order.order_id, dict(order.metadata or {}))
+        logger.info(
+            f"Adopted open order {order.order_id}: {order.side.value} "
+            f"{order.symbol} {order.filled_quantity or 0}/{order.quantity}"
+        )
+
+    async def account_missed_fill(self, order: Order) -> None:
+        """Book an order that filled while no process was running: the fill
+        row, realized P&L and the notification it never got."""
+        oid = order.order_id
+        if not oid or oid in self._accounted_orders:
+            return
+        if not (order.filled_quantity or 0):
+            return
+        self._accounted_orders.add(oid)
+        self._order_meta.pop(oid, None)
+        await self._account_fill(order, dict(order.metadata or {}))
+
     def _has_active_order(self, symbol: str, side_key: str) -> bool:
         """True if a not-yet-terminal order for (symbol, side) is live.
 
@@ -242,8 +271,19 @@ class OrderManager:
             positions = await self.broker.get_positions(signal.market)
             for pos in positions:
                 if pos.symbol == signal.symbol:
-                    sell_portion = signal.strength if signal.strength else 1.0
-                    quantity = int(pos.quantity * Decimal(str(sell_portion)))
+                    # None means "everything"; 0 means nothing. A 0% rung
+                    # used to fall through `or 1.0` and sell the whole
+                    # position.
+                    sell_portion = (
+                        1.0 if signal.strength is None else float(signal.strength)
+                    )
+                    if sell_portion <= 0:
+                        logger.warning(
+                            f"[{signal.symbol}] Sell signal with portion "
+                            f"{sell_portion:g} ignored"
+                        )
+                        return None
+                    quantity = int(pos.quantity * Decimal(str(min(sell_portion, 1.0))))
 
                     if quantity == 0 and pos.quantity > 0:
                         quantity = 1
@@ -352,13 +392,26 @@ class OrderManager:
                 else dashboard.cash_usd
             )
 
-        # Don't exceed available cash
-        buy_amount = min(buy_amount, cash)
-
-        if buy_amount <= 0:
+        if buy_amount <= 0 or cash <= 0:
             return 0
 
-        quantity = int(buy_amount / float(price))
+        # The weight room is measured at the quote, but the order goes out as
+        # a limit above it (marketable limit) and the broker reserves cash at
+        # that limit plus its fee. Sizing the cash-bound case at the quote
+        # asked for more than the account could pay — a rejection, a
+        # 30-minute backoff, and the same arithmetic again afterwards.
+        cost_factor = getattr(self.broker, "buy_cost_factor", 1.0)
+        if (
+            isinstance(cost_factor, bool)
+            or not isinstance(cost_factor, (int, float))
+            or cost_factor < 1
+        ):
+            cost_factor = 1.0
+        quantity = min(
+            int(buy_amount / float(price)),
+            int(cash / (float(price) * cost_factor)),
+        )
+        buy_amount = min(buy_amount, cash)
 
         logger.info(
             f"[{symbol}] Buy calc: "
@@ -558,8 +611,13 @@ class OrderManager:
 
         success = await self.broker.cancel_order(order_id, order.market)
         if success:
-            del self._active_orders[order_id]
-            self._order_meta.pop(order_id, None)
+            # pop, not del: the broker's own cancel event may have been
+            # handled while we awaited and removed it already
+            self._active_orders.pop(order_id, None)
+            # Shares that filled before the cancel are booked by the
+            # cancel event (_on_order_closed), which needs the metadata
+            if not (order.filled_quantity or 0):
+                self._order_meta.pop(order_id, None)
             await self.storage.save_order(order)
         return success
 

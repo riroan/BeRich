@@ -670,7 +670,7 @@
                         <div class="form-group">
                             <label for="cfg-{{ cfg_idx }}-cooldown-days">Cooldown Days</label>
                             <span class="read-val">{{ params.get('cooldown_days', 1) }}</span>
-                            <input type="number" id="cfg-{{ cfg_idx }}-cooldown-days" name="cooldown_days" value="{{ params.get('cooldown_days', 1) }}" min="0" max="365" step="1" inputmode="numeric">
+                            <input type="number" id="cfg-{{ cfg_idx }}-cooldown-days" name="cooldown_days" value="{{ params.get('cooldown_days', 1) }}" min="1" max="365" step="1" inputmode="numeric">
                             <span class="hint">Wait period after trade</span>
                         </div>
                         <div class="form-group">
@@ -709,7 +709,7 @@
                                     </td>
                                     <td>
                                         <span class="read-val">{{ (level[1] * 100)|round(0)|int }}</span>
-                                        <input type="number" class="level-input" data-type="buy-portion" value="{{ (level[1] * 100)|round(0)|int }}" min="0" max="100" step="1" inputmode="numeric" aria-label="{{ cfg.name }} buy level {{ loop.index }} portion percent">
+                                        <input type="number" class="level-input" data-type="buy-portion" value="{{ (level[1] * 100)|round(0)|int }}" min="1" max="100" step="1" inputmode="numeric" aria-label="{{ cfg.name }} buy level {{ loop.index }} portion percent">
                                         <span class="dim"> %</span>
                                     </td>
                                 </tr>
@@ -732,7 +732,7 @@
                                     </td>
                                     <td>
                                         <span class="read-val">{{ (level[1] * 100)|round(0)|int }}</span>
-                                        <input type="number" class="level-input" data-type="sell-portion" value="{{ (level[1] * 100)|round(0)|int }}" min="0" max="100" step="1" inputmode="numeric" aria-label="{{ cfg.name }} sell level {{ loop.index }} portion percent">
+                                        <input type="number" class="level-input" data-type="sell-portion" value="{{ (level[1] * 100)|round(0)|int }}" min="1" max="100" step="1" inputmode="numeric" aria-label="{{ cfg.name }} sell level {{ loop.index }} portion percent">
                                         <span class="dim"> %</span>
                                     </td>
                                 </tr>

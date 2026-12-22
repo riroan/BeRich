@@ -30,6 +30,15 @@ logger = logging.getLogger("TradingBot")
 _KIS_DAYTIME_ORDER_ENDPOINT = "/uapi/overseas-stock/v1/trading/daytime-order"
 _KIS_DAYTIME_BUY_TR = "TTTS6036U"
 _KIS_DAYTIME_SELL_TR = "TTTS6037U"
+# 미국주간정정취소 [v1_해외주식-027]. A daytime order is cancelled through
+# its own endpoint; the regular one (order-rvsecncl) does not take it.
+# Checked against koreainvestment/open-trading-api, examples_llm/
+# overseas_stock/daytime_order_rvsecncl (2026-12).
+_KIS_DAYTIME_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/daytime-order-rvsecncl"
+_KIS_DAYTIME_CANCEL_TR = "TTTS6038U"
+_KIS_REGULAR_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/order-rvsecncl"
+# An order has to be this old before "no open quantity" is believed
+_DEAD_ORDER_MIN_AGE = timedelta(seconds=60)
 
 
 def _format_overseas_price(price: Decimal | None) -> str:
@@ -111,6 +120,8 @@ class KISBroker:
         self._mapper = KISMapper()
         self._connected = False
         self._orders: dict[str, Order] = {}
+        # Orders this process placed through the daytime (주간거래) endpoint
+        self._daytime_order_ids: set[str] = set()
 
         self._hts_id = hts_id
         self._exec_listener_task: asyncio.Task | None = None
@@ -683,6 +694,7 @@ class KISBroker:
                 order.order_id = order_id
                 order.status = OrderStatus.SUBMITTED
                 self._orders[order_id] = order
+                self._daytime_order_ids.add(order_id)
 
                 await self._emit_order_event(order)
                 logger.info(f"Daytime order submitted: {order_id}")
@@ -693,6 +705,20 @@ class KISBroker:
                     f"Daytime order rejected: {data.get('msg1')}",
                     code=data.get("msg_cd"),
                 )
+
+    # Fee allowance on top of the limit price when checking a buy against
+    # cash (KIS online US fee is 0.25%; a little more covers rounding)
+    BUY_FEE_ALLOWANCE = 0.003
+
+    @property
+    def buy_cost_factor(self) -> float:
+        """Cash a buy must have per unit of quoted price.
+
+        A buy goes out as a limit _slippage_buffer above the quote and the
+        account has to cover that price plus the fee, so the order manager
+        sizes cash-bound buys with this factor instead of the bare quote.
+        """
+        return (1 + self._slippage_buffer) * (1 + self.BUY_FEE_ALLOWANCE)
 
     async def cancel_order(self, order_id: str, market: Market = Market.KRX) -> bool:
         """Cancel an order"""
@@ -738,42 +764,87 @@ class KISBroker:
             return False
 
     async def _cancel_overseas_order(self, order_id: str, market: Market) -> bool:
-        """Cancel overseas order"""
-        tr_id = "VTTT1004U" if self.paper_trading else "TTTT1004U"
-        endpoint = "/uapi/overseas-stock/v1/trading/order-rvsecncl"
-        headers = self._auth.get_headers(tr_id)
+        """Cancel an overseas order, through the endpoint it was placed on.
 
+        Daytime (주간거래) orders have their own cancel API. Sending them to
+        the regular one failed without a word, and the order then sat in the
+        order manager's in-flight guard — blocking every later signal on
+        that side of the symbol, stop losses included — until the 24-hour
+        expiry. If the first endpoint refuses, the other is tried; if both
+        do, the order's real state is asked for at once.
+        """
         if not (order := self._orders.get(order_id)):
             return False
 
+        if self.paper_trading:
+            routes = ["regular"]  # 모의투자 has no 주간거래
+        elif order_id in self._daytime_order_ids:
+            routes = ["daytime", "regular"]
+        elif get_current_session(datetime.now()) == Session.DAY_MARKET:
+            # Placed by an earlier process (the flag is memory-only): the
+            # session we are in is the best guess, the other is the fallback
+            routes = ["daytime", "regular"]
+        else:
+            routes = ["regular", "daytime"]
+
+        for route in routes:
+            ok, message = await self._send_overseas_cancel(order, market, route)
+            if ok:
+                order.status = OrderStatus.CANCELLED
+                self._daytime_order_ids.discard(order_id)
+                await self._emit_order_event(order)
+                return True
+            logger.warning(
+                f"Cancel of {order_id} ({order.symbol}) via the {route} "
+                f"endpoint refused: {message}"
+            )
+
+        # Not cancellable usually means it is no longer open (filled, dead
+        # with its session, cancelled elsewhere). Find out now rather than
+        # at the next 5-minute poll.
+        try:
+            await self._poll_overseas_order(order)
+        except Exception as e:
+            logger.warning(f"Status check after failed cancel of {order_id}: {e!r}")
+        return order.status == OrderStatus.CANCELLED
+
+    async def _send_overseas_cancel(
+        self, order: Order, market: Market, route: str,
+    ) -> tuple[bool, str]:
+        """One cancel request. Returns (accepted, broker message)."""
         exchange_map = {
             Market.NYSE: "NYSE",
             Market.NASDAQ: "NASD",
             Market.AMEX: "AMEX",
         }
-
         body = {
             "CANO": self._auth.account_no[:8],
             "ACNT_PRDT_CD": self._auth.account_no[9:],
             "OVRS_EXCG_CD": exchange_map.get(market, "NASD"),
             "PDNO": order.symbol,
-            "ORGN_ODNO": order_id,
+            "ORGN_ODNO": order.order_id,
             "RVSE_CNCL_DVSN_CD": "02",
-            "ORD_QTY": str(order.quantity - order.filled_quantity),
+            "ORD_QTY": str(order.quantity - (order.filled_quantity or 0)),
             "OVRS_ORD_UNPR": "0",
         }
+        if route == "daytime":
+            endpoint = _KIS_DAYTIME_CANCEL_ENDPOINT
+            tr_id = _KIS_DAYTIME_CANCEL_TR
+            body.update({
+                "CTAC_TLNO": "",
+                "MGCO_APTM_ODNO": "",
+                "ORD_SVR_DVSN_CD": "0",
+            })
+        else:
+            endpoint = _KIS_REGULAR_CANCEL_ENDPOINT
+            tr_id = "VTTT1004U" if self.paper_trading else "TTTT1004U"
 
         async with self._session.post(
-            f"{self.base_url}{endpoint}", headers=headers, json=body
+            f"{self.base_url}{endpoint}",
+            headers=self._auth.get_headers(tr_id), json=body,
         ) as resp:
             data = await resp.json()
-
-            if data.get("rt_cd") == "0":
-                order.status = OrderStatus.CANCELLED
-                await self._emit_order_event(order)
-                return True
-
-            return False
+        return data.get("rt_cd") == "0", str(data.get("msg1") or data.get("msg_cd") or "")
 
     # ==================== Market Data ====================
 
@@ -1121,6 +1192,47 @@ class KISBroker:
     # cancel/expiry notice ever reached us (KIS sends none for expiry).
     ORDER_EXPIRY = timedelta(hours=24)
 
+    def _dead_at_broker(self, order: Order, row: dict) -> bool:
+        """True when KIS shows the order with nothing left open and not
+        fully filled — rejected, cancelled, or dropped with its session.
+
+        Such an order used to stay "submitted" here for 24 hours. Three
+        things must hold before it is believed, because calling a live
+        order dead would let the same rung be ordered twice:
+        the row says outright that the open quantity (nccs_qty) is 0; the
+        order is not brand new; and either the row names a rejection or
+        cancellation, or the session the order was placed in is over.
+        """
+        raw_open = row.get("nccs_qty")
+        if raw_open is None or str(raw_open).strip() == "":
+            return False
+        try:
+            if int(str(raw_open).strip()) != 0:
+                return False
+        except ValueError:
+            return False
+        if (order.filled_quantity or 0) >= (order.quantity or 0):
+            return False
+        now = datetime.now()
+        if order.created_at is None or now - order.created_at < _DEAD_ORDER_MIN_AGE:
+            return False
+
+        status_text = str(row.get("prcs_stat_name") or "")
+        reject_code = str(row.get("rjct_rson") or "").strip().strip("0")
+        refused = bool(reject_code) or "거부" in status_text or "취소" in status_text
+        session_over = (
+            order.created_at.date() != now.date()
+            or get_current_session(order.created_at) != get_current_session(now)
+        )
+        if not (refused or session_over):
+            return False
+        logger.info(
+            f"[POLL] Order {order.order_id} ({order.symbol}) has no open "
+            f"quantity at KIS (status '{status_text}', reject '{reject_code}', "
+            f"filled {order.filled_quantity or 0}/{order.quantity}) → cancelled"
+        )
+        return True
+
     def _is_expired(self, order: Order) -> bool:
         """True when an open order can no longer be live at KIS."""
         return (
@@ -1259,6 +1371,10 @@ class KISBroker:
 
             prev_filled = order.filled_quantity or 0
             if ft_ccld_qty <= prev_filled:
+                if self._dead_at_broker(order, row):
+                    order.status = OrderStatus.CANCELLED
+                    self._daytime_order_ids.discard(order.order_id or "")
+                    return True
                 return False  # nothing new
 
             order.filled_quantity = ft_ccld_qty

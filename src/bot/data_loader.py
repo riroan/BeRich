@@ -1,11 +1,10 @@
 """Data loading utilities for trading bot"""
 
 from typing import TYPE_CHECKING
-from datetime import datetime
-from decimal import Decimal
 import logging
 
 from src.bot._utils import extract_symbols
+from src.bot.position_state import apply_position_record, reconcile_with_broker
 from src.core.types import trade_action
 
 if TYPE_CHECKING:
@@ -142,10 +141,9 @@ class DataLoaderMixin:
         positions = self.dashboard.positions
 
         for strategy in self.strategy_engine.get_strategies():
-            # Gate on what EVERY strategy has, not on the RSI ladder's
-            # attributes — a strategy without stages (HA) still needs its
-            # position mirror back, and skipping it is exactly the
-            # "buying with no way out" case described above.
+            # Every strategy with a position mirror, not only the RSI ladder
+            # ones — a strategy without stages (HA) still needs its quantity
+            # back (see apply_position_record).
             if not (
                 hasattr(strategy, "_positions")
                 and hasattr(strategy, "symbols")
@@ -153,68 +151,39 @@ class DataLoaderMixin:
                 continue
 
             for symbol in strategy.symbols:
-                position = positions.get(symbol)
-                if not position or position.quantity <= 0:
-                    continue
-                # Market is per symbol now, so compare against the symbol's
-                # own market rather than one market for the whole strategy.
-                symbol_market = strategy.market_for(symbol)
-                if (
-                    symbol_market is None
-                    or position.market.upper() != symbol_market.value.upper()
-                ):
-                    continue
-
-                # Quantity and cost basis are mirrors of broker truth, and a
-                # rebuilt instance starts with them empty. Every exit path is
-                # gated on `current_position > 0` while the buy path is not,
-                # so skipping these leaves the strategy buying with no way
-                # out — and the first buy fill then overwrites the real cost
-                # basis with that fill price.
-                strategy._positions[symbol] = int(position.quantity)
-                if hasattr(strategy, "_entry_prices"):
-                    strategy._entry_prices[symbol] = Decimal(
-                        str(position.avg_price),
-                    )
-
-                if hasattr(strategy, "_buy_stages"):
-                    strategy._buy_stages[symbol] = max(int(position.buy_stage), 1)
-                    strategy._sell_stages[symbol] = max(int(position.sell_stage), 0)
-                if hasattr(strategy, "_tp_stages"):
-                    strategy._tp_stages[symbol] = max(
-                        int(getattr(position, "tp_stage", 0)), 0,
-                    )
-                    strategy._sl_stages[symbol] = max(
-                        int(getattr(position, "sl_stage", 0)), 0,
-                    )
-                last_buy_date = getattr(position, "last_buy_date", None)
-                if (
-                    hasattr(strategy, "_last_buy_time")
-                    and isinstance(last_buy_date, str)
-                    and last_buy_date
-                ):
-                    try:
-                        strategy._last_buy_time[symbol] = datetime.fromisoformat(
-                            last_buy_date
-                        )
-                    except ValueError:
-                        pass
-                last_sell_date = getattr(position, "last_sell_date", None)
-                if (
-                    hasattr(strategy, "_last_sell_time")
-                    and isinstance(last_sell_date, str)
-                    and last_sell_date
-                ):
-                    try:
-                        strategy._last_sell_time[symbol] = datetime.fromisoformat(
-                            last_sell_date
-                        )
-                    except ValueError:
-                        pass
-                restored += 1
+                if apply_position_record(strategy, symbol, positions.get(symbol)):
+                    restored += 1
 
         if restored:
             logger.info(f"Restored strategy stage state for {restored} positions")
+
+    def reconcile_strategies_with_broker(self: "TradingBot") -> list[str]:
+        """After a startup restore, let the broker's holdings win.
+
+        The restore above reads the rows saved before the last shutdown.
+        Whatever changed while the bot was down — a resting order that
+        filled, a trade made in the KIS app — is in the broker's answer and
+        not in those rows. Ladder counters stay as restored; quantity and
+        cost basis follow the broker. Symbols in a market the broker could
+        not be asked about are left alone. Returns one line per change.
+        """
+        engine = self.strategy_engine
+        if not engine or engine.synced_markets is None:
+            return []
+        changed: list[str] = []
+        for strategy in engine.get_strategies():
+            if not hasattr(strategy, "_positions"):
+                continue
+            for symbol in strategy.symbols:
+                if strategy.market_for(symbol) not in engine.synced_markets:
+                    continue
+                what = reconcile_with_broker(
+                    strategy, symbol, engine.synced_positions.get(symbol),
+                )
+                if what:
+                    changed.append(f"{symbol}: {what}")
+                    logger.warning(f"[{symbol}] Reconciled with broker: {what}")
+        return changed
 
     async def load_fills(self: "TradingBot") -> None:
         """Load fills from database for performance calculation and trade logs"""

@@ -18,6 +18,34 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
+def _metadata_json(metadata: dict | None) -> str | None:
+    """Order metadata as JSON; Decimals become floats (every reader of it
+    converts through str/float again)."""
+    import json
+
+    if not metadata:
+        return None
+    try:
+        return json.dumps(
+            metadata,
+            default=lambda v: float(v) if isinstance(v, Decimal) else str(v),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _metadata_dict(raw: str | None) -> dict:
+    import json
+
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def _last_per_window(rows: list, seconds: int) -> list:
     """Chronological rows (timestamp first) thinned to the last of each
     ``seconds``-long window, so the newest row always survives."""
@@ -109,6 +137,14 @@ class Storage:
                         column_name,
                     )
                 return _column_names(table_name)
+
+            if "orders" in insp.get_table_names():
+                _add_column_if_missing(
+                    "orders",
+                    "metadata_json",
+                    "ALTER TABLE orders ADD COLUMN metadata_json TEXT",
+                    "Migrated: added metadata_json column to orders",
+                )
 
             # Add rsi to fills if missing
             if "fills" in insp.get_table_names():
@@ -318,6 +354,7 @@ class Storage:
                     status=order.status,
                     filled_quantity=order.filled_quantity,
                     filled_avg_price=order.filled_avg_price,
+                    metadata_json=_metadata_json(order.metadata),
                     created_at=order.created_at,
                 )
                 session.add(order_model)
@@ -385,6 +422,7 @@ class Storage:
                         Decimal(str(row.filled_avg_price))
                         if row.filled_avg_price else None
                     ),
+                    metadata=_metadata_dict(row.metadata_json),
                 )
                 for row in rows
             ]
@@ -701,6 +739,37 @@ class Storage:
             return [row[0] for row in result.all()]
 
     # ==================== Current Positions ====================
+
+    async def update_current_position_state(
+        self, symbol: str, fields: dict,
+    ) -> bool:
+        """Write a held symbol's ladder state the moment it changes.
+
+        The per-tick sweep is what creates and removes rows; this only
+        updates one that exists, so a fill's stage is on disk before the
+        next tick (or a restart) rather than after it. Returns whether a
+        row was there to update.
+        """
+        allowed = (
+            "quantity", "buy_stage", "sell_stage", "tp_stage", "sl_stage",
+            "last_buy_date", "last_sell_date",
+        )
+        values = {k: fields[k] for k in allowed if k in fields}
+        if not values:
+            return False
+        async with self.async_session() as session:
+            result = await session.execute(
+                select(CurrentPositionModel).where(
+                    CurrentPositionModel.symbol == str(symbol).upper(),
+                )
+            )
+            rows = result.scalars().all()
+            for row in rows:
+                for key, value in values.items():
+                    setattr(row, key, value)
+            if rows:
+                await session.commit()
+            return bool(rows)
 
     async def replace_current_positions_for_market(
         self,

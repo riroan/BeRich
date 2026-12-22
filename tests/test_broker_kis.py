@@ -670,3 +670,136 @@ class TestExpiredOrderTerminalPath:
         # (startup reconciliation persists via the caller, silently).
         assert "E3" not in broker._orders
         broker.event_bus.publish.assert_not_awaited()
+
+
+class TestDeadOrderDetection:
+    """An order KIS no longer holds open must not block its symbol for a day."""
+
+    def _broker(self, row):
+        broker = _make_broker(hts_id="")
+        broker._auth.get_headers = MagicMock(return_value={})
+        broker._session = MagicMock()
+        broker._session.get = MagicMock(
+            return_value=_FakeResp({"rt_cd": "0", "output": [row]}),
+        )
+        return broker
+
+    def _old_order(self, hours=20):
+        order = _open_order("123")
+        order.created_at = datetime.now() - timedelta(hours=hours)
+        return order
+
+    @pytest.mark.asyncio
+    async def test_rejected_unfilled_order_becomes_cancelled(self):
+        broker = self._broker({
+            "odno": "123", "ft_ccld_qty": "0", "nccs_qty": "0",
+            "prcs_stat_name": "거부", "rjct_rson": "12",
+        })
+        order = self._old_order(hours=0.1)   # same session, minutes old
+
+        assert await broker._query_overseas_fill(order) is True
+        assert order.status == OrderStatus.CANCELLED
+
+    @pytest.mark.asyncio
+    async def test_order_gone_with_its_session_becomes_cancelled(self):
+        broker = self._broker({"odno": "123", "ft_ccld_qty": "0", "nccs_qty": "0"})
+        order = self._old_order(hours=20)    # placed in an earlier session
+
+        assert await broker._query_overseas_fill(order) is True
+        assert order.status == OrderStatus.CANCELLED
+
+    @pytest.mark.asyncio
+    async def test_order_with_open_quantity_stays_live(self):
+        broker = self._broker({"odno": "123", "ft_ccld_qty": "0", "nccs_qty": "5"})
+        order = self._old_order(hours=20)
+
+        assert await broker._query_overseas_fill(order) is False
+        assert order.status == OrderStatus.SUBMITTED
+
+    @pytest.mark.asyncio
+    async def test_missing_open_quantity_field_is_not_taken_as_zero(self):
+        """A live order must never be called dead on a field that is absent."""
+        broker = self._broker({"odno": "123", "ft_ccld_qty": "0"})
+        order = self._old_order(hours=20)
+
+        assert await broker._query_overseas_fill(order) is False
+        assert order.status == OrderStatus.SUBMITTED
+
+    @pytest.mark.asyncio
+    async def test_a_brand_new_order_is_not_judged(self):
+        broker = self._broker({
+            "odno": "123", "ft_ccld_qty": "0", "nccs_qty": "0",
+            "prcs_stat_name": "거부",
+        })
+        order = _open_order("123")
+        order.created_at = datetime.now() - timedelta(seconds=5)
+
+        assert await broker._query_overseas_fill(order) is False
+
+    @pytest.mark.asyncio
+    async def test_partial_fill_whose_remainder_died_is_closed(self):
+        broker = self._broker({
+            "odno": "123", "ft_ccld_qty": "2", "nccs_qty": "0",
+            "prcs_stat_name": "전량취소",
+        })
+        order = self._old_order(hours=20)
+        order.filled_quantity = 2
+        order.status = OrderStatus.PARTIAL_FILLED
+
+        assert await broker._query_overseas_fill(order) is True
+        assert order.status == OrderStatus.CANCELLED
+        assert order.filled_quantity == 2
+
+
+class TestOverseasCancelRouting:
+    """A daytime (주간거래) order is cancelled through its own endpoint."""
+
+    def _broker(self, responses):
+        broker = _make_broker(hts_id="")
+        broker.paper_trading = False
+        broker._auth.get_headers = MagicMock(side_effect=lambda tr: {"tr_id": tr})
+        broker._session = MagicMock()
+        calls = []
+
+        def post(url, headers=None, json=None):
+            calls.append((url.rsplit("/", 1)[-1], headers["tr_id"], json))
+            return _FakeResp(responses[len(calls) - 1])
+
+        broker._session.post = MagicMock(side_effect=post)
+        broker._poll_overseas_order = AsyncMock()
+        return broker, calls
+
+    @pytest.mark.asyncio
+    async def test_daytime_order_uses_the_daytime_cancel(self):
+        broker, calls = self._broker([{"rt_cd": "0"}])
+        order = _open_order("123")
+        broker._orders["123"] = order
+        broker._daytime_order_ids.add("123")
+
+        assert await broker._cancel_overseas_order("123", Market.NASDAQ) is True
+
+        assert calls[0][:2] == ("daytime-order-rvsecncl", "TTTS6038U")
+        assert calls[0][2]["ORGN_ODNO"] == "123"
+        assert calls[0][2]["RVSE_CNCL_DVSN_CD"] == "02"
+        assert order.status == OrderStatus.CANCELLED
+
+    @pytest.mark.asyncio
+    async def test_refused_cancel_tries_the_other_endpoint(self):
+        broker, calls = self._broker([{"rt_cd": "1", "msg1": "no"}, {"rt_cd": "0"}])
+        broker._orders["123"] = _open_order("123")
+        broker._daytime_order_ids.add("123")
+
+        assert await broker._cancel_overseas_order("123", Market.NASDAQ) is True
+        assert [c[1] for c in calls] == ["TTTS6038U", "TTTT1004U"]
+
+    @pytest.mark.asyncio
+    async def test_refused_everywhere_asks_for_the_order_state(self):
+        broker, calls = self._broker([{"rt_cd": "1"}, {"rt_cd": "1"}])
+        order = _open_order("123")
+        broker._orders["123"] = order
+
+        assert await broker._cancel_overseas_order("123", Market.NASDAQ) is False
+
+        assert len(calls) == 2
+        broker._poll_overseas_order.assert_awaited_once_with(order)
+        assert order.status == OrderStatus.SUBMITTED

@@ -44,6 +44,13 @@ def _dict_attr(obj: Any, name: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _timer_key(strategy: Any) -> str:
+    """The saved config's name, which is unique. `strategy.name` is the
+    class's name: two configs of one class shared a key, and whichever was
+    written last replaced the other's re-entry and re-arm timers."""
+    return str(getattr(strategy, "name_with_market", None) or strategy.name)
+
+
 def _iso(value: datetime) -> str:
     return value.isoformat(timespec="seconds")
 
@@ -82,7 +89,7 @@ class RuntimeStateMixin:
                 if getattr(strategy, attr, None)
             }
             if timers:
-                strategies[strategy.name] = timers
+                strategies[_timer_key(strategy)] = timers
 
         throttle = [
             {
@@ -132,7 +139,12 @@ class RuntimeStateMixin:
         for strategy in (
             self.strategy_engine.get_strategies() if self.strategy_engine else []
         ):
-            timers = timers_by_name.get(strategy.name) or {}
+            # Documents saved before the key change used the class name
+            timers = (
+                timers_by_name.get(_timer_key(strategy))
+                or timers_by_name.get(strategy.name)
+                or {}
+            )
             for attr in STRATEGY_TIMERS:
                 target = getattr(strategy, attr, None)
                 if target is None:
@@ -144,9 +156,9 @@ class RuntimeStateMixin:
     @staticmethod
     def carry_strategy_timers(old: list, new: list) -> None:
         """Hot reload builds fresh instances; keep the old ones' timers."""
-        by_name = {s.name: s for s in old}
+        by_name = {_timer_key(s): s for s in old}
         for strategy in new:
-            previous = by_name.get(strategy.name)
+            previous = by_name.get(_timer_key(strategy))
             if previous is None or previous is strategy:
                 continue
             for attr in STRATEGY_TIMERS:

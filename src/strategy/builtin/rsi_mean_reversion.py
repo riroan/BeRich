@@ -279,15 +279,19 @@ class RSIMeanReversionStrategy(BaseStrategy):
         # the ladder above rung 1 forever — the rung the user retunes. An
         # unmeasurable cooldown counts as elapsed. Stage 0 is unaffected:
         # _resolve_stage only reads repeat_ready when current_stage > 0.
+        # At least a day, like the loss ladder below. With 0 a spent ladder
+        # re-armed on the very next tick: all three sell stages, then stage 1
+        # again, every few seconds while RSI stayed past the threshold.
+        ladder_cooldown = timedelta(days=max(cooldown_days, 1))
         buy_repeat_ready = True
         if symbol in self._last_buy_time:
             time_since_last_buy = datetime.now() - self._last_buy_time[symbol]
-            buy_repeat_ready = time_since_last_buy >= timedelta(days=cooldown_days)
+            buy_repeat_ready = time_since_last_buy >= ladder_cooldown
 
         sell_repeat_ready = False
         if current_position > 0 and symbol in self._last_sell_time:
             time_since_last_sell = datetime.now() - self._last_sell_time[symbol]
-            sell_repeat_ready = time_since_last_sell >= timedelta(days=cooldown_days)
+            sell_repeat_ready = time_since_last_sell >= ladder_cooldown
 
         # Re-arm the loss ladder cooldown_days after its last rung filled.
         # A partial stop leaves shares held, and the ladder only reset once

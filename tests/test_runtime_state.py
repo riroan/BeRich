@@ -145,3 +145,76 @@ async def test_unreadable_pause_starts_paused(_dashboard):
 
     await _Bot(_Broken()).load_runtime_state()
     assert _dashboard.trading_paused is True
+
+
+# ---------- timers belong to a config, not to a class ----------
+
+
+class _TwoStrategyBot(RuntimeStateMixin):
+    def __init__(self, storage):
+        self.storage = storage
+        self.a = RSIMeanReversionStrategy(
+            symbols=["AAPL"], market=Market.NASDAQ, params={}, config_name="rsi_a",
+        )
+        self.b = RSIMeanReversionStrategy(
+            symbols=["NVDA"], market=Market.NASDAQ, params={}, config_name="rsi_b",
+        )
+        self.strategy_engine = SimpleNamespace(get_strategies=lambda: [self.a, self.b])
+        self.notifier = DiscordNotifier(webhook_url=None)
+        self.order_manager = SimpleNamespace(_buy_backoff={})
+        self._running = True
+
+
+async def test_two_strategies_of_one_class_keep_their_own_timers(_dashboard):
+    """Both used to be saved under the class name, the second replacing
+    the first — which dropped the first one's stop-loss re-entry block."""
+    store = _Store()
+    now = datetime.now().replace(microsecond=0)
+    before = _TwoStrategyBot(store)
+    before.a._last_stop_exit_time["AAPL"] = now - timedelta(hours=5)
+    before.b._last_sl_time["NVDA"] = now - timedelta(hours=1)
+    await before.save_runtime_state()
+
+    after = _TwoStrategyBot(store)
+    await after.load_runtime_state()
+
+    assert after.a._last_stop_exit_time["AAPL"] == now - timedelta(hours=5)
+    assert after.b._last_sl_time["NVDA"] == now - timedelta(hours=1)
+
+
+async def test_timers_saved_under_the_class_name_are_still_read(_dashboard):
+    store = _Store()
+    when = (datetime.now() - timedelta(hours=2)).replace(microsecond=0)
+    store.data[RUNTIME_STATE_KEY] = json.dumps({
+        "strategies": {
+            "RSI_MeanReversion": {"_last_stop_exit_time": {"AAPL": when.isoformat()}},
+        },
+    })
+    bot = _TwoStrategyBot(store)
+    await bot.load_runtime_state()
+
+    assert bot.a._last_stop_exit_time["AAPL"] == when
+
+
+def test_hot_reload_carries_timers_between_configs_of_one_class():
+    old_a = RSIMeanReversionStrategy(
+        symbols=["AAPL"], market=Market.NASDAQ, params={}, config_name="rsi_a",
+    )
+    old_b = RSIMeanReversionStrategy(
+        symbols=["AAPL"], market=Market.NASDAQ, params={}, config_name="rsi_b",
+    )
+    when = datetime.now() - timedelta(hours=3)
+    old_a._last_stop_exit_time["AAPL"] = when
+    new_a = RSIMeanReversionStrategy(
+        symbols=["AAPL"], market=Market.NASDAQ, params={"rsi_period": 9},
+        config_name="rsi_a",
+    )
+    new_b = RSIMeanReversionStrategy(
+        symbols=["AAPL"], market=Market.NASDAQ, params={"rsi_period": 9},
+        config_name="rsi_b",
+    )
+
+    RuntimeStateMixin.carry_strategy_timers([old_a, old_b], [new_a, new_b])
+
+    assert new_a._last_stop_exit_time["AAPL"] == when
+    assert "AAPL" not in new_b._last_stop_exit_time
