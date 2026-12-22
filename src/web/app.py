@@ -389,6 +389,15 @@ def _parse_flow_ts(value: Any) -> datetime | None:
 DAY_ROLLOVER = dtime(7, 0)
 
 
+def day_boundary(now: datetime | None = None) -> datetime:
+    """The most recent 07:00 KST rollover."""
+    now = now or datetime.now()
+    boundary = datetime.combine(now.date(), DAY_ROLLOVER)
+    if now < boundary:
+        boundary -= timedelta(days=1)
+    return boundary
+
+
 def day_start_equity(
     history: list[dict[str, Any]],
     flows: list[dict[str, Any]],
@@ -400,10 +409,7 @@ def day_start_equity(
     any deposits/withdrawals made since, so that "today's change" is P&L
     only. None when no snapshot is old enough to serve as the baseline.
     """
-    now = now or datetime.now()
-    boundary = datetime.combine(now.date(), DAY_ROLLOVER)
-    if now < boundary:
-        boundary -= timedelta(days=1)
+    boundary = day_boundary(now)
 
     base: float | None = None
     base_ts: datetime | None = None
@@ -487,6 +493,10 @@ def flow_adjusted_series(
 _config_write_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
     weakref.WeakKeyDictionary()
 )
+
+# The dashboard's day-start baseline for the current (database, rollover,
+# cash flows); see _day_start_equity_for_web
+_day_start_cache: dict[str, Any] = {}
 
 # What _load_fills_for_web built last, keyed by database and the fills
 # table's (row count, newest id)
@@ -2015,10 +2025,22 @@ def create_app() -> FastAPI:
             return RedirectResponse(url="/login", status_code=302)
 
         await _load_fills_for_web()
+        logs = dashboard_state.trade_logs
         context = {
             "request": request,
             "active_page": "trades",
-            "trade_logs": [log.model_dump() for log in dashboard_state.trade_logs],
+            "trade_logs": [log.model_dump() for log in logs],
+            # The rows the page's script draws from, as one list serialised
+            # once. Built field by field in the template it took a tojson
+            # call per cell — fifteen thousand for 1,500 trades.
+            "trade_rows": [
+                [
+                    log.timestamp, log.symbol, log.market, log.action,
+                    log.price, log.quantity, log.rsi, log.result,
+                    log.pnl, log.pnl_pct,
+                ]
+                for log in logs
+            ],
             "bot_status": dashboard_state.bot_status,
             "trading_paused": dashboard_state.trading_paused,
             "last_update": dashboard_state.last_update,
@@ -3015,10 +3037,23 @@ def create_app() -> FastAPI:
             return day_start_equity(
                 dashboard_state.equity_history, dashboard_state.cash_flows
             )
+        # The baseline is fixed from one rollover to the next unless money
+        # is moved in or out, so every dashboard load in between can share
+        # one answer instead of reading four days of snapshots each time.
+        flows = dashboard_state.cash_flows
+        key = (
+            dashboard_state.db_url, day_boundary(),
+            tuple((f.get("timestamp"), f.get("amount_usd")) for f in flows),
+        )
+        if _day_start_cache.get("key") == key:
+            return _day_start_cache["value"]
         try:
             # 4 days back covers a weekend with no snapshots
             history = await storage.get_equity_history(days=4, slim=True)
-            return day_start_equity(history, dashboard_state.cash_flows)
+            value = day_start_equity(history, flows)
+            if value is not None:
+                _day_start_cache.update(key=key, value=value)
+            return value
         except Exception as e:
             logger.warning(f"Failed to load day-start equity: {e}")
             return None

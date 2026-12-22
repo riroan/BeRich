@@ -112,8 +112,7 @@
 {% block scripts %}
     <script>
         // [timestamp, symbol, market, action, price, quantity, rsi, result, pnl, pnl_pct], newest first
-        const TRADES = [{% for log in trade_logs %}[{{ log.timestamp|tojson }},{{ log.symbol|tojson }},{{ log.market|tojson }},{{ log.action|tojson }},{{ log.price|tojson }},{{ log.quantity|tojson }},{{ log.rsi|tojson }},{{ log.result|tojson }},{{ log.pnl|tojson }},{{ log.pnl_pct|tojson }}],
-        {% endfor %}].map((r, idx) => ({
+        const TRADES = {{ trade_rows|tojson }}.map((r, idx) => ({
             idx, ts: r[0], symbol: r[1], market: r[2], action: r[3], price: r[4],
             qty: r[5], rsi: r[6], result: r[7], pnl: r[8], pct: r[9], date: String(r[0]).slice(0, 10),
         }));

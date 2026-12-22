@@ -124,3 +124,60 @@ async def test_thinning_in_the_database_matches_thinning_in_python(tmp_path):
     assert thinned == [p for _, p in expected]
     assert len(thinned) < len(every) / 4
     assert thinned[-1] == every[-1]
+
+
+def test_day_start_baseline_is_read_once_per_day_and_follows_deposits(
+    tmp_path, monkeypatch,
+):
+    import re
+
+    from src.data.models import EquitySnapshot
+    from src.web.app import day_boundary
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'day.db'}"
+
+    async def seed():
+        storage = Storage(db_url)
+        await storage.initialize()
+        async with storage.async_session() as session:
+            session.add(EquitySnapshot(
+                timestamp=day_boundary() - timedelta(minutes=10),
+                total_krw=Decimal("0"), total_usd=Decimal("1000"),
+                cash_krw=Decimal("0"), cash_usd=Decimal("0"),
+                position_value_krw=Decimal("0"), position_value_usd=Decimal("0"),
+                adjusted_total_usd=Decimal("1000"),
+            ))
+            await session.commit()
+        await storage.save_cash_flow(
+            Decimal("1000"), "initial", timestamp=day_boundary() - timedelta(days=30),
+        )
+        await storage.close()
+
+    asyncio.run(seed())
+    state = DashboardState()
+    state.db_url = db_url
+    state.balance_usd = Decimal("1100")
+    monkeypatch.setattr(web_app, "MOCK_MODE", True)
+    monkeypatch.setattr(web_app, "dashboard_state", state)
+    monkeypatch.setattr(web_app, "_day_start_cache", {})
+    monkeypatch.setattr(web_app, "_fills_cache", {})
+    reads = []
+    original = Storage.get_equity_history
+
+    async def counting(self, *args, **kwargs):
+        reads.append(kwargs)
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Storage, "get_equity_history", counting)
+    client = TestClient(web_app.create_app())
+
+    def base():
+        return float(re.search(r'data-day-base="([^"]*)"', client.get("/").text).group(1))
+
+    assert base() == pytest.approx(1000.0)
+    assert base() == pytest.approx(1000.0)
+    assert len(reads) == 1
+
+    # a deposit made today moves the baseline, so the answer is not reused
+    client.post("/api/principal", json={"principal_usd": 1500})
+    assert base() == pytest.approx(1500.0)
