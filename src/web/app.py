@@ -1572,6 +1572,15 @@ def _tone(value: float | None) -> str:
 templates.env.filters["tone"] = _tone
 
 
+def _plural(count: int | None, noun: str, plural: str | None = None) -> str:
+    """"1 symbol", "22 symbols" — a count with its noun in the right number."""
+    n = int(count or 0)
+    return f"{n:,} {noun if n == 1 else (plural or noun + 's')}"
+
+
+templates.env.filters["plural"] = _plural
+
+
 def _compact_number(value: float, prefix: str = "", signed: bool = False) -> str:
     """Short form of a large figure: $123.5K, -$2.14M, 6.70B.
 

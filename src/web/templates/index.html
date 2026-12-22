@@ -19,7 +19,7 @@
                 <div class="hero-stat">
                     <div class="hero-stat-label">Unrealized P&L</div>
                     <div class="hero-stat-value {{ pnl_usd|tone }}" id="hero-pnl">{{ pnl_usd|usd_signed(2, true) }}</div>
-                    <div class="hero-stat-sub"><span class="{{ pnl_usd|tone }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count }} positions</div>
+                    <div class="hero-stat-sub"><span class="{{ pnl_usd|tone }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count|plural('position') }}</div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Buying Power</div>
@@ -48,7 +48,7 @@
             <div class="card">
                 <div class="label">Unrealized P&L</div>
                 <div class="value small {{ pnl_usd|tone }}" id="pnl-usd">{{ pnl_usd|usd_signed(2, true) }}</div>
-                <div class="delta"><span class="{{ pnl_usd|tone }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count }} positions</span></div>
+                <div class="delta"><span class="{{ pnl_usd|tone }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count|plural('position') }}</span></div>
             </div>
         </div>
 
@@ -192,7 +192,7 @@
                 <li class="activity-item">
                     <span class="activity-time">{{ d.time[11:16] }}</span>
                     {% set syms = d.symbols or [d.symbol] %}
-                    {% if syms|length > 1 %}<span class="sym-badge activity-multi">{{ syms|length }} symbols</span>{% else %}<a class="sym-badge" href="/symbol/{{ d.symbol }}">{{ d.symbol }}</a>{% endif %}
+                    {% if syms|length > 1 %}<span class="sym-badge activity-multi">{{ (syms|length)|plural('symbol') }}</span>{% else %}<a class="sym-badge" href="/symbol/{{ d.symbol }}">{{ d.symbol }}</a>{% endif %}
                     <span class="activity-tag {{ d.outcome }} {{ d.action }}">{{ {'order': 'ORDER', 'blocked': 'HOLD', 'rejected': 'REJECTED'}[d.outcome] }}</span>
                     <span class="activity-detail">{{ d.detail }}</span>
                     {% if syms|length > 1 %}<span class="activity-syms">{% for sym in syms[:5] %}<a href="/symbol/{{ sym }}">{{ sym }}</a>{% endfor %}{% if syms|length > 5 %}<span class="activity-more">+{{ syms|length - 5 }}</span>{% endif %}</span>{% endif %}

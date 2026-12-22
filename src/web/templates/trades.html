@@ -15,7 +15,7 @@
         <div class="trade-summary-strip">
             <div class="tss-label">Realized P&amp;L</div>
             <div class="tss-num {{ 'positive' if total_pnl > 0 else ('negative' if total_pnl < 0 else '') }}">{{ total_pnl|usd_signed }}</div>
-            <div class="tss-sub">{{ trade_logs|length }} trades · {{ buy_count }} buys · {{ sell_count }} sells{% if closed %} · win {{ "{:.0f}".format(win_count / closed|length * 100) }}%{% endif %}</div>
+            <div class="tss-sub">{{ (trade_logs|length)|plural('trade') }} · {{ buy_count|plural('buy') }} · {{ sell_count|plural('sell') }}{% if closed %} · win {{ "{:.0f}".format(win_count / closed|length * 100) }}%{% endif %}</div>
         </div>
 
         <!-- Summary Cards — desktop (>768px) -->

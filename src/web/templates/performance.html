@@ -122,7 +122,7 @@
                     {# From daily returns; a handful of days says nothing, so no number until there are enough #}
                     {% if performance.sharpe_days >= 5 %}
                     <div class="value small {{ sharpe_class }}">{{ "{:.2f}".format(performance.sharpe_ratio) }}</div>
-                    <div class="delta dim">{{ performance.sharpe_days }} daily returns</div>
+                    <div class="delta dim">{{ performance.sharpe_days|plural('daily return') }}</div>
                     {% else %}
                     <div class="value small">—</div>
                     <div class="delta dim">Needs 5 days of history</div>
@@ -131,7 +131,7 @@
                 <a class="perf-stat-card perf-link-card" href="/analytics">
                     <div class="label">Trade Analytics</div>
                     <div class="value small">Win rate →</div>
-                    <div class="delta dim">{{ performance.total_trades }} closed trades</div>
+                    <div class="delta dim">{{ performance.total_trades|plural('closed trade') }}</div>
                 </a>
             </div>
 

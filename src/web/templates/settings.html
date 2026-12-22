@@ -567,11 +567,13 @@
             <h1>Settings</h1>
         </div>
 
+        {# Open on a strategy that is trading rather than whichever sorts first #}
+        {% set open_name = (strategy_configs|selectattr('enabled')|map(attribute='name')|first) or (strategy_configs|map(attribute='name')|first) %}
         <div class="settings-toolbar{{ '' if strategy_configs else ' is-empty' }}">
             <!-- Desktop: tabs -->
             <div class="strategy-tabs">
                 {% for cfg in strategy_configs %}
-                <button class="{{ 'active' if loop.first else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy('{{ cfg.name }}', this)">
+                <button class="{{ 'active' if cfg.name == open_name else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy('{{ cfg.name }}', this)">
                     <span class="strategy-tab-name">{{ cfg.name.split('_')|join('_<wbr>'|safe) }}</span>{% if not cfg.enabled %}<span class="strategy-tab-off">OFF</span>{% endif %}
                 </button>
                 {% endfor %}
@@ -581,7 +583,7 @@
                 <label for="strategy-select-mobile">Strategy</label>
                 <select class="strategy-select" id="strategy-select-mobile" onchange="switchStrategyByName(this.value)">
                     {% for cfg in strategy_configs %}
-                    <option value="{{ cfg.name }}" {{ 'selected' if loop.first else '' }}>
+                    <option value="{{ cfg.name }}" {{ 'selected' if cfg.name == open_name else '' }}>
                         {{ cfg.name }}{% if not cfg.enabled %} (off){% endif %}
                     </option>
                     {% endfor %}
@@ -627,7 +629,7 @@
         <!-- Strategy Config Panels -->
         {% for cfg in strategy_configs %}
         {% set params = cfg.params %}
-        <div class="strategy-content {{ 'active' if loop.first else '' }}" id="strategy-{{ cfg.name }}">
+        <div class="strategy-content {{ 'active' if cfg.name == open_name else '' }}" id="strategy-{{ cfg.name }}">
             {% set cfg_idx = loop.index %}
             <div class="strategy-meta">
                 <div class="strategy-meta-top">

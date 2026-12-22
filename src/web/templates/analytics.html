@@ -234,7 +234,7 @@
             <a class="analytics-symbol-card" href="/symbol/{{ s.symbol }}" data-symbol-idx="{{ loop.index0 }}" aria-label="{{ s.symbol }} analytics">
                 <div class="analytics-symbol-main">
                     <strong>{{ s.symbol }}</strong>
-                    <span>{{ s.total_trades }} trades &middot; PF {{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</span>
+                    <span>{{ s.total_trades|plural('trade') }} &middot; PF {{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</span>
                 </div>
                 <div class="analytics-symbol-metrics">
                     <div>

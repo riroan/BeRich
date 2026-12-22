@@ -51,3 +51,13 @@ def test_zero_is_neither_gain_nor_loss():
     assert _tone(0.01) == "positive"
     assert _tone(-0.01) == "negative"
     assert _tone(None) == ""
+
+
+def test_counts_take_the_right_noun_form():
+    from src.web.app import _plural
+
+    assert _plural(1, "symbol") == "1 symbol"
+    assert _plural(22, "symbol") == "22 symbols"
+    assert _plural(0, "trade") == "0 trades"
+    assert _plural(1500, "trade") == "1,500 trades"
+    assert _plural(None, "position") == "0 positions"
