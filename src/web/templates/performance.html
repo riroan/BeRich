@@ -101,7 +101,7 @@
                         <option value="withdrawal"{% if principal_usd <= 0 %} disabled{% endif %}>Withdrawal</option>
                     </select>
                     <input type="number" id="principal-input" step="0.01" min="0.01" inputmode="decimal"
-                           placeholder="Amount (USD)" aria-label="Amount (USD)">
+                           placeholder="Amount ($)" aria-label="Amount (USD)">
                     <button type="submit" class="btn-save">Save</button>
                     {% set last_flow = (cash_flows|sort(attribute='id')|last) if cash_flows else none %}
                     {% if last_flow and last_flow.id is defined %}
@@ -122,6 +122,7 @@
                     {# From daily returns; a handful of days says nothing, so no number until there are enough #}
                     {% if performance.sharpe_days >= 5 %}
                     <div class="value small {{ sharpe_class }}">{{ "{:.2f}".format(performance.sharpe_ratio) }}</div>
+                    <div class="delta dim">{{ performance.sharpe_days }} daily returns</div>
                     {% else %}
                     <div class="value small">—</div>
                     <div class="delta dim">Needs 5 days of history</div>
@@ -130,7 +131,7 @@
                 <a class="perf-stat-card perf-link-card" href="/analytics">
                     <div class="label">Trade Analytics</div>
                     <div class="value small">Win rate →</div>
-                    <div class="delta dim">{{ performance.total_trades }} trades</div>
+                    <div class="delta dim">{{ performance.total_trades }} closed trades</div>
                 </a>
             </div>
 

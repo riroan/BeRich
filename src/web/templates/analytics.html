@@ -4,7 +4,7 @@
 
 {% macro money0(value, signed=false) -%}
     {%- set amount = value|float -%}
-    {%- if signed and amount >= 0 -%}
+    {%- if signed and amount > 0 -%}
         +${{ "{:,.2f}".format(amount) }}
     {%- elif amount < 0 -%}
         -${{ "{:,.2f}".format(-amount) }}
@@ -43,7 +43,7 @@
             </div>
         </div>
         <div class="analytics-kpi-card">
-            <div class="analytics-label">Trades</div>
+            <div class="analytics-label">Closed Trades</div>
             <div class="analytics-kpi-value neutral">{{ statistics.total_trades }}</div>
         </div>
         <div class="analytics-kpi-card">
@@ -111,7 +111,7 @@
             <button type="button" class="report-tab" data-period="monthly" aria-pressed="false">Monthly</button>
         </div>
 
-        <div class="analytics-report-grid" id="report-content">
+        <div class="analytics-report-grid{{ ' is-empty' if not daily_report.total_trades }}" id="report-content">
             <div class="analytics-stat-line analytics-report-extra analytics-report-period">
                 <span class="analytics-stat-label">Period</span>
                 <span class="analytics-stat-value" id="report-period">
@@ -119,8 +119,10 @@
                     {{ daily_report.start_date.strftime('%Y-%m-%d') }}{% if daily_report.start_date != display_end %} ~ {{ display_end.strftime('%Y-%m-%d') }}{% endif %}
                 </span>
             </div>
+            {# Rows of zeros say less than one sentence does #}
+            <p class="analytics-report-empty">No closed trades in this period.</p>
             <div class="analytics-stat-line">
-                <span class="analytics-stat-label">Trades</span>
+                <span class="analytics-stat-label">Closed Trades</span>
                 <span class="analytics-stat-value" id="report-trades">{{ daily_report.total_trades }}</span>
             </div>
             <div class="analytics-stat-line">
@@ -345,7 +347,7 @@
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
         });
-        if (signed && amount >= 0) return `+$${formatted}`;
+        if (signed && amount > 0) return `+$${formatted}`;
         if (amount < 0) return `-$${formatted}`;
         return `$${formatted}`;
     }
@@ -387,6 +389,7 @@
             const periodEl = document.getElementById('report-period');
             if (periodEl) periodEl.textContent = (start === end) ? start : `${start} ~ ${end}`;
 
+            document.getElementById('report-content').classList.toggle('is-empty', !data.total_trades);
             setMetricText('report-trades', data.total_trades, '');
             setMetricText('report-winrate', `${data.win_rate.toFixed(1)}%`, data.total_trades ? (data.win_rate >= 50 ? 'positive' : 'negative') : '');
             setMetricText('report-wl', `${data.winning_trades} / ${data.losing_trades}`, '');

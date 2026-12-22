@@ -1,6 +1,7 @@
 """Web dashboard for trading bot monitoring"""
 
 import asyncio
+import functools
 import math
 import time
 import weakref
@@ -481,6 +482,11 @@ def flow_adjusted_series(
 
     return augmented, returns
 
+
+# One lock per event loop for the config-rewriting endpoints
+_config_write_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
 
 # What _load_fills_for_web built last, keyed by database and the fills
 # table's (row count, newest id)
@@ -2922,6 +2928,25 @@ def create_app() -> FastAPI:
 
     # ==================== Symbol Management Routes ====================
 
+    def _one_config_write_at_a_time(endpoint):
+        """Run the endpoints that rewrite a strategy's saved config one
+        after another.
+
+        Each reads the config's whole symbol list, changes one entry and
+        writes the list back. Two of them overlapping — the weight stepper
+        tapped quickly, two rows edited in a row — each wrote back the list
+        it had read, and one edit silently replaced the other.
+        """
+        @functools.wraps(endpoint)
+        async def serialised(*args, **kwargs):
+            loop = asyncio.get_running_loop()
+            lock = _config_write_locks.get(loop)
+            if lock is None:
+                lock = _config_write_locks[loop] = asyncio.Lock()
+            async with lock:
+                return await endpoint(*args, **kwargs)
+        return serialised
+
     class WatchedSymbolCreate(BaseModel):
         symbol: str
         market: str
@@ -3402,6 +3427,7 @@ def create_app() -> FastAPI:
         return None
 
     @app.post("/api/symbols")
+    @_one_config_write_at_a_time
     async def add_symbol(body: WatchedSymbolCreate):
         """Add a symbol to a strategy config's symbols list"""
         if body.max_weight < 1 or body.max_weight > 100:
@@ -3509,6 +3535,7 @@ def create_app() -> FastAPI:
             await storage.close()
 
     @app.delete("/api/symbols/{config_id}")
+    @_one_config_write_at_a_time
     async def delete_symbol(config_id: int, symbol: str):
         """Remove a symbol from a strategy config's symbols list"""
         storage = await _get_web_storage()
@@ -3542,6 +3569,7 @@ def create_app() -> FastAPI:
             await storage.close()
 
     @app.post("/api/symbols/{config_id}/toggle")
+    @_one_config_write_at_a_time
     async def toggle_symbol(config_id: int, symbol: str):
         """Toggle a symbol's enabled flag within a strategy config"""
         storage = await _get_web_storage()
@@ -3590,6 +3618,7 @@ def create_app() -> FastAPI:
         strategy_name: str
 
     @app.post("/api/symbols/{config_id}/strategy")
+    @_one_config_write_at_a_time
     async def move_symbol_strategy(
         config_id: int, body: SymbolStrategyUpdate, symbol: str,
     ):
@@ -3676,6 +3705,7 @@ def create_app() -> FastAPI:
         max_weight: float
 
     @app.post("/api/symbols/{config_id}/weight")
+    @_one_config_write_at_a_time
     async def update_symbol_weight(
         config_id: int, body: WeightUpdate, symbol: str,
     ):
@@ -3731,6 +3761,7 @@ def create_app() -> FastAPI:
         name: str
 
     @app.post("/api/symbols/{config_id}/name")
+    @_one_config_write_at_a_time
     async def update_symbol_name(
         config_id: int, body: SymbolNameUpdate, symbol: str,
     ):
@@ -3775,6 +3806,7 @@ def create_app() -> FastAPI:
             await storage.close()
 
     @app.post("/api/symbols/{config_id}/sector")
+    @_one_config_write_at_a_time
     async def update_symbol_sector(
         config_id: int, body: SectorUpdate, symbol: str,
     ):
@@ -4392,6 +4424,7 @@ def create_app() -> FastAPI:
         }
 
     @app.put("/api/strategies/{name}")
+    @_one_config_write_at_a_time
     async def update_strategy(
         name: str, body: StrategyConfigUpdate,
     ):
@@ -4475,6 +4508,7 @@ def create_app() -> FastAPI:
         }
 
     @app.delete("/api/strategies/{name}")
+    @_one_config_write_at_a_time
     async def delete_strategy(name: str):
         """Delete a strategy configuration"""
         storage = await _get_web_storage()

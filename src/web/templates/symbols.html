@@ -97,7 +97,7 @@
                     </select>
                     <span class="sym-sheet-label">Max weight</span>
                     <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, '{{ s.symbol }}', -1)" aria-label="Decrease {{ s.symbol }} weight">&minus;</button>
-                    <input type="number" value="{{ s.max_weight }}" min="0" max="100" step="0.1" inputmode="decimal" aria-label="{{ s.symbol }} max weight" oninput="refreshShares(this)" onchange="updateWeight({{ s.id }}, '{{ s.symbol }}', this.value)">
+                    <input type="number" value="{{ s.max_weight }}" min="1" max="100" step="0.1" inputmode="decimal" aria-label="{{ s.symbol }} max weight" oninput="refreshShares(this)" onchange="updateWeight({{ s.id }}, '{{ s.symbol }}', this.value)">
                     <span class="pct">%</span>
                     <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, '{{ s.symbol }}', 1)" aria-label="Increase {{ s.symbol }} weight">+</button>
                     <span class="sym-shares" aria-live="polite"></span>
@@ -234,11 +234,39 @@
             if (!row) return;
             const input = row.querySelector('input[type="number"]');
             let v = (parseFloat(input.value) || 0) + dir * 0.5;
-            v = Math.min(100, Math.max(0, Math.round(v * 10) / 10));
+            // 1 to 100 is what the server accepts; 0 was shown and then refused
+            v = Math.min(100, Math.max(1, Math.round(v * 10) / 10));
             input.value = v.toFixed(1);
             refreshShares(input);
-            updateWeight(id, symbol, input.value);
+            queueWeightSave(id, symbol);
         }
+
+        // A run of taps is one edit: save where it ends, once. Sending every
+        // tap let the requests land out of order, so the stored weight could
+        // be an earlier tap's while the page showed the last one.
+        const pendingWeightSaves = new Map();
+        function queueWeightSave(id, symbol) {
+            const key = id + '|' + symbol;
+            clearTimeout((pendingWeightSaves.get(key) || {}).timer);
+            pendingWeightSaves.set(key, {id, symbol, timer: setTimeout(() => flushWeightSave(key), 400)});
+        }
+        function flushWeightSave(key, keepalive = false) {
+            const pending = pendingWeightSaves.get(key);
+            if (!pending) return;
+            clearTimeout(pending.timer);
+            pendingWeightSaves.delete(key);
+            const row = document.querySelector(`.sym-row[data-id="${pending.id}"][data-symbol="${pending.symbol}"]`);
+            const input = row && row.querySelector('.sym-controls input[type="number"]');
+            if (input) updateWeight(pending.id, pending.symbol, input.value, keepalive);
+        }
+        function flushAllWeightSaves(keepalive = false) {
+            [...pendingWeightSaves.keys()].forEach(key => flushWeightSave(key, keepalive));
+        }
+        // Leaving the page (or the app going to the background) must not drop an edit
+        window.addEventListener('pagehide', () => flushAllWeightSaves(true));
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') flushAllWeightSaves(true);
+        });
 
         // Each row is locked behind its own fieldset so a stray tap can't move a
         // symbol or nudge a weight; that row's own button is the only way in.
@@ -253,7 +281,10 @@
             // Mobile shows the fields as a bottom sheet over the list
             row.classList.toggle('editing', editing);
             document.getElementById('edit-backdrop').classList.toggle('show', editing);
-            if (!editing) refreshSummary(row);
+            if (!editing) {
+                flushAllWeightSaves();
+                refreshSummary(row);
+            }
         }
 
         function closeSymEdit() {
@@ -285,16 +316,36 @@
             document.getElementById('add-backdrop').classList.remove('show');
         }
 
-        async function updateWeight(id, symbol, weight) {
+        async function updateWeight(id, symbol, weight, keepalive = false) {
+            const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
+            const input = row && row.querySelector('.sym-controls input[type="number"]');
+            // Back to the last saved weight when the server says no, so the
+            // page never shows a value that is not the stored one
+            const revert = () => {
+                if (!input) return;
+                input.value = input.defaultValue;
+                refreshShares(input);
+                refreshSummary(row);
+            };
             try {
                 const resp = await fetch(`/api/symbols/${id}/weight?symbol=${encodeURIComponent(symbol)}`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({max_weight: parseFloat(weight)}),
+                    keepalive,
                 });
-                if (!resp.ok) setSymbolStatus('Failed to update weight.', 'error');
-                else setSymbolStatus(`${symbol} weight updated.`, 'success');
-            } catch (e) { setSymbolStatus('Error: ' + e.message, 'error'); }
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
+                    setSymbolStatus(typeof data.detail === 'string' ? data.detail : 'Weight must be between 1 and 100.', 'error');
+                    revert();
+                    return;
+                }
+                if (input) input.defaultValue = input.value;
+                setSymbolStatus(`${symbol} weight updated.`, 'success');
+            } catch (e) {
+                setSymbolStatus('Error: ' + e.message, 'error');
+                revert();
+            }
         }
 
         async function updateSector(id, symbol, sector) {

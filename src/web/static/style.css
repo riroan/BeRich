@@ -4431,3 +4431,39 @@ td[data-label="RSI"], td[data-label="Price"] {
     .analytics-report-grid .analytics-stat-label { white-space: nowrap; }
     .analytics-report-grid .analytics-stat-value { margin-left: auto; }
 }
+
+/* ==========================================================================
+   Touch targets, report empty state, light-theme badges
+   ========================================================================== */
+@media (max-width: 768px) {
+    /* These look right at their size but were hard to hit with a thumb:
+       the pause button was 34px, row Edit buttons 23px tall, text links
+       15px. The visible shape stays; the area that takes the tap grows. */
+    .pause-btn, .sheet-close, .alloc-head-link, .principal-edit-btn, .btn-text { position: relative; }
+    .pause-btn::after, .sheet-close::after, .principal-edit-btn::after,
+    .sym-edit-btn::after { content: ""; position: absolute; inset: -7px; }
+    .alloc-head-link::after, .btn-text::after { content: ""; position: absolute; inset: -12px -8px; }
+
+    /* Principal editor: Save gets its own full row instead of sitting alone
+       at the left of one */
+    .principal-form .btn-save { flex: 1 1 100%; }
+}
+
+.analytics-report-empty { display: none; }
+.analytics-report-grid.is-empty .analytics-stat-line:not(.analytics-report-period) { display: none; }
+.analytics-report-grid.is-empty .analytics-report-empty {
+    display: block; grid-column: 1 / -1; margin: 0; padding: 18px 0 10px;
+    text-align: center; font-size: 13px; color: var(--text-muted);
+}
+
+@media (min-width: 1100px) {
+    /* Room for a full strategy name; 230px cut the longer ones short */
+    .sym-strategy { max-width: 290px; }
+}
+
+@media (prefers-color-scheme: light) {
+    /* The dark theme's amber and blue are too pale on a light card
+       (contrast under 3:1); the same hues, deeper */
+    .signal-tag.stop, .market-amex, .pill.paper, .mode.paper, .pill.warmup { color: #b45309; }
+    .market-nasdaq { color: #1d4ed8; }
+}

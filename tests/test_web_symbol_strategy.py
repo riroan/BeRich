@@ -243,3 +243,46 @@ def test_add_form_opens_on_an_enabled_strategy(client):
     assert len(selected) == 1
     assert 'value="momentum"' in selected[0]
     assert "krx_rsi (off)" in form
+
+
+def test_concurrent_edits_to_one_strategy_are_all_kept(tmp_path, monkeypatch):
+    """Each edit reads the whole symbol list and writes it back; overlapping
+    ones used to overwrite each other (5 of 6 edits lost under load)."""
+    import httpx
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'race.db'}"
+    symbols = ["AAPL", "MSFT", "NVDA", "GOOG", "AMZN", "TSLA"]
+
+    async def run():
+        storage = Storage(db_url)
+        await storage.initialize()
+        await storage.create_strategy_config(
+            name="rsi", class_path="src.strategy.rsi.RSIStrategy", market="nasdaq",
+            symbols=[{"symbol": s, "max_weight": 10.0} for s in symbols], params={},
+        )
+        await storage.close()
+
+        state = DashboardState()
+        state.db_url = db_url
+        monkeypatch.setattr(web_app, "MOCK_MODE", True)
+        monkeypatch.setattr(web_app, "dashboard_state", state)
+        transport = httpx.ASGITransport(app=web_app.create_app())
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            config_id = (await client.get("/api/strategies")).json()["strategies"][0]["id"]
+            for round_no in range(3):
+                wanted = {s: 11.5 + round_no + i for i, s in enumerate(symbols)}
+                replies = await asyncio.gather(*(
+                    client.post(
+                        f"/api/symbols/{config_id}/weight", params={"symbol": s},
+                        json={"max_weight": w},
+                    )
+                    for s, w in wanted.items()
+                ))
+                assert all(r.status_code == 200 for r in replies)
+                saved = {
+                    s["symbol"]: s["max_weight"]
+                    for s in (await client.get("/api/strategies")).json()["strategies"][0]["symbols"]
+                }
+                assert saved == wanted
+
+    asyncio.run(run())
