@@ -131,6 +131,14 @@ class BaseStrategy(ABC):
         frame = self._bars.get(symbol)
         return frame is not None and len(frame) > 0
 
+    def forget_history(self, symbol: str) -> None:
+        """Drop everything loaded for a symbol's prices, so it is fetched
+        again before the symbol trades (see has_history)."""
+        for attr in ("_bars", "_daily_bars", "_last_confirmed_date", "_live_price"):
+            target = getattr(self, attr, None)
+            if isinstance(target, dict):
+                target.pop(symbol, None)
+
     def get_position(self, symbol: str) -> int:
         """Get current position for a symbol"""
         return self._positions.get(symbol, 0)

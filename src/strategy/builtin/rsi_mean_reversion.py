@@ -375,7 +375,8 @@ class RSIMeanReversionStrategy(BaseStrategy):
                 current_rsi, current_sell_stage, sell_levels, sell_repeat_ready,
             )
 
-            avg_price = self._entry_prices.get(symbol, current_price)
+            # `or`: a missing or zero basis means "unknown", priced at par
+            avg_price = self._entry_prices.get(symbol) or current_price
             pnl_pct = float(
                 (current_price - avg_price) / avg_price * 100
             ) if avg_price else 0
@@ -388,8 +389,10 @@ class RSIMeanReversionStrategy(BaseStrategy):
 
             if sell_stage_idx is not None:
                 rsi_threshold, portion = sell_levels[sell_stage_idx]
-                avg_price = self._entry_prices.get(symbol, current_price)
-                pnl_pct = float((current_price - avg_price) / avg_price * 100)
+                avg_price = self._entry_prices.get(symbol) or current_price
+                pnl_pct = float(
+                    (current_price - avg_price) / avg_price * 100
+                ) if avg_price else 0.0
 
                 # Check if this is the last sell stage
                 is_final_sell = (sell_stage_idx + 1) >= len(sell_levels)

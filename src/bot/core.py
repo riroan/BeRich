@@ -7,7 +7,8 @@ from pathlib import Path
 import logging
 
 from src.core.events import EventBus
-from src.bot.position_state import mark_stage_used
+from src.bot.position_state import apply_position_record, mark_stage_used
+from src.core.events import EventType
 from src.core.types import Market, OrderStatus
 from src.broker.base import Broker
 from src.broker.factory import create_broker
@@ -174,7 +175,7 @@ class TradingBot(
         )
         await self._load_strategies()
         # A fill's new ladder stage goes to the DB at once, not a tick later
-        self.strategy_engine.on_position_changed = self.persist_symbol_state
+        self.strategy_engine.on_position_changed = self._after_fill
 
         # Share strategy instances for live param updates
         self.dashboard.strategy_instances = (
@@ -206,6 +207,14 @@ class TradingBot(
         self.dashboard.market_open_check = self.scheduler.is_market_open
 
         logger.info("Trading Bot initialized successfully")
+
+    async def _after_fill(self, strategy, symbol: str) -> None:
+        """What a fill changed goes to the database at once: the ladder
+        stage, and the timers. A stop-out starts the re-entry wait, and the
+        timers were only saved every 30 seconds — a crash inside that window
+        came back free to buy the symbol again."""
+        await self.persist_symbol_state(strategy, symbol)
+        await self.save_runtime_state()
 
     async def _initialize_broker(self) -> None:
         """Initialize broker connection"""
@@ -394,8 +403,12 @@ class TradingBot(
                 )
                 failed.append(name)
 
-        # Fresh instances start with empty timers (re-entry / stop re-arm)
-        self.carry_strategy_timers(self.strategy_engine.get_strategies(), new_list)
+        # Fresh instances start with empty timers (re-entry / stop re-arm):
+        # first from the instance of the same name, then symbol by symbol
+        # (a renamed strategy, or one that was dropped and is back)
+        previous = list(self.strategy_engine.get_strategies())
+        self.carry_strategy_timers(previous, new_list)
+        self.rehome_strategy_timers(previous, new_list)
 
         # Atomic swap
         self.strategy_engine._strategies = new_list
@@ -404,6 +417,7 @@ class TradingBot(
         self.dashboard.strategy_names = new_names
         self.dashboard.strategy_instances = new_list
         self.restore_strategy_state_from_positions()
+        self._apply_parked_state(previous, new_list)
 
         logger.info(
             f"Strategies reloaded: {len(new_list)} active"
@@ -420,6 +434,36 @@ class TradingBot(
                     f"이전 설정으로 계속 매매하며 자동으로 다시 시도합니다."
                 ),
             )
+
+    def _apply_parked_state(self, previous: list, current: list) -> None:
+        """Give a rebuilt instance the ladder state its symbols had when
+        they were last switched off.
+
+        A strategy whose only symbol is switched off has no instance at
+        all, and the ticks in between write zeros into the saved row. When
+        the symbol came back the new instance read those zeros: spent sell
+        and stop rungs fired again. The parked state is used only while the
+        broker still shows the same quantity, like a symbol returning to a
+        running instance (see _state_for_added_symbol).
+        """
+        parked_states = getattr(self, "_parked_symbol_state", None)
+        if not parked_states:
+            return
+        was_running = {id(s) for s in previous}
+        for strategy in current:
+            if id(strategy) in was_running:
+                continue
+            for symbol in list(strategy.symbols):
+                if symbol not in parked_states:
+                    continue
+                state = self._state_for_added_symbol(symbol, {})
+                if state is parked_states.get(symbol):
+                    if apply_position_record(strategy, symbol, state):
+                        logger.info(
+                            f"[{symbol}] Ladder state restored from before "
+                            f"it was switched off"
+                        )
+                parked_states.pop(symbol, None)
 
     def _strategy_unchanged(
         self, strategy, cfg: dict,
@@ -520,7 +564,30 @@ class TradingBot(
         prev = self._last_session
         self._last_session = current
 
-        if prev is None or prev == current:
+        if prev is None:
+            # First tick of this process. Orders taken over from the last
+            # one were priced for whatever session it placed them in; if
+            # that session is over they are as stale as after a transition
+            # this process watched, and nothing else would re-price them.
+            if current != Session.CLOSED and self.order_manager:
+                now = datetime.now()
+
+                def from_an_earlier_session(order) -> bool:
+                    placed = order.created_at
+                    return (
+                        placed is None
+                        or placed.date() != now.date()
+                        or get_current_session(placed) != current
+                    )
+
+                try:
+                    await self.order_manager.cancel_stale_unfilled_orders(
+                        only=from_an_earlier_session,
+                    )
+                except Exception as e:
+                    logger.warning(f"Stale order cancel failed: {e}")
+            return
+        if prev == current:
             return
 
         if prev == Session.REGULAR and current == Session.AFTER:
@@ -765,7 +832,14 @@ class TradingBot(
         if self.strategy_engine:
             await self.strategy_engine.stop()
 
-        await self.event_bus.stop()
+        # Finish what the cancels above produced before the bus goes away.
+        # It used to be cut off mid-handler: an order partly filled when the
+        # bot stopped was cancelled for the rest and its filled shares never
+        # reached the trade history (no fill row, no realized P&L).
+        await self.event_bus.stop(drain={
+            EventType.ORDER_FILLED, EventType.ORDER_PARTIAL_FILLED,
+            EventType.ORDER_CANCELLED, EventType.ORDER_REJECTED,
+        })
 
         # Orders cancelled or filled while stopping have been handled by
         # now: save the ladder stages and timers as they finally stand

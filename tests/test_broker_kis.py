@@ -95,8 +95,13 @@ class TestReconcileOpenOrders:
     @pytest.mark.asyncio
     async def test_historical_fill_returned_not_emitted(self):
         broker = _make_broker(hts_id="")
-        broker._query_overseas_fill = AsyncMock(return_value=True)
         order = _open_order("O1")
+
+        async def filled(o):
+            o.filled_quantity, o.status = o.quantity, OrderStatus.FILLED
+            return True
+
+        broker._query_overseas_fill = filled
 
         changed = await broker.reconcile_open_orders([order])
 
@@ -105,6 +110,36 @@ class TestReconcileOpenOrders:
         # (sync_positions restores the position — replay would double-count).
         assert "O1" not in broker._orders
         broker.event_bus.publish.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_partly_filled_while_down_is_still_tracked(self):
+        """It advanced, so it is reported — and it is still open, so the
+        poller has to keep watching it. Left out, the order manager held a
+        guard for an order nothing could ever close."""
+        broker = _make_broker(hts_id="")
+        order = _open_order("O4")
+
+        async def partial(o):
+            o.filled_quantity, o.status = 1, OrderStatus.PARTIAL_FILLED
+            return True
+
+        broker._query_overseas_fill = partial
+
+        changed = await broker.reconcile_open_orders([order])
+
+        assert changed == [order]
+        assert broker._orders["O4"] is order
+
+    @pytest.mark.asyncio
+    async def test_failed_query_still_tracks_the_order(self):
+        broker = _make_broker(hts_id="")
+        broker._query_overseas_fill = AsyncMock(side_effect=TimeoutError("kis"))
+        order = _open_order("O5")
+
+        changed = await broker.reconcile_open_orders([order])
+
+        assert changed == []
+        assert broker._orders["O5"] is order
 
     @pytest.mark.asyncio
     async def test_still_open_registered_for_live_poller(self):

@@ -448,14 +448,27 @@ class Storage:
             session.add(fill_model)
             await session.commit()
 
-    async def get_fills_signature(self) -> tuple[int, int]:
-        """(row count, newest id) of the fills table — cheap, and different
-        whenever a fill has been added or removed."""
+    async def get_fills_signature(self) -> tuple:
+        """A cheap fingerprint of the fills table, different whenever a
+        fill has been added, removed or corrected.
+
+        Row count and newest id catch what the bot does (it only inserts).
+        The sums catch a row edited by hand — a P&L fixed in SQL — and a
+        newest row deleted and re-inserted under the same id (SQLite reuses
+        it), which the first two alone could not see.
+        """
         async with self.async_session() as session:
             row = (await session.execute(
-                select(func.count(FillModel.id), func.max(FillModel.id))
+                select(
+                    func.count(FillModel.id), func.max(FillModel.id),
+                    func.sum(FillModel.quantity), func.sum(FillModel.price),
+                    func.sum(FillModel.pnl),
+                )
             )).one()
-            return int(row[0] or 0), int(row[1] or 0)
+            return (
+                int(row[0] or 0), int(row[1] or 0),
+                str(row[2] or 0), str(row[3] or 0), str(row[4] or 0),
+            )
 
     async def get_all_fills(self) -> list[Fill]:
         """Get all fills for performance calculation"""

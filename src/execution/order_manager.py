@@ -84,6 +84,7 @@ class OrderManager:
         # short. Without it the unfilled stage re-fired every minute (the
         # dedup window) and was rejected again each time.
         self._buy_backoff: dict[str, datetime] = {}
+        self._stopping = False
 
     async def start(self) -> None:
         """Start order manager"""
@@ -96,6 +97,9 @@ class OrderManager:
 
     async def stop(self) -> None:
         """Stop order manager"""
+        # No new orders from here on: a signal still in the queue would
+        # otherwise be submitted behind the cancels and left open
+        self._stopping = True
         await self.cancel_all_orders()
         logger.info("Order manager stopped")
 
@@ -150,6 +154,10 @@ class OrderManager:
 
         def note(outcome: str, detail: str, **kw) -> None:
             decisions.record(signal.symbol, outcome, action, detail, **kw)
+
+        if getattr(self, "_stopping", False):
+            logger.info(f"[STOPPING] Signal ignored: {signal.signal_type.name} {signal.symbol}")
+            return
 
         # Check if trading is enabled (warmup check)
         if not await self._is_trading_enabled():
@@ -631,7 +639,7 @@ class OrderManager:
                 cancelled += 1
         return cancelled
 
-    async def cancel_stale_unfilled_orders(self) -> int:
+    async def cancel_stale_unfilled_orders(self, only=None) -> int:
         """Cancel still-open, zero-fill orders (stop-loss, staged sell, buy).
 
         Called on session transitions: an order that didn't fill in the
@@ -640,10 +648,13 @@ class OrderManager:
         price next tick (stage counters and position resets are all
         fill-driven, so an unfilled order never buried a stage or
         dropped a position). A partially-filled order is left alone.
+        ``only`` narrows it to the orders it returns True for.
         """
         cancelled = 0
         for order_id, order in list(self._active_orders.items()):
             if (order.filled_quantity or 0) > 0:
+                continue
+            if only is not None and not only(order):
                 continue
             if await self.cancel_order(order_id):
                 cancelled += 1

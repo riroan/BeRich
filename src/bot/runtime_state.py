@@ -37,6 +37,11 @@ SAVE_INTERVAL = 30
 STRATEGY_TIMERS = ("_last_exit_time", "_last_stop_exit_time", "_last_sl_time")
 # Suppressed alerts older than this are not worth carrying over
 THROTTLE_MAX_AGE = timedelta(days=1)
+# Timers of symbols no running strategy trades right now are kept under this
+# key in the saved document. Parentheses cannot occur in a config name.
+PARKED_KEY = "(parked)"
+# ... and dropped once they are too old to gate anything
+PARKED_MAX_AGE = timedelta(days=30)
 
 
 def _dict_attr(obj: Any, name: str) -> dict:
@@ -75,6 +80,65 @@ class RuntimeStateMixin:
     _runtime_state_saved: str | None = None
     _runtime_state_task: asyncio.Task | None = None
 
+    # ---------- timers of symbols between strategies ----------
+
+    def _parked_timer_map(self) -> dict[str, dict[str, datetime]]:
+        """{timer attribute: {symbol: when}} for symbols whose strategy
+        instance went away or let them go. Timers used to live only inside
+        the instance: renaming a strategy, or switching its only symbol off
+        and on, built a new one with no memory that the symbol had just been
+        stopped out (re-entry wait gone) or had just used a stop rung (the
+        loss ladder re-armed on the next tick)."""
+        parked = self.__dict__.get("_parked_timers")
+        if parked is None:
+            parked = self.__dict__["_parked_timers"] = {}
+        return parked
+
+    def park_symbol_timers(self, strategy: Any, symbol: str) -> None:
+        """Take a symbol's timers out of a strategy that lets it go. They
+        leave the instance, so a copy cannot go stale there and win over a
+        newer one when the symbol comes back."""
+        parked = self._parked_timer_map()
+        for attr in STRATEGY_TIMERS:
+            when = _dict_attr(strategy, attr).pop(symbol, None)
+            if isinstance(when, datetime):
+                known = parked.setdefault(attr, {}).get(symbol)
+                if known is None or when > known:
+                    parked[attr][symbol] = when
+
+    def unpark_symbol_timers(self, strategy: Any, symbol: str) -> None:
+        """Hand a symbol's parked timers to the strategy that now trades it.
+        Where the strategy has one of its own, the later of the two stands."""
+        parked = self._parked_timer_map()
+        for attr in STRATEGY_TIMERS:
+            when = parked.get(attr, {}).pop(symbol, None)
+            target = getattr(strategy, attr, None)
+            if when is None or not isinstance(target, dict):
+                continue
+            own = target.get(symbol)
+            if not isinstance(own, datetime) or when > own:
+                target[symbol] = when
+
+    def rehome_strategy_timers(self, old: list, new: list) -> None:
+        """Hot reload: no symbol's timers are lost with its old instance.
+
+        carry_strategy_timers matches instances by config name; this goes
+        by symbol, which also covers a renamed strategy and one that was
+        dropped (no enabled symbols) and comes back later.
+        """
+        kept = {id(s) for s in new}
+        for strategy in old:
+            if id(strategy) in kept:
+                continue
+            symbols: set[str] = set()
+            for attr in STRATEGY_TIMERS:
+                symbols.update(_dict_attr(strategy, attr))
+            for symbol in symbols:
+                self.park_symbol_timers(strategy, symbol)
+        for strategy in new:
+            for symbol in list(getattr(strategy, "symbols", [])):
+                self.unpark_symbol_timers(strategy, symbol)
+
     # ---------- collect / apply ----------
 
     def collect_runtime_state(self) -> dict:
@@ -90,6 +154,17 @@ class RuntimeStateMixin:
             }
             if timers:
                 strategies[_timer_key(strategy)] = timers
+
+        parked = {
+            attr: {
+                sym: _iso(when) for sym, when in by_symbol.items()
+                if now - when < PARKED_MAX_AGE
+            }
+            for attr, by_symbol in self._parked_timer_map().items()
+        }
+        parked = {attr: values for attr, values in parked.items() if values}
+        if parked:
+            strategies[PARKED_KEY] = parked
 
         throttle = [
             {
@@ -136,15 +211,17 @@ class RuntimeStateMixin:
         decisions.restore(state.get("decisions") or [])
 
     def apply_strategy_timers(self, timers_by_name: dict) -> None:
-        for strategy in (
+        strategies = (
             self.strategy_engine.get_strategies() if self.strategy_engine else []
-        ):
+        )
+        claimed: set[str] = set()
+        for strategy in strategies:
             # Documents saved before the key change used the class name
-            timers = (
-                timers_by_name.get(_timer_key(strategy))
-                or timers_by_name.get(strategy.name)
-                or {}
-            )
+            key = _timer_key(strategy)
+            if key not in timers_by_name and strategy.name in timers_by_name:
+                key = strategy.name
+            claimed.add(key)
+            timers = timers_by_name.get(key) or {}
             for attr in STRATEGY_TIMERS:
                 target = getattr(strategy, attr, None)
                 if target is None:
@@ -152,6 +229,25 @@ class RuntimeStateMixin:
                 for sym, value in (timers.get(attr) or {}).items():
                     if sym in strategy.symbols and (when := _parse(value)):
                         target.setdefault(sym, when)
+
+        # Entries no running strategy claims: the parked ones, and those
+        # saved under a name that no longer exists (renamed, switched off,
+        # deleted). They go by symbol to whoever trades it now, or wait.
+        parked = self._parked_timer_map()
+        for name, timers in timers_by_name.items():
+            if name in claimed or not isinstance(timers, dict):
+                continue
+            for attr in STRATEGY_TIMERS:
+                for sym, value in (timers.get(attr) or {}).items():
+                    when = _parse(value)
+                    if when is None:
+                        continue
+                    known = parked.setdefault(attr, {}).get(sym)
+                    if known is None or when > known:
+                        parked[attr][sym] = when
+        for strategy in strategies:
+            for symbol in list(getattr(strategy, "symbols", [])):
+                self.unpark_symbol_timers(strategy, symbol)
 
     @staticmethod
     def carry_strategy_timers(old: list, new: list) -> None:

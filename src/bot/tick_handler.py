@@ -121,6 +121,9 @@ class TickHandlerMixin:
                         # forget it so stale counters cannot resurface.
                         if (state := held.get(symbol)) is not None:
                             self._parked_symbol_state[symbol] = state
+                        # Re-entry and re-arm timers outlive the position,
+                        # so they are kept for a flat symbol as well
+                        self.park_symbol_timers(strategy, symbol)
                         clear_symbol_state(strategy, symbol)
                         self.dashboard.rsi_values.pop(symbol, None)
                         self.dashboard.rsi_prices.pop(symbol, None)
@@ -133,6 +136,7 @@ class TickHandlerMixin:
                                 f"[{symbol}] Position state carried into {name}"
                             )
                         self._parked_symbol_state.pop(symbol, None)
+                        self.unpark_symbol_timers(strategy, symbol)
 
                     logger.info(
                         f"[{name}] Symbols synced: "
@@ -152,15 +156,22 @@ class TickHandlerMixin:
         shows the same quantity, since anything else means it was traded in
         between. Otherwise the broker-backed dashboard record.
         """
-        if (state := held.get(symbol)) is not None:
-            return state
         record = self.dashboard.positions.get(symbol)
+        def with_basis(state):
+            if state.avg_price is None and record is not None:
+                # The instance it comes from keeps no cost basis (HA flip,
+                # momentum); the broker-backed record has the real one
+                state.avg_price = getattr(record, "avg_price", None)
+            return state
+
+        if (state := held.get(symbol)) is not None:
+            return with_basis(state)
         parked = self._parked_symbol_state.get(symbol)
         if (
             parked is not None and record is not None
             and int(record.quantity) == int(parked.quantity)
         ):
-            return parked
+            return with_basis(parked)
         return record
 
     async def _load_missing_history(self: "TradingBot") -> None:
@@ -246,6 +257,15 @@ class TickHandlerMixin:
             f"running {sorted(running)}) — reloading"
         )
         await self.reload_strategies()
+        # The wait above is for a reload that did not get there. One that
+        # did leaves the next edit free to apply at once: a strategy's only
+        # symbol switched off and back on used to sit out up to five
+        # minutes, trading nothing, behind the reload that had dropped it.
+        running = {
+            s.name_with_market for s in self.strategy_engine.get_strategies()
+        }
+        if running == wanted and not self._reload_retry_pending:
+            self._reload_not_before = datetime.min
 
     async def _process_symbol_tick(self: "TradingBot", strategy, symbol: str) -> None:
         """Process tick for a single symbol"""

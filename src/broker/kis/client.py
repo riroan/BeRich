@@ -1242,7 +1242,14 @@ class KISBroker:
 
     async def _poll_overseas_order(self, order: Order) -> None:
         """Live poll: query one open order and emit ORDER_* on change"""
-        if await self._query_overseas_fill(order):
+        try:
+            advanced = await self._query_overseas_fill(order)
+        except Exception:
+            # A query that keeps failing must not keep a dead order alive
+            if not self._is_expired(order):
+                raise
+            advanced = False
+        if advanced:
             logger.info(
                 f"[POLL] Order {order.order_id} → {order.status.value} "
                 f"(filled {order.filled_quantity}/{order.quantity} "
@@ -1275,10 +1282,11 @@ class KISBroker:
         live poller set so this session keeps tracking them.
         """
         changed: list[Order] = []
+        still_open = (OrderStatus.SUBMITTED, OrderStatus.PARTIAL_FILLED)
         for order in orders:
+            if order.market == Market.KRX:
+                continue  # domestic polling not implemented
             try:
-                if order.market == Market.KRX:
-                    continue  # domestic polling not implemented
                 if await self._query_overseas_fill(order):
                     changed.append(order)
                 elif self._is_expired(order):
@@ -1287,12 +1295,19 @@ class KISBroker:
                     # poller set. Fills win — the query above ran first.
                     order.status = OrderStatus.CANCELLED
                     changed.append(order)
-                elif order.order_id:
-                    self._orders[order.order_id] = order
             except Exception as e:
                 logger.warning(
                     f"Reconcile failed for {order.order_id}: {e!r}",
                 )
+            # Every order that is still open is tracked from here on,
+            # whatever the query said. Two kinds used to be left out — one
+            # that had partly filled while the bot was down, and one whose
+            # query failed — while the order manager took both over: never
+            # polled, impossible to cancel, they blocked every later signal
+            # on that side of the symbol (stop losses included) until the
+            # next restart.
+            if order.order_id and order.status in still_open:
+                self._orders[order.order_id] = order
         if changed:
             logger.info(
                 f"Reconciled {len(changed)} stale order(s) to terminal "

@@ -46,11 +46,13 @@ class Event:
 class EventBus:
     """Async event bus with pub/sub pattern"""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._subscribers: dict[EventType, list[Callable]] = {}
         self._queue: asyncio.Queue = asyncio.Queue()
         self._running = False
         self._task: asyncio.Task | None = None
+        # An event taken off the queue just as the bus was told to stop
+        self._held: Event | None = None
 
     def subscribe(self, event_type: EventType, handler: Callable) -> None:
         """Subscribe to an event type"""
@@ -74,22 +76,60 @@ class EventBus:
         self._task = asyncio.create_task(self._process_loop())
         logger.info("EventBus started")
 
-    async def stop(self) -> None:
-        """Stop the event processing loop"""
+    # Longest a stop waits for handlers that are still running
+    STOP_TIMEOUT = 15.0
+
+    async def stop(self, drain: set[EventType] | None = None) -> None:
+        """Stop the event processing loop.
+
+        With ``drain``, the handler in progress is allowed to finish and
+        queued events of those types are still delivered; everything else
+        in the queue is dropped. Without it the loop is cut off at once,
+        as before.
+        """
         self._running = False
-        if self._task:
-            self._task.cancel()
+        task, self._task = self._task, None
+        if task:
+            if drain:
+                # The loop notices _running within its one-second poll, or
+                # as soon as the handler it is in returns
+                try:
+                    await asyncio.wait_for(asyncio.shield(task), self.STOP_TIMEOUT)
+                except asyncio.TimeoutError:
+                    logger.warning("EventBus: a handler did not finish in time")
+                except asyncio.CancelledError:
+                    pass
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        if drain:
             try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+                await asyncio.wait_for(self._drain(drain), self.STOP_TIMEOUT)
+            except asyncio.TimeoutError:
+                logger.warning("EventBus: drain did not finish in time")
         logger.info("EventBus stopped")
+
+    async def _drain(self, wanted: set[EventType]) -> None:
+        held, self._held = self._held, None
+        if held is not None and held.event_type in wanted:
+            await self._dispatch(held)
+        while not self._queue.empty():
+            event = self._queue.get_nowait()
+            if event.event_type in wanted:
+                await self._dispatch(event)
 
     async def _process_loop(self) -> None:
         """Main event processing loop"""
         while self._running:
             try:
                 event = await asyncio.wait_for(self._queue.get(), timeout=1.0)
+                if not self._running:
+                    # Stopping: stop() decides what is still delivered
+                    self._held = event
+                    break
                 await self._dispatch(event)
             except asyncio.TimeoutError:
                 continue

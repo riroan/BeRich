@@ -37,6 +37,13 @@ def _parse(value: Any) -> datetime | None:
     return None
 
 
+def _positive(value: Any) -> bool:
+    try:
+        return value is not None and Decimal(str(value)) > 0
+    except (ArithmeticError, ValueError):
+        return False
+
+
 def snapshot_symbol_state(strategy: Any, symbol: str) -> SimpleNamespace | None:
     """What ``strategy`` knows about a symbol it holds, shaped like a stored
     position record so ``apply_position_record`` can take either. None when
@@ -49,9 +56,13 @@ def snapshot_symbol_state(strategy: Any, symbol: str) -> SimpleNamespace | None:
         attr: int(getattr(strategy, attr, {}).get(symbol, 0) or 0)
         for attr in _STAGE_ATTRS
     }
+    # None, not 0, when this strategy keeps no cost basis (HA flip, momentum):
+    # a zero handed to an RSI strategy reads as "no loss, ever" — no stop
+    # loss, averaging down inside the stop zone, a division by zero on sells
+    basis = getattr(strategy, "_entry_prices", {}).get(symbol)
     return SimpleNamespace(
         quantity=quantity,
-        avg_price=getattr(strategy, "_entry_prices", {}).get(symbol, Decimal("0")),
+        avg_price=basis if _positive(basis) else None,
         market=market.value.upper() if market is not None else "",
         buy_stage=stages["_buy_stages"],
         sell_stage=stages["_sell_stages"],
@@ -87,7 +98,12 @@ def apply_position_record(strategy: Any, symbol: str, record: Any) -> bool:
 
     strategy._positions[symbol] = int(record.quantity)
     if hasattr(strategy, "_entry_prices"):
-        strategy._entry_prices[symbol] = Decimal(str(record.avg_price))
+        basis = getattr(record, "avg_price", None)
+        if _positive(basis):
+            strategy._entry_prices[symbol] = Decimal(str(basis))
+        elif not _positive(strategy._entry_prices.get(symbol)):
+            # An unknown basis is left unknown rather than stored as zero
+            strategy._entry_prices.pop(symbol, None)
 
     if hasattr(strategy, "_buy_stages"):
         # Holding shares means at least the first buy rung was used
@@ -113,11 +129,20 @@ def apply_position_record(strategy: Any, symbol: str, record: Any) -> bool:
 
 def clear_symbol_state(strategy: Any, symbol: str) -> None:
     """Forget a symbol the strategy no longer trades, so stale counters
-    cannot resurface if it is added back later."""
+    cannot resurface if it is added back later.
+
+    Its price history goes too. A symbol switched back on weeks later used
+    to keep the bars it had when it left: RSI was then computed across the
+    hole, one huge "daily" move, until the next restart. With the bars gone
+    it counts as having no history and is fetched fresh when it returns.
+    """
     for attr in ("_positions", "_entry_prices", *_STAGE_ATTRS, *_TIME_ATTRS):
         target = getattr(strategy, attr, None)
         if isinstance(target, dict):
             target.pop(symbol, None)
+    forget = getattr(strategy, "forget_history", None)
+    if callable(forget):
+        forget(symbol)
 
 
 def stage_fields(strategy: Any, symbol: str) -> dict | None:
@@ -194,20 +219,34 @@ def mark_stage_used(
         return False
     if not hasattr(strategy, "_buy_stages"):
         return False
-    if int(getattr(strategy, "_positions", {}).get(symbol, 0) or 0) <= 0:
-        return False  # flat now: the reset already cleared the ladders
     now = datetime.now()
     reason = str(metadata.get("reason", ""))
+    if int(getattr(strategy, "_positions", {}).get(symbol, 0) or 0) <= 0:
+        # Flat now: the reset already cleared the ladders. What the live
+        # fill would also have done is start the re-entry clocks — without
+        # them a stop-out that completed during a restart was bought back
+        # on the first tick instead of waiting stop_loss_reentry_days.
+        if side != "sell" or not hasattr(strategy, "_last_exit_time"):
+            return False
+        strategy._last_exit_time[symbol] = now
+        stop_exits = getattr(strategy, "_last_stop_exit_time", None)
+        if isinstance(stop_exits, dict):
+            if reason == "stop_loss":
+                stop_exits[symbol] = now
+            else:
+                stop_exits.pop(symbol, None)
+        return True
 
     def advance(stages_attr: str, clock_attr: str | None) -> bool:
+        # Set, not max, and the clock always restarts — exactly what the
+        # live fill does. After a cooldown the ladder starts over, so the
+        # missed fill can be rung 1 while the saved counter still says 3:
+        # keeping the 3 and its old clock sent rung 1 out a second time.
         stages = getattr(strategy, stages_attr)
         before = int(stages.get(symbol, 0) or 0)
-        stages[symbol] = max(before, stage)
+        stages[symbol] = stage
         if clock_attr is not None:
-            clock = getattr(strategy, clock_attr)
-            # Only a counter that moved restarts its cooldown clock
-            if stages[symbol] != before or symbol not in clock:
-                clock[symbol] = now
+            getattr(strategy, clock_attr)[symbol] = now
         return stages[symbol] != before
 
     if side == "buy":
