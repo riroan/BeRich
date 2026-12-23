@@ -3,7 +3,7 @@
 {% block title %}BeRich Dashboard{% endblock %}
 
 {% block content %}
-        {# Today's change: balance against the value at the day's 07:00 KST rollover #}
+        {# Today's change: balance against the value at midnight KST (the calendar day's P&L) #}
         {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}
         {% set day_cls = '' if day_change is none or day_change == 0 else ('positive' if day_change > 0 else 'negative') %}
         <!-- 1a. Mobile hero summary (shown ≤768px) -->

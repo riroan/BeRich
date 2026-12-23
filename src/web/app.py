@@ -386,13 +386,15 @@ def _parse_flow_ts(value: Any) -> datetime | None:
     return ts.replace(tzinfo=None)
 
 
-# The account's "day" rolls over when the US after-hours session closes
-# (07:00 KST), the same boundary the daily briefing reports on.
-DAY_ROLLOVER = dtime(7, 0)
+# The dashboard's "today" starts at midnight KST: it shows the calendar
+# day's profit and loss. It used to start at 07:00 (the after-hours close),
+# which wiped last night's session from the figure for the whole daytime.
+# The daily briefing keeps its own 07:10 window; this is only "today".
+DAY_ROLLOVER = dtime(0, 0)
 
 
 def day_boundary(now: datetime | None = None) -> datetime:
-    """The most recent 07:00 KST rollover."""
+    """The start of the current day for the dashboard's "today" figure."""
     now = now or datetime.now()
     boundary = datetime.combine(now.date(), DAY_ROLLOVER)
     if now < boundary:
@@ -407,9 +409,10 @@ def day_start_equity(
 ) -> float | None:
     """Account value at the start of the current trading day.
 
-    The last equity snapshot at or before the most recent 07:00 KST, plus
-    any deposits/withdrawals made since, so that "today's change" is P&L
-    only. None when no snapshot is old enough to serve as the baseline.
+    The last equity snapshot at or before the day's start (midnight KST,
+    see DAY_ROLLOVER), plus any deposits/withdrawals made since, so that
+    "today's change" is P&L only. None when no snapshot is old enough to
+    serve as the baseline.
     """
     boundary = day_boundary(now)
 

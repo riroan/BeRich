@@ -257,7 +257,7 @@ class DashboardWebSocket {
         }
 
         // Today's change: live balance against the day-start value the
-        // server rendered (07:00 KST rollover, deposits excluded)
+        // server rendered (the value at midnight KST, deposits excluded)
         const base = parseFloat((document.getElementById('day-base') || {dataset: {}}).dataset.dayBase);
         if (Number.isFinite(base) && base > 0 && data.balance_usd !== undefined) {
             const change = data.balance_usd - base;
@@ -726,9 +726,20 @@ document.addEventListener('visibilitychange', () => {
 // Restored from the back/forward cache: no visibilitychange is fired
 window.addEventListener('pageshow', (e) => { if (e.persisted) onResume(); });
 
+// "today" is measured from the value at midnight KST, which the server
+// writes into the page. A dashboard left open across midnight would keep
+// counting from yesterday's value, so it reloads itself just after.
+function reloadAtKstMidnight() {
+    if (!document.getElementById('day-base')) return;
+    const DAY = 24 * 60 * 60 * 1000;
+    const kstNow = Date.now() + 9 * 60 * 60 * 1000;
+    setTimeout(() => window.location.reload(), DAY - (kstNow % DAY) + 5000);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     dashboardWS = new DashboardWebSocket();
     dashboardWS.connect();
+    reloadAtKstMidnight();
     initPositionRowLinks();
     initSwipeNav();
     initChartTheme();
