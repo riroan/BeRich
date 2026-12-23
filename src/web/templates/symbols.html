@@ -112,6 +112,7 @@
         <!-- Mobile FAB + backdrop for the add-symbol bottom sheet -->
         <div class="sheet-backdrop" id="add-backdrop" onclick="closeAddSheet()"></div>
         <div class="sheet-backdrop" id="edit-backdrop" onclick="closeSymEdit()"></div>
+        <div class="page-toast" id="symbol-toast" role="status" aria-live="polite"></div>
 
 
         {% if not symbols %}
@@ -156,11 +157,27 @@
 
         document.querySelectorAll('.sym-row input[type="number"]').forEach(refreshShares);
 
+        // The status line lives in the Add form. A row edit happens somewhere
+        // else — further down the page, or in the phone's edit sheet while the
+        // Add form is off screen — so its result (a refused weight snapping
+        // back, say) was written where nobody could see it. When the line is
+        // out of view the message is also shown as a toast.
+        let symbolToastTimer = null;
         function setSymbolStatus(message, type = '') {
             const status = document.getElementById('symbol-form-status');
             if (!status) return;
             status.textContent = message;
             status.className = `form-status ${type}`;
+            const toast = document.getElementById('symbol-toast');
+            if (!toast || !message) return;
+            const r = status.getBoundingClientRect();
+            const inView = r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight
+                && status.contains(document.elementFromPoint(r.left + 4, r.top + r.height / 2));
+            if (inView) return;
+            toast.textContent = message;
+            toast.className = `page-toast show ${type}`;
+            clearTimeout(symbolToastTimer);
+            symbolToastTimer = setTimeout(() => toast.classList.remove('show'), type === 'error' ? 6000 : 2500);
         }
 
         // The Market box opened on the first option (KRX) whatever the
@@ -316,13 +333,20 @@
             document.getElementById('add-backdrop').classList.remove('show');
         }
 
+        const weightSaveSeq = new Map();
         async function updateWeight(id, symbol, weight, keepalive = false) {
             const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
             const input = row && row.querySelector('.sym-controls input[type="number"]');
+            const key = id + '|' + symbol;
+            const seq = (weightSaveSeq.get(key) || 0) + 1;
+            weightSaveSeq.set(key, seq);
             // Back to the last saved weight when the server says no, so the
-            // page never shows a value that is not the stored one
+            // page never shows a value that is not the stored one — unless a
+            // newer edit of this row is waiting or on its way: its answer
+            // decides what the field shows, not this older one.
             const revert = () => {
                 if (!input) return;
+                if (weightSaveSeq.get(key) !== seq || pendingWeightSaves.has(key)) return;
                 input.value = input.defaultValue;
                 refreshShares(input);
                 refreshSummary(row);
@@ -340,7 +364,8 @@
                     revert();
                     return;
                 }
-                if (input) input.defaultValue = input.value;
+                // What this request stored, not what the field shows by now
+                if (input) input.defaultValue = String(weight);
                 setSymbolStatus(`${symbol} weight updated.`, 'success');
             } catch (e) {
                 setSymbolStatus('Error: ' + e.message, 'error');

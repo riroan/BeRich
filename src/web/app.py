@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.exc import IntegrityError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -2020,6 +2021,7 @@ def create_app() -> FastAPI:
             "total_pnl": float(dashboard_state.total_pnl),
             # Account value at the start of the trading day (None if unknown)
             "day_base_usd": day_base,
+            "day_key": day_boundary().date().isoformat(),
             # RSI with price info
             "rsi_values": dict(dashboard_state.rsi_values),
             "rsi_with_prices": {
@@ -3460,15 +3462,24 @@ def create_app() -> FastAPI:
                 "SYMB": symbol,
             }
 
-        async with aiohttp.ClientSession() as session:
-            # Refreshes if the shared token has expired (24h TTL)
-            await auth.ensure_authenticated(session)
-            async with session.get(
-                f"{base_url}{endpoint}",
-                headers=auth.get_headers(tr_id),
-                params=params,
-            ) as resp:
-                data = await resp.json()
+        # aiohttp's default allows five minutes; the form is waiting
+        timeout = aiohttp.ClientTimeout(total=15)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                # Refreshes if the shared token has expired (24h TTL)
+                await auth.ensure_authenticated(session)
+                async with session.get(
+                    f"{base_url}{endpoint}",
+                    headers=auth.get_headers(tr_id),
+                    params=params,
+                ) as resp:
+                    data = await resp.json()
+        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+            logger.warning(f"Symbol check for {symbol} failed: {e!r}")
+            return {
+                "valid": False,
+                "error": "the broker did not answer, try again",
+            }
 
         if data.get("rt_cd") != "0":
             return {
@@ -3504,7 +3515,6 @@ def create_app() -> FastAPI:
         return None
 
     @app.post("/api/symbols")
-    @_one_config_write_at_a_time
     async def add_symbol(body: WatchedSymbolCreate):
         """Add a symbol to a strategy config's symbols list"""
         if body.max_weight < 1 or body.max_weight > 100:
@@ -3533,13 +3543,9 @@ def create_app() -> FastAPI:
             )
         body.symbol = symbol_upper
 
-        storage = await _get_web_storage()
-        if not storage:
-            raise HTTPException(
-                status_code=503, detail="Storage not available",
-            )
-
-        # Validate symbol via KIS API
+        # Validate symbol via KIS API — before, not inside, the config
+        # lock: while KIS was slow to answer, every other edit (weights,
+        # switches, sectors, a Settings save) waited behind this request.
         if dashboard_state.kis_config and dashboard_state.kis_auth:
             validation = await _validate_symbol_kis(
                 symbol=body.symbol.upper(),
@@ -3555,6 +3561,16 @@ def create_app() -> FastAPI:
                         f"{validation['error']}"
                     ),
                 )
+
+        return await _store_new_symbol(body)
+
+    @_one_config_write_at_a_time
+    async def _store_new_symbol(body: WatchedSymbolCreate):
+        storage = await _get_web_storage()
+        if not storage:
+            raise HTTPException(
+                status_code=503, detail="Storage not available",
+            )
 
         try:
             config = await storage.get_strategy_config(body.strategy_name)
@@ -4480,14 +4496,15 @@ def create_app() -> FastAPI:
                     enabled=body.enabled,
                 )
             )
-        except Exception as e:
-            if "UNIQUE" in str(e):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Strategy '{body.name}' "
-                    f"already exists",
-                )
-            raise
+        except IntegrityError:
+            # The name is the table's unique key. This used to look for
+            # SQLite's wording ("UNIQUE") in the message; MySQL says
+            # "Duplicate entry", so in production it was a 500.
+            raise HTTPException(
+                status_code=400,
+                detail=f"Strategy '{body.name}' "
+                f"already exists",
+            )
         finally:
             await storage.close()
 
@@ -4849,6 +4866,9 @@ def get_dashboard_snapshot() -> dict:
     dashboard_state.update_market_status()
 
     return {
+        # The day "today" is measured over, by the server's clock: an open
+        # dashboard reloads when this moves on (see script.js)
+        "day": day_boundary().date().isoformat(),
         "balance_krw": float(dashboard_state.balance_krw),
         "balance_usd": float(dashboard_state.balance_usd),
         "cash_krw": float(dashboard_state.cash_krw),

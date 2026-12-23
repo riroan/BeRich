@@ -60,9 +60,16 @@
         @media (max-width: 768px) {
             .pb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
             .pb-grid .pb-wide { grid-column: 1 / -1; }
-            /* Sized for iOS, where form text is 16px: the market needs the most room */
-            .pb-row, .pb-row-head { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, .6fr) 36px; }
+            /* Sized for iOS, where form text is 16px. The market and the
+               weight get what their text needs ("NASDAQ", "12.5") and the
+               symbol takes the rest. As shares of the row the weight came
+               out 43px wide at 320px — "33.3" was cut, and "12.5" too once
+               a browser drew spin buttons in it. */
+            .pb-row, .pb-row-head { grid-template-columns: minmax(0, 1fr) 96px 50px 36px; }
             .pb-rows input, .pb-rows select { padding-left: 6px; padding-right: 6px; }
+            .pb-row .pb-weight { -moz-appearance: textfield; appearance: textfield; }
+            .pb-row .pb-weight::-webkit-inner-spin-button,
+            .pb-row .pb-weight::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
             .pb-row .pb-strategy { grid-column: 1 / -1; grid-row: 2; }
             .pb-row .pb-remove { width: 36px; grid-column: 4; grid-row: 1; height: 100%; }
             .pb-row-head span:nth-child(4) { display: none; }

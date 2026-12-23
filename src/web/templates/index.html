@@ -7,7 +7,7 @@
         {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}
         {% set day_cls = '' if day_change is none or day_change == 0 else ('positive' if day_change > 0 else 'negative') %}
         <!-- 1a. Mobile hero summary (shown ≤768px) -->
-        <div class="mobile-hero" id="day-base" data-day-base="{{ day_base_usd if day_base_usd else '' }}">
+        <div class="mobile-hero" id="day-base" data-day-base="{{ day_base_usd if day_base_usd else '' }}" data-day="{{ day_key }}">
             <div class="hero-label">Total Balance</div>
             <div class="hero-balance" id="hero-balance">${{ "{:,.2f}".format(balance_usd) }}</div>
             <div class="hero-day {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}>

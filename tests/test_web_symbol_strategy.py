@@ -286,3 +286,98 @@ def test_concurrent_edits_to_one_strategy_are_all_kept(tmp_path, monkeypatch):
                 assert saved == wanted
 
     asyncio.run(run())
+
+
+# ---------- creating a strategy, validating a ticker ----------
+
+
+def _new_strategy(name="fresh"):
+    return {
+        "name": name, "market": "nasdaq", "symbols": [], "params": {},
+        "class_path": "src.strategy.builtin.rsi_mean_reversion.RSIMeanReversionStrategy",
+    }
+
+
+def test_duplicate_strategy_name_is_a_400(client):
+    assert client.post("/api/strategies", json=_new_strategy()).status_code == 200
+
+    resp = client.post("/api/strategies", json=_new_strategy())
+
+    assert resp.status_code == 400
+    assert "already exists" in resp.json()["detail"]
+
+
+def test_duplicate_strategy_name_is_a_400_on_mysql_too(client, monkeypatch):
+    """The handler looked for SQLite's wording ("UNIQUE") in the error.
+    MySQL says "Duplicate entry", so in production this was a 500."""
+    from sqlalchemy.exc import IntegrityError
+
+    async def refuse(self, **kwargs):
+        raise IntegrityError(
+            "INSERT INTO strategy_configs ...", {},
+            Exception('(1062, "Duplicate entry \'fresh\' for key \'name\'")'),
+        )
+
+    monkeypatch.setattr(Storage, "create_strategy_config", refuse)
+
+    resp = client.post("/api/strategies", json=_new_strategy())
+
+    assert resp.status_code == 400
+    assert "already exists" in resp.json()["detail"]
+
+
+def test_a_slow_ticker_check_does_not_hold_up_other_edits(client, monkeypatch):
+    """The check ran inside the lock that serialises config edits: while
+    the broker was slow to answer, every weight, switch and Settings save
+    waited behind the Add request."""
+    import threading
+    import time
+
+    state = web_app.dashboard_state
+    state.kis_config, state.kis_auth = {"paper_trading": True}, object()
+    release = threading.Event()
+
+    async def slow_check(**kwargs):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return {"valid": True, "price": "1"}
+
+    # the route looks the helper up through its closure, so swap the session
+    import aiohttp
+
+    class _Slow:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            await slow_check()
+            raise aiohttp.ClientError("gone")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(aiohttp, "ClientSession", _Slow)
+    rsi_id = next(
+        s["id"] for s in client.get("/api/strategies").json()["strategies"]
+        if s["name"] == "rsi"
+    )
+    results = {}
+
+    def add():
+        results["add"] = client.post("/api/symbols", json={
+            "symbol": "NVDA", "market": "nasdaq", "strategy_name": "rsi",
+        })
+
+    adding = threading.Thread(target=add)
+    adding.start()
+    time.sleep(0.2)                                   # the check is in flight
+    started = time.monotonic()
+    edit = client.post(f"/api/symbols/{rsi_id}/weight?symbol=AAPL", json={"max_weight": 12})
+    waited = time.monotonic() - started
+    release.set()
+    adding.join(timeout=5)
+
+    assert edit.status_code == 200 and waited < 1.0
+    # and a broker that does not answer is a clear refusal, not a 500
+    assert results["add"].status_code == 400
+    assert "did not answer" in results["add"].json()["detail"]

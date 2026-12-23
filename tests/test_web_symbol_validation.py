@@ -39,6 +39,10 @@ class _FakeSession:
     """Serves a fresh token on POST and records the token used on GET."""
 
     sent_authorizations: list[str] = []
+    timeouts: list = []
+
+    def __init__(self, timeout=None, **kwargs):
+        type(self).timeouts.append(timeout)
 
     async def __aenter__(self):
         return self

@@ -258,6 +258,7 @@ class DashboardWebSocket {
 
         // Today's change: live balance against the day-start value the
         // server rendered (the value at midnight KST, deposits excluded)
+        reloadIfDayChanged(data.day);
         const base = parseFloat((document.getElementById('day-base') || {dataset: {}}).dataset.dayBase);
         if (Number.isFinite(base) && base > 0 && data.balance_usd !== undefined) {
             const change = data.balance_usd - base;
@@ -734,6 +735,20 @@ function reloadAtKstMidnight() {
     const DAY = 24 * 60 * 60 * 1000;
     const kstNow = Date.now() + 9 * 60 * 60 * 1000;
     setTimeout(() => window.location.reload(), DAY - (kstNow % DAY) + 5000);
+}
+
+// The timer above runs on this device's clock and does not advance while a
+// laptop sleeps: a clock a few seconds fast reloaded before the server's
+// midnight and got yesterday's baseline for another day, and a lid closed
+// over midnight reloaded late. Every live update carries the day the server
+// is measuring, so a page showing another day reloads on the next one.
+let dayReloadAsked = false;
+function reloadIfDayChanged(serverDay) {
+    const el = document.getElementById('day-base');
+    const pageDay = el && el.dataset.day;
+    if (!serverDay || !pageDay || serverDay === pageDay || dayReloadAsked) return;
+    dayReloadAsked = true;
+    window.location.reload();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

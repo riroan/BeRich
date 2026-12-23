@@ -181,3 +181,36 @@ def test_day_start_baseline_is_read_once_per_day_and_follows_deposits(
     # a deposit made today moves the baseline, so the answer is not reused
     client.post("/api/principal", json={"principal_usd": 1500})
     assert base() == pytest.approx(1500.0)
+
+
+# ---------- the day the dashboard is showing ----------
+
+
+def test_page_and_live_updates_carry_the_servers_day(site):
+    """An open dashboard compares the two and reloads when the server's day
+    moves on, instead of trusting a timer on the device's own clock."""
+    client = site[0]
+    today = web_app.day_boundary().date().isoformat()
+
+    assert f'data-day="{today}"' in client.get("/").text
+    assert web_app.get_dashboard_snapshot()["day"] == today
+
+
+# ---------- what the browser is told to keep ----------
+
+
+def _static(name):
+    from pathlib import Path
+    return (Path(web_app.__file__).parent / "static" / name).read_text()
+
+
+def test_offline_page_does_not_pin_a_stylesheet_for_a_year():
+    """Any ?v= URL is served as immutable for a year, and the offline page
+    carried a fixed ?v=10 that never changed with the stylesheet."""
+    assert "style.css?v=" not in _static("offline.html")
+
+
+def test_service_worker_precaches_from_the_server_not_the_http_cache():
+    sw = _static("sw.js")
+    assert 'cache: "reload"' in sw
+    assert '"/static/style.css"' in sw      # the offline page's copy

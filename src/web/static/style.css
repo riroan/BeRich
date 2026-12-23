@@ -4443,6 +4443,9 @@ td[data-label="RSI"], td[data-label="Price"] {
     .pause-btn::after, .sheet-close::after, .principal-edit-btn::after,
     .sym-edit-btn::after { content: ""; position: absolute; inset: -7px; }
     .alloc-head-link::after, .btn-text::after { content: ""; position: absolute; inset: -12px -8px; }
+    /* The header chips are 4px apart: 7px to the left reached 3px into the
+       chip beside the pause button, whose taps then asked to pause trading */
+    .pause-btn::after { left: -2px; }
 
     /* Principal editor: Save gets its own full row instead of sitting alone
        at the left of one */
@@ -4470,17 +4473,24 @@ td[data-label="RSI"], td[data-label="Price"] {
     margin-left: 8px; align-self: center;
 }
 
-@media (min-width: 769px) {
+@media (min-width: 900px) {
     /* Allocation legend on desktop: one column of 17 rows stood 540px tall
        beside a 240px donut, with the card mostly empty either side. Two
-       columns from nine entries, three from twenty-five. */
+       columns from nine entries, three from twenty-five — each only where
+       the card is wide enough to hold them: from 769px the donut and the
+       second column's percentages stuck out of the card (iPad portrait, a
+       narrow window). */
     .alloc-legend:has(.alloc-item:nth-child(9)) {
         display: block; column-count: 2; column-gap: 28px;
     }
-    .alloc-legend:has(.alloc-item:nth-child(25)) { column-count: 3; }
     .alloc-legend:has(.alloc-item:nth-child(9)) .alloc-item { break-inside: avoid; }
     .alloc-wrap { gap: 56px; }
+}
+@media (min-width: 1100px) {
+    .alloc-legend:has(.alloc-item:nth-child(25)) { column-count: 3; }
+}
 
+@media (min-width: 769px) {
     /* An empty report period: the period line spans the card like the note */
     .analytics-report-grid.is-empty .analytics-report-period { grid-column: 1 / -1; }
 }
@@ -4492,15 +4502,37 @@ td[data-label="RSI"], td[data-label="Price"] {
 @media (min-width: 1100px) {
     /* Room for a full strategy name; 230px cut the longer ones short */
     .sym-strategy { max-width: 290px; }
-
+}
+@media (min-width: 1200px) {
     /* The name takes a fixed column — also when it is empty — so the market
        badge, Edit and the switch line up from row to row instead of
-       following each name's length */
+       following each name's length. From 1200px: below that the row has no
+       room for it, flex squeezed each name by a different amount and the
+       columns it was meant to line up drifted apart. */
     .strategy-group .sym-row .sym-row-name,
     .strategy-group .sym-row .sym-row-name:empty {
-        display: inline-block; width: 150px; max-width: 150px;
-        vertical-align: middle;
+        display: inline-block; width: 124px; max-width: 124px;
+        flex: 0 0 124px; vertical-align: middle;
     }
+}
+@media (min-width: 769px) {
+    /* The spin buttons take 15px of the weight field: at 64px "100.0"
+       showed as "100.C" */
+    .sym-controls input[type="number"] { width: 80px; }
+
+    /* When the row is too narrow for everything, the two selects give way
+       (down to their minimum), not the switch and the name. The controls
+       group could not shrink at all, so below about 1330px the switch was
+       squeezed — to a sliver at 1100px — and the name cut to a few letters. */
+    .strategy-group .sym-row .sym-toggle { flex-shrink: 0; }
+    .strategy-group .sym-row .sym-controls { min-width: 0; }
+    .strategy-group .sym-row .sym-sector { min-width: 110px; }
+    .strategy-group .sym-row .sym-row-name { flex-shrink: 0; }
+}
+@media (min-width: 769px) and (max-width: 1099px) {
+    /* Narrowest desktop: the name may shorten once the selects are at
+       their minimum */
+    .strategy-group .sym-row .sym-row-name { flex-shrink: 1; min-width: 40px; }
 }
 
 @media (prefers-color-scheme: light) {
@@ -4508,4 +4540,41 @@ td[data-label="RSI"], td[data-label="Price"] {
        (contrast under 3:1); the same hues, deeper */
     .signal-tag.stop, .market-amex, .pill.paper, .mode.paper, .pill.warmup { color: #b45309; }
     .market-nasdaq { color: #1d4ed8; }
+}
+
+/* ===================== Page toast =====================
+   Result of an action whose own status line is out of view (Symbols row
+   edits). Bottom centre on desktop; on phones it sits under the header,
+   because the editors there are sheets that rise from the bottom. */
+.page-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 8px);
+    z-index: 210;
+    max-width: min(420px, calc(100vw - 20px));
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: center;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease, visibility .15s;
+}
+.page-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.page-toast.error { border-color: var(--red); }
+.page-toast.success { border-color: var(--emerald); }
+@media (max-width: 768px) {
+    .page-toast {
+        top: calc(64px + env(safe-area-inset-top));
+        bottom: auto;
+        width: max-content;
+    }
 }
