@@ -21,12 +21,25 @@ spec:
     spec:
       imagePullSecrets:
         - name: gitlab-registry
+      # The app never talks to the Kubernetes API: no token to steal
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # Turn these on once the running image was built from the current
+        # Dockerfile (numeric user 10001). Older images have a named user,
+        # which the kubelet cannot verify, and the pod would not start.
+        # runAsNonRoot: true
+        # runAsUser: 10001
+        # runAsGroup: 10001
       # SIGTERM → bot.stop() saves runtime state; give it time to finish
       terminationGracePeriodSeconds: 60
       containers:
         - name: berich
-          # The Deploy workflow replaces the tag on every release
-          image: registry.gitlab.com/riroan/riroan/berich:v2.4.0
+          # The Deploy workflow replaces the tag on every release. Applying
+          # this file puts the tag below back: keep it at the release that
+          # is running, or `kubectl apply -k` rolls production back to it.
+          image: registry.gitlab.com/riroan/riroan/berich:v2.6.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -37,6 +50,11 @@ spec:
           env:
             - name: TZ
               value: Asia/Seoul
+            # The Secret is built from .env, and the sample .env switches
+            # the dashboard login off for local runs. Never here: this
+            # entry wins over the Secret.
+            - name: DASHBOARD_NO_AUTH
+              value: "0"
           # Up to 5 minutes for broker login and the initial RSI load
           startupProbe:
             httpGet:

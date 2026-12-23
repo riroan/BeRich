@@ -192,9 +192,12 @@ docker logs quant-bot -f
 # 1) 네임스페이스
 kubectl apply -f deploy/k8s/namespace.yaml
 
-# 2) 앱 환경변수 — .env 에 DATABASE_URL 을 추가한 뒤 그대로 Secret 으로
+# 2) 앱 환경변수 — 운영 전용 env 파일을 만들어 Secret 으로.
+#    로컬 .env 를 그대로 쓰지 않는다: DASHBOARD_NO_AUTH=1(로그인 끔)과
+#    MYSQL_ROOT_PASSWORD 같은, 앱 파드에 필요 없는 값이 딸려 들어간다.
 #    DATABASE_URL=mysql+aiomysql://quant:<비밀번호>@<mysql 호스트>:3306/quant
-kubectl -n berich create secret generic berich-env --from-env-file=.env
+grep -vE '^(DASHBOARD_NO_AUTH|MYSQL_)' .env > .env.prod   # .gitignore 대상
+kubectl -n berich create secret generic berich-env --from-env-file=.env.prod
 
 # 3) GitLab 레지스트리 pull secret (read_registry 권한 토큰)
 kubectl -n berich create secret docker-registry gitlab-registry \
@@ -208,6 +211,19 @@ kubectl apply -k deploy/k8s
 - `replicas: 1` + `strategy: Recreate` 로 둔다. 봇이 두 개 뜨면 주문이 두 번 나간다.
 - `.env` 를 바꾼 뒤에는 Secret 을 다시 만들고 `kubectl -n berich rollout restart deployment/berich` 를 실행한다.
 - 대시보드는 ClusterIP Service(`berich:9095`)로만 열려 있다. 외부에서 접속하려면 Ingress 를 붙이거나 `kubectl port-forward` 를 쓴다.
+- `kubectl apply -k deploy/k8s` 는 이미지 태그도 `deployment.yaml` 에 적힌 값으로 되돌린다. 다시 적용하기 전에 그 태그를 지금 돌고 있는 릴리스로 맞춘다.
+
+#### 대시보드 접근 통제
+
+로그인은 앱 앞단(Ingress 의 Google 로그인)이 하고, 앱은 그 게이트가 붙여 주는 `x-auth-request-email` 헤더를 믿는다. 게이트를 거치지 않고 파드에 직접 닿는 요청은 이 헤더를 스스로 써 넣을 수 있으므로, 아래 중 하나 이상을 켜 둔다.
+
+| 방법 | 설정 |
+|------|------|
+| 클러스터 안에서 Ingress 만 접근 허용 | `deploy/k8s/networkpolicy.example.yaml` 을 내 Ingress 에 맞게 고쳐 적용 |
+| 게이트만 아는 값 확인 | Secret 에 `AUTH_PROXY_SECRET=<임의의 긴 값>`, Ingress 가 같은 값을 `x-auth-proxy-secret` 요청 헤더로 추가 |
+| 허용 계정 고정 | Secret 에 `AUTH_ALLOWED_EMAILS=me@example.com` (쉼표로 여러 개) |
+
+`DASHBOARD_NO_AUTH=1` 은 로컬 paper 실행용이다. `TRADING_MODE=live` 에서는 무시되며, 그래도 로그인 없이 열어야 하면 `DASHBOARD_NO_AUTH_LIVE=1` 을 함께 준다(이 포트에 나만 닿을 수 있을 때만).
 
 #### 헬스체크
 
@@ -222,14 +238,16 @@ kubectl apply -k deploy/k8s
 
 `vX.Y.Z` 태그를 푸시하면 `Release image` 가 이미지를 빌드한다. 빌드가 성공하면 `Deploy` 가 이 Deployment 의 이미지를 그 태그로 바꾸고 롤아웃이 끝날 때까지 기다린다. Actions 에서 Deploy 를 수동 실행하면서 예전 태그를 넣으면 롤백이 된다.
 
-배포용 kubeconfig 는 `deployer-rbac.yaml` 의 `github-deployer` 로 만든다. 이 계정은 berich Deployment 의 이미지만 바꿀 수 있다.
+배포용 kubeconfig 는 `deployer-rbac.yaml` 의 `github-deployer` 로 만든다. 이 계정은 berich Deployment 만 patch 할 수 있다. patch 는 이미지뿐 아니라 파드 템플릿 전체를 바꿀 수 있는 권한이므로, 이 토큰은 앱 Secret 과 같은 수준으로 다룬다.
 
 ```bash
 SERVER=https://<외부에서 접속 가능한 API 서버 주소>:6443
 TOKEN=$(kubectl -n berich get secret github-deployer-token -o jsonpath='{.data.token}' | base64 -d)
 CA=$(kubectl -n berich get secret github-deployer-token -o jsonpath='{.data.ca\.crt}')
 [ -n "$TOKEN" ] && [ -n "$CA" ] || echo "토큰/CA 가 비어 있음 — deployer-rbac.yaml 적용 여부 확인"
-cat > deployer.kubeconfig <<EOF
+# 저장소 밖에 만든다 — 클러스터 토큰이 든 파일이 git add 에 딸려 가지 않게
+KCFG=$(mktemp -d)/deployer.kubeconfig
+cat > "$KCFG" <<EOF
 apiVersion: v1
 kind: Config
 clusters:
@@ -248,10 +266,10 @@ EOF
 만든 뒤 로컬에서 먼저 확인한다. `yes` 가 나와야 한다.
 
 ```bash
-kubectl --kubeconfig deployer.kubeconfig -n berich auth can-i patch deployment/berich
+kubectl --kubeconfig "$KCFG" -n berich auth can-i patch deployment/berich
 ```
 
-이 파일 내용을 GitHub 저장소 Settings → Secrets and variables → Actions 에 `KUBE_CONFIG` 시크릿으로 넣는다.
+이 파일 내용을 GitHub 저장소 Settings → Secrets and variables → Actions 에 `KUBE_CONFIG` 시크릿으로 넣고, 파일은 지운다. 같은 화면의 Environments → `production` 에 Required reviewers 로 본인을 넣어 두면 배포마다 승인을 거친다.
 
 기본값은 네임스페이스 `berich`, Deployment `berich`, 컨테이너 `berich` 이다. 기존 매니페스트를 쓰는 등 이름이 다르면 Variables 에 `K8S_NAMESPACE`, `K8S_DEPLOYMENT`, `K8S_CONTAINER` 를 설정한다. 실제 이름은 다음 명령으로 확인한다.
 
@@ -261,7 +279,7 @@ kubectl -n <네임스페이스> get deploy <Deployment> \
   -o jsonpath='{.spec.template.spec.containers[*].name}'   # 컨테이너 이름
 ```
 
-GitHub 러너가 API 서버에 접속할 수 없는 네트워크라면, 그 서버에 self-hosted runner 를 두고 `deploy.yml` 의 `runs-on` 을 `self-hosted` 로 바꾼다.
+GitHub 러너가 API 서버에 접속할 수 없는 네트워크라도 이 저장소에 self-hosted runner 를 붙이지는 않는다. 공개 저장소에서는 포크의 PR 이 `runs-on: self-hosted` 로 그 서버에서 임의의 코드를 돌릴 수 있다. API 서버를 러너가 닿을 수 있게 열거나(토큰 인증, 방화벽은 GitHub 대역만), 클러스터 안에서 이미지를 끌어오는 방식을 쓴다.
 
 ## 웹 페이지
 

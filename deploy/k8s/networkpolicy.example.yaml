@@ -1,0 +1,42 @@
+# Only the ingress controller may reach the dashboard port.
+#
+# Not part of the kustomization: the selectors below have to match YOUR
+# ingress controller, and a wrong guess cuts the dashboard off. Check, adjust,
+# then apply this one file:
+#
+#   kubectl get pods -A --show-labels | grep -i traefik     # namespace, labels
+#   cp deploy/k8s/networkpolicy.example.yaml networkpolicy.yaml   # edit it
+#   kubectl -n berich apply -f networkpolicy.yaml
+#   curl -sS https://<dashboard host>/healthz               # still answers?
+#
+# Why: the login (Google) happens at the ingress. The app trusts the
+# x-auth-request-email header that the ingress adds — and without this policy
+# any other pod in the cluster can call berich:9095 directly and write that
+# header itself. Kubelet probes come from the node and are not affected on the
+# usual CNIs (k3s flannel+kube-router, Calico, Cilium); watch the pod's
+# readiness after applying to be sure.
+#
+# A second lock that needs no CNI support: set AUTH_PROXY_SECRET in the app's
+# Secret and have the ingress add the same value as the x-auth-proxy-secret
+# request header (Traefik: a `headers` middleware with customRequestHeaders).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: berich-ingress-only
+  namespace: berich
+spec:
+  podSelector:
+    matchLabels:
+      app: berich
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system   # k3s default
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik            # k3s default
+      ports:
+        - protocol: TCP
+          port: 9095

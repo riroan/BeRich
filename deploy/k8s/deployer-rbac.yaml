@@ -1,5 +1,10 @@
-# Least-privilege identity for the GitHub Deploy workflow: it can change the
-# berich deployment's image and watch the rollout, nothing else.
+# Identity for the GitHub Deploy workflow: it can patch the berich deployment
+# and watch the rollout. Note what "patch" covers: the whole pod template, not
+# just the image — whoever holds this token can run any image with the app's
+# Secret mounted. Treat KUBE_CONFIG like the Secret itself, and add
+#   pod-security.kubernetes.io/enforce: restricted
+# to the namespace (once the pod runs as a numeric non-root user, see
+# deployment.yaml) so the token cannot also be used to reach the node.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

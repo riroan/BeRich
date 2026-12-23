@@ -36,9 +36,16 @@ env:
 
 jobs:
   deploy:
+    # Only a tag pushed to this repository may deploy. "Release image"
+    # finishing is not enough on its own: a pull request from a fork can
+    # carry its own workflow file under that name, run it from a branch
+    # called like a release tag, and this workflow — which holds the cluster
+    # credentials — would then roll production to that tag.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -55,7 +62,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede  # v4.0.1
 
       - name: Write kubeconfig
         env:

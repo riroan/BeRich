@@ -18,10 +18,10 @@ concurrency:
   group: ai-pr-review-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
   cancel-in-progress: true
 
+# Read-only by default; the comment job below asks for what it needs to post
 permissions:
   contents: read
   pull-requests: read
-  issues: write
 
 jobs:
   review:
@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: Get PR diff
         id: diff
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b  # v7.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -160,10 +160,15 @@ jobs:
           if not review:
               review = "⚠️ AI 리뷰 결과를 파싱하지 못했습니다."
 
+          # A delimiter the text cannot contain: with a fixed "EOF", a line
+          # saying EOF in the model's answer (which is steered by the PR's
+          # own diff) ended the value early and wrote outputs of its own
+          import secrets
+          delimiter = f"REVIEW_{secrets.token_hex(16)}"
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write("review<<EOF\n")
+              f.write(f"review<<{delimiter}\n")
               f.write(review)
-              f.write("\nEOF\n")
+              f.write(f"\n{delimiter}\n")
           PY
 
   comment:

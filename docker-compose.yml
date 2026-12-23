@@ -9,7 +9,11 @@ services:
       - TZ=Asia/Seoul
       - DATABASE_URL=mysql+aiomysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}
     ports:
-      - "9095:9095"
+      # This machine only. Published on every interface (Docker also goes
+      # around ufw), the dashboard was open to the whole network, and the
+      # sample .env switches its login off. Put a reverse proxy with a login
+      # in front if it has to be reachable from elsewhere.
+      - "127.0.0.1:9095:9095"
     volumes:
       - ./logs:/app/logs
       - ./data:/app/data
@@ -22,8 +26,8 @@ services:
     image: mysql:8.0
     container_name: quant-mysql
     restart: always
-    env_file:
-      - .env
+    # No env_file: the database needs the four MYSQL_* values below, not the
+    # broker keys and the webhook that are also in .env
     environment:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
       - MYSQL_DATABASE=${MYSQL_DATABASE}

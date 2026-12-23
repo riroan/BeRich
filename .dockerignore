@@ -31,9 +31,13 @@ ENV/
 *.swp
 *.swo
 
-# Environment
+# Environment and credentials: every .env variant, and the cluster
+# credentials the README has you write while setting up the deploy
 .env
-.env.local
+.env.*
+!.env.example
+*.kubeconfig
+kubeconfig
 
 # Logs
 logs/
@@ -61,3 +65,13 @@ htmlcov/
 
 # Git
 .git/
+
+# Not needed in the image, and some of it must never be there
+.claude/
+.github/
+.design-review/
+.ruff_cache/
+*.sql
+deploy/
+docs/
+tests/

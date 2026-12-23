@@ -123,7 +123,9 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="BeRich Dashboard")
-    parser.add_argument("--host", default="0.0.0.0", help="Host to bind")
+    # Loopback by default: this serves whatever database .env points at,
+    # with no login in front. Pass --host 0.0.0.0 to expose it on purpose.
+    parser.add_argument("--host", default="127.0.0.1", help="Host to bind")
     parser.add_argument("--port", type=int, default=9095, help="Port to bind")
     parser.add_argument("--mock", action="store_true", help="Use mock data")
     args = parser.parse_args()
