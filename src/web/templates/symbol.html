@@ -290,7 +290,7 @@
 
 {% block scripts %}
     <script>
-        const symbol = '{{ symbol }}';
+        const symbol = {{ symbol|tojson }};
         const tradePoints = {{ trade_points | tojson | safe }};
 
         // Chart colors
@@ -466,8 +466,8 @@
 
         (window.__charts = window.__charts || []).push(rsiChart);
         // RSI reference lines at this symbol's next buy / sell rungs
-        const RSI_BUY_LINE = {{ rsi_buy_line if rsi_buy_line is not none else 35 }};
-        const RSI_SELL_LINE = {{ rsi_sell_line if rsi_sell_line is not none else 65 }};
+        const RSI_BUY_LINE = {{ (rsi_buy_line if rsi_buy_line is not none else 35)|float|tojson }};
+        const RSI_SELL_LINE = {{ (rsi_sell_line if rsi_sell_line is not none else 65)|float|tojson }};
         // Add RSI reference lines
         // On phones the RSI pane is short: the lines' own axis labels would sit
         // on top of the scale's numbers, and the RSI tile already names both levels

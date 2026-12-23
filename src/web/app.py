@@ -29,6 +29,7 @@ import json
 import re
 
 from src.analytics.tax import capital_gains_tax_by_year, usdkrw_rates
+from src.web import security
 
 logger = logging.getLogger(__name__)
 
@@ -1824,8 +1825,15 @@ templates.env.globals["near_sell"] = _near_sell
 
 
 # Mock mode: skip authentication entirely. DASHBOARD_NO_AUTH=1 for local runs, which
-# have no Google gate in front (production is still gated even if this is set).
-MOCK_MODE: bool = os.getenv("DASHBOARD_NO_AUTH") == "1"
+# have no Google gate in front. With live trading it takes a second switch
+# (DASHBOARD_NO_AUTH_LIVE=1): an open dashboard there moves real money.
+MOCK_MODE: bool = security.auth_bypass_allowed()
+if os.getenv("DASHBOARD_NO_AUTH") == "1" and not MOCK_MODE:
+    logger.critical(
+        "DASHBOARD_NO_AUTH=1 is ignored with TRADING_MODE=live: the dashboard "
+        "requires the login gate. Set DASHBOARD_NO_AUTH_LIVE=1 as well only if "
+        "nothing but you can reach this port."
+    )
 
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address)
@@ -1838,8 +1846,14 @@ _csp = (
     .style_src("'self'", "'unsafe-inline'")
     .font_src("'self'")
     .img_src("'self'", "data:")
-    .connect_src("'self'", "ws:", "wss:")
+    # 'self' covers the dashboard's own WebSocket. The former "ws: wss:"
+    # allowed a connection to any host — a way out for data if a script
+    # were ever injected.
+    .connect_src("'self'")
     .object_src("'none'")
+    .base_uri("'self'")
+    .form_action("'self'")
+    .frame_ancestors("'none'")
 )
 secure_headers = secure.Secure(csp=_csp)
 
@@ -1851,18 +1865,49 @@ def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONRespons
 # Login is done in front of the app by oauth2-proxy (Google login, allowed accounts
 # only). Traefik adds this header to requests that passed it and overwrites any
 # client-sent value, so its presence means "logged in". See environment/auth/.
-AUTH_EMAIL_HEADER = "x-auth-request-email"
+AUTH_EMAIL_HEADER = security.AUTH_EMAIL_HEADER
 
 
 def verify_session(request: Request) -> bool:
-    """Check the request came through the Google login gate"""
-    return MOCK_MODE or bool(request.headers.get(AUTH_EMAIL_HEADER))
+    """Check the request came through the Google login gate.
+
+    The header's presence is the gate's word. Two optional settings stop
+    the app from taking anyone else's word for it: AUTH_ALLOWED_EMAILS (the
+    accounts accepted here) and AUTH_PROXY_SECRET (a value the gate adds to
+    every request it forwards). See src/web/security.py.
+    """
+    return MOCK_MODE or security.gate_passed(request.headers) is not None
+
+
+def _signed_in_as(request: Request) -> str:
+    return (request.headers.get(AUTH_EMAIL_HEADER) or "").strip() or (
+        "no-auth mode" if MOCK_MODE else "-"
+    )
 
 
 def require_auth(request: Request):
     """Dependency to require authentication"""
     if not verify_session(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
+
+
+def _ticker_or_404(symbol: str) -> str:
+    """A ticker from a URL, upper-cased; anything that is not shaped like
+    one is simply not found (it also ends up in page scripts and queries)."""
+    ticker = symbol.strip().upper()
+    if not SYMBOL_RE.fullmatch(ticker):
+        raise HTTPException(status_code=404, detail="Not found")
+    return ticker
+
+
+def _debug_endpoints_enabled() -> bool:
+    """The /api/debug/* seeders overwrite what the dashboard shows and one
+    of them freezes the bot's tick loop. DEBUG=true alone used to enable
+    them — on a live account too."""
+    return (
+        os.getenv("DEBUG") == "true"
+        and os.getenv("TRADING_MODE", "paper").strip().lower() != "live"
+    )
 
 
 def create_app() -> FastAPI:
@@ -1932,22 +1977,56 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
-        """Auth check for /api/ routes + security headers."""
-        if request.url.path.startswith("/api/"):
-            if not verify_session(request):
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Not authenticated"},
+        """Auth check for /api/ routes, cross-site refusal, security headers."""
+        path = request.url.path
+        changes_state = request.method not in security.SAFE_METHODS
+        response = None
+        if changes_state and security.is_cross_site(request.headers):
+            # Another site made the owner's browser send this. The login
+            # cookie would ride along and the request would arrive signed
+            # in: pausing trading or deleting a symbol took one hidden form.
+            logger.warning(
+                f"[SECURITY] cross-site {request.method} {path} refused "
+                f"(origin {request.headers.get('origin')!r})"
+            )
+            response = JSONResponse(
+                status_code=403, content={"detail": "Cross-site request refused"},
+            )
+        elif path.startswith("/api/") and not verify_session(request):
+            response = JSONResponse(
+                status_code=401,
+                content={"detail": "Not authenticated"},
+            )
+        if response is None:
+            response = await call_next(request)
+            if changes_state and path.startswith("/api/"):
+                # Who changed what: the only record of it besides the data
+                logger.info(
+                    f"[AUDIT] {_signed_in_as(request)} {request.method} {path} "
+                    f"-> {response.status_code}"
                 )
-        response = await call_next(request)
         secure_headers.set_headers(response)
-        if request.url.path.startswith("/static/") and response.status_code == 200:
+        https = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+        )
+        for name, value in security.security_headers(https=https).items():
+            response.headers.setdefault(name, value)
+        if path.startswith("/static/") and response.status_code == 200:
             # A URL carrying ?v= changes whenever the file does, so it can
             # be kept for good; the rest are revalidated after a day.
             response.headers["Cache-Control"] = (
                 "public, max-age=31536000, immutable"
                 if "v" in request.query_params
                 else "public, max-age=86400"
+            )
+        elif "cache-control" not in response.headers:
+            # Account data: never in a shared cache. API answers are not
+            # kept at all; pages may be kept by this browser only and are
+            # checked with the server before being shown again.
+            response.headers["Cache-Control"] = (
+                "private, no-store" if path.startswith("/api/")
+                else "private, no-cache"
             )
         return response
 
@@ -1959,7 +2038,12 @@ def create_app() -> FastAPI:
     @app.get("/logout")
     async def logout():
         """Sign out of the Google gate; it then sends the browser back to log in"""
-        return RedirectResponse(url="/oauth2/sign_out?rd=/", status_code=302)
+        return RedirectResponse(
+            url="/oauth2/sign_out?rd=/", status_code=302,
+            # The service worker keeps the last pages for offline use, and
+            # those hold account data: signing out removes them
+            headers={"Clear-Site-Data": '"cache", "storage"'},
+        )
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
@@ -2228,7 +2312,7 @@ def create_app() -> FastAPI:
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
 
-        symbol_upper = symbol.upper()
+        symbol_upper = symbol = _ticker_or_404(symbol)
         await _load_fills_for_web()
         positions = await _get_current_positions_for_web()
         position = {p.symbol: p for p in positions}.get(symbol_upper)
@@ -2306,6 +2390,8 @@ def create_app() -> FastAPI:
         ``time`` fields). Records strictly older than the cursor are returned,
         enabling lazy-loading when the user scrolls back on the chart.
         """
+        symbol = _ticker_or_404(symbol)
+        limit = max(1, min(limit, 5000))
         await _load_fills_for_web()
         trade_points = dashboard_state.trade_points.get(symbol, [])
 
@@ -2373,6 +2459,8 @@ def create_app() -> FastAPI:
         response shape as the history endpoint so the chart can swap
         series in place. ``time`` fields are "YYYY-MM-DD" business days.
         """
+        symbol = _ticker_or_404(symbol)
+        limit = max(1, min(limit, 5000))
         await _load_fills_for_web()
         trade_points = dashboard_state.trade_points.get(symbol, [])
 
@@ -2410,7 +2498,7 @@ def create_app() -> FastAPI:
     @app.get("/api/symbol/{symbol}")
     async def get_symbol_info(symbol: str):
         """Get symbol info"""
-        symbol_upper = symbol.upper()
+        symbol_upper = _ticker_or_404(symbol)
         positions = await _get_current_positions_for_web()
         position = {p.symbol: p for p in positions}.get(symbol_upper)
         rsi = position.rsi if position and position.rsi is not None else (
@@ -2818,7 +2906,7 @@ def create_app() -> FastAPI:
     @app.post("/api/debug/seed-positions")
     async def seed_test_positions():
         """Inject test positions into dashboard (dev only)"""
-        if os.getenv("DEBUG") != "true":
+        if not _debug_endpoints_enabled():
             raise HTTPException(status_code=404, detail="Not found")
         import random
         dashboard_state.debug_freeze = True
@@ -2866,7 +2954,7 @@ def create_app() -> FastAPI:
     @app.post("/api/debug/seed-trades")
     async def seed_test_trades():
         """Inject sample trade logs into dashboard (dev only)."""
-        if os.getenv("DEBUG") != "true":
+        if not _debug_endpoints_enabled():
             raise HTTPException(status_code=404, detail="Not found")
 
         dashboard_state.trade_logs = []
@@ -2954,7 +3042,7 @@ def create_app() -> FastAPI:
         They carry a SEED- order_id so they can be taken out again:
         DELETE FROM fills WHERE order_id LIKE 'SEED-TAX-%';
         """
-        if os.getenv("DEBUG") != "true":
+        if not _debug_endpoints_enabled():
             raise HTTPException(status_code=404, detail="Not found")
 
         storage = await _get_web_storage()
@@ -3613,8 +3701,8 @@ def create_app() -> FastAPI:
             # An unset sector stays absent rather than stored as "", so
             # "never classified" and "cleared on purpose" look the same to
             # the breakdown page — both read as 미지정.
-            if body.sector.strip():
-                entry["sector"] = body.sector.strip()[:40]
+            if (sector := security.clean_label(body.sector)):
+                entry["sector"] = sector
             symbols_list.append(entry)
             await storage.update_strategy_config(
                 body.strategy_name, symbols=symbols_list,
@@ -3864,7 +3952,7 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=503, detail="Storage not available",
             )
-        name = body.name.strip()[:40]
+        name = security.clean_label(body.name)
         try:
             config = await storage.get_strategy_config_by_id(config_id)
             if not config:
@@ -3910,7 +3998,7 @@ def create_app() -> FastAPI:
                 status_code=503, detail="Storage not available",
             )
 
-        sector = body.sector.strip()[:40]
+        sector = security.clean_label(body.sector)
 
         try:
             config = await storage.get_strategy_config_by_id(config_id)
@@ -4355,9 +4443,14 @@ def create_app() -> FastAPI:
                 detail="Storage not available",
             )
 
+        # The same checks as a Settings save: this older route wrote whatever
+        # it was sent into the database and into the running strategy
+        _validate_strategy_name(body.strategy_name)
+        params = _checked_params(body.params)
+
         try:
             await storage.save_strategy_params(
-                body.strategy_name, body.params,
+                body.strategy_name, params,
             )
         finally:
             await storage.close()
@@ -4368,7 +4461,7 @@ def create_app() -> FastAPI:
             dashboard_state.strategy_instances or []
         ):
             if strategy.name_with_market == body.strategy_name:
-                strategy.params.update(body.params)
+                strategy.params.update(params)
                 applied = True
                 logger.info(
                     f"Live params updated: {body.strategy_name}"
@@ -4379,7 +4472,7 @@ def create_app() -> FastAPI:
             "success": True,
             "applied_live": applied,
             "strategy_name": body.strategy_name,
-            "params": body.params,
+            "params": params,
         }
 
     # ==================== Strategy Config CRUD ====================
@@ -4408,6 +4501,88 @@ def create_app() -> FastAPI:
             return validate_strategy_params(params)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    MAX_SYMBOLS_PER_STRATEGY = 200
+
+    async def _checked_symbols(
+        symbols: list, storage: Any, except_id: int | None,
+    ) -> list[dict]:
+        """A strategy's symbol list as the rest of the app expects it.
+
+        The Symbols page edits one entry at a time through endpoints that
+        check it. This list arrives whole through the strategy API and used
+        to be stored as sent: a ticker with a quote in it ran as script on
+        the Symbols page (it is written into inline handlers there), a
+        weight of -5 or a market that does not exist went to the bot, and
+        a symbol could be put into two strategies at once.
+        """
+        from src.core.types import Market
+
+        if len(symbols) > MAX_SYMBOLS_PER_STRATEGY:
+            raise HTTPException(
+                status_code=400,
+                detail=f"At most {MAX_SYMBOLS_PER_STRATEGY} symbols per strategy",
+            )
+        cleaned: list[dict] = []
+        seen: set[str] = set()
+        for raw in symbols:
+            entry = {"symbol": raw} if isinstance(raw, str) else raw
+            if not isinstance(entry, dict) or not isinstance(entry.get("symbol"), str):
+                raise HTTPException(
+                    status_code=400, detail="Each symbol needs a ticker",
+                )
+            ticker = entry["symbol"].strip().upper()
+            if not SYMBOL_RE.fullmatch(ticker):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Ticker must be 1-12 letters or digits "
+                        "(a dot or dash inside is allowed)"
+                    ),
+                )
+            if ticker in seen:
+                raise HTTPException(
+                    status_code=400, detail=f"{ticker} is listed twice",
+                )
+            seen.add(ticker)
+            item: dict[str, Any] = {"symbol": ticker}
+            if entry.get("market") not in (None, ""):
+                try:
+                    item["market"] = Market.from_string(str(entry["market"])).value
+                except ValueError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Unknown market '{entry['market']}'",
+                    )
+            if "max_weight" in entry:
+                weight = entry["max_weight"]
+                if (
+                    isinstance(weight, bool)
+                    or not isinstance(weight, (int, float))
+                    or not math.isfinite(weight)
+                    or weight < 1 or weight > 100
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Weight must be between 1 and 100",
+                    )
+                item["max_weight"] = float(weight)
+            if "enabled" in entry:
+                item["enabled"] = bool(entry["enabled"])
+            for key in ("sector", "name"):
+                if (label := security.clean_label(entry.get(key))):
+                    item[key] = label
+            holder = await _strategy_holding(storage, ticker, except_id=except_id)
+            if holder:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"{ticker} is already in '{holder}'. A symbol "
+                        f"can be in one strategy only; move it instead."
+                    ),
+                )
+            cleaned.append(item)
+        return cleaned
 
     def _validate_strategy_name(name: str) -> str:
         """Strategy names become DOM ids and inline JS string literals on the
@@ -4486,6 +4661,9 @@ def create_app() -> FastAPI:
             )
 
         try:
+            body.symbols = await _checked_symbols(
+                body.symbols, storage, except_id=None,
+            )
             result = (
                 await storage.create_strategy_config(
                     name=new_name,
@@ -4568,6 +4746,12 @@ def create_app() -> FastAPI:
                         detail=f"Strategy '{renamed_to}' already exists",
                     )
                 kwargs["new_name"] = renamed_to
+            if body.symbols is not None:
+                current_cfg = await storage.get_strategy_config(name)
+                kwargs["symbols"] = await _checked_symbols(
+                    body.symbols, storage,
+                    except_id=(current_cfg or {}).get("id"),
+                )
             if body.params is not None:
                 # Check what this request sends, then keep the keys it does
                 # not mention: the settings form only sends the ones it
@@ -4811,7 +4995,10 @@ def create_app() -> FastAPI:
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):
         """WebSocket endpoint for real-time updates"""
-        if not verify_session(websocket):
+        # A page on another site can open this socket from the owner's
+        # browser; without the origin check it would receive the account's
+        # live data.
+        if not verify_session(websocket) or security.is_cross_site(websocket.headers):
             await websocket.close(code=1008)  # Policy Violation
             return
         await ws_manager.connect(websocket)

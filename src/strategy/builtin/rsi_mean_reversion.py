@@ -114,7 +114,7 @@ class RSIMeanReversionStrategy(BaseStrategy):
                 }
                 for b in bars
             ])
-            df.set_index("timestamp", inplace=True)
+            df = df.set_index("timestamp")
             # Cap here too: a broker that over-delivers must not leave the
             # base wider than confirm_daily_bar will keep it, or RSI would
             # shift on the first slide after a restart.

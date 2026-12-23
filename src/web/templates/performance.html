@@ -528,7 +528,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
 
         // Principal editor. A deposit or withdrawal is entered as an amount;
         // the server takes the new total and records the difference.
-        const currentPrincipal = {{ '%.2f'|format(principal_usd) }};
+        const currentPrincipal = {{ principal_usd|float|round(2)|tojson }};
         const principalBtn = document.getElementById('principal-edit-btn');
         const principalForm = document.getElementById('principal-form');
         if (principalBtn && principalForm) {

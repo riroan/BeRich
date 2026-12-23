@@ -93,7 +93,7 @@ class BaseStrategy(ABC):
                     for b in bars
                 ]
             )
-            df.set_index("timestamp", inplace=True)
+            df = df.set_index("timestamp")
             self._bars[symbol] = df
 
         self._is_initialized = True

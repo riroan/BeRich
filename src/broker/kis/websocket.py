@@ -88,8 +88,11 @@ class ExecutionNotice:
                 revise_cancel=fields[5],
             )
         except (ValueError, IndexError) as e:
+            # Not the payload itself: its first fields are the HTS id and
+            # the account number
             logger.warning(
-                f"Failed to parse execution notice {tr_id}: {e} | {payload[:120]}",
+                f"Failed to parse execution notice {tr_id}: {e} "
+                f"({len(payload.split('^'))} fields)",
             )
             return None
 
@@ -344,6 +347,13 @@ class KISWebSocket:
         if tr_id not in ALL_EXECUTION_TR_IDS:
             return None
 
+        # Execution notices always arrive encrypted. The socket itself is
+        # plain ws:// (KIS offers no TLS endpoint), so a frame that claims
+        # to be an unencrypted notice is not something KIS sent — and what
+        # it says would be applied to a live order.
+        if encrypt_flag != "1":
+            logger.warning(f"Unencrypted execution notice for {tr_id} dropped")
+            return None
         if encrypt_flag == "1":
             kv = self._cipher.get(tr_id)
             if not kv:

@@ -53,7 +53,11 @@ class DiscordNotifier:
     async def _get_session(self) -> aiohttp.ClientSession:
         """Get or create aiohttp session"""
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
+            # Alerts are sent from inside the trading path; a slow Discord
+            # must not hold up the next order for aiohttp's five minutes
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=10, connect=5),
+            )
         return self._session
 
     async def close(self) -> None:
@@ -114,6 +118,10 @@ class DiscordNotifier:
         try:
             session = await self._get_session()
 
+            # Discord refuses an embed description over 4096 characters and
+            # the whole alert would be lost
+            if len(message) > 4000:
+                message = message[:3990] + "\n…"
             embed = {
                 "description": message,
                 "color": color,
@@ -121,7 +129,9 @@ class DiscordNotifier:
                 "footer": {"text": "BeRich Trading Bot"},
             }
 
-            payload = {"embeds": [embed]}
+            # Broker and user text end up in these messages: never let any
+            # of it ping the channel
+            payload = {"embeds": [embed], "allowed_mentions": {"parse": []}}
 
             async with session.post(self.webhook_url, json=payload) as resp:
                 if resp.status == 204:

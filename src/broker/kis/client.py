@@ -39,6 +39,7 @@ _KIS_DAYTIME_CANCEL_TR = "TTTS6038U"
 _KIS_REGULAR_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/order-rvsecncl"
 # An order has to be this old before "no open quantity" is believed
 _DEAD_ORDER_MIN_AGE = timedelta(seconds=60)
+_HTTP_TIMEOUT = aiohttp.ClientTimeout(total=20, connect=8)
 
 
 def _format_overseas_price(price: Decimal | None) -> str:
@@ -138,7 +139,9 @@ class KISBroker:
 
     async def connect(self) -> None:
         """Connect to KIS API"""
-        self._session = aiohttp.ClientSession()
+        # aiohttp's default lets one request hang for five minutes, with the
+        # tick loop (stop losses included) waiting behind it
+        self._session = aiohttp.ClientSession(timeout=_HTTP_TIMEOUT)
         await self._auth.authenticate(self._session)
 
         # Initialize WebSocket
@@ -246,7 +249,7 @@ class KISBroker:
 
             output2_list = data.get("output2", [])
             output2 = output2_list[0] if output2_list else {}
-            logger.info(f"Domestic balance output2: {output2}")
+            logger.debug(f"Domestic balance output2: {output2}")
             return {
                 "total_eval": Decimal(output2.get("tot_evlu_amt", "0") or "0"),
                 "cash": Decimal(output2.get("dnca_tot_amt", "0") or "0"),
@@ -283,8 +286,9 @@ class KISBroker:
             output2 = data.get("output2", [])  # Currency balances
             output3 = data.get("output3", {})  # Summary
             logger.info(f"Overseas balance output1 count: {len(output1)}")
-            logger.info(f"Overseas balance output2: {output2}")
-            logger.info(f"Overseas balance output3: {output3}")
+            # Full balance blocks: useful when debugging, not on every poll
+            logger.debug(f"Overseas balance output2: {output2}")
+            logger.debug(f"Overseas balance output3: {output3}")
 
             # output2 is a list of currency balances, get USD balance
             # frcr_dncl_amt_2: 외화예수금액 (USD cash, 결제기준)

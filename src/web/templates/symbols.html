@@ -78,30 +78,30 @@
                 <div class="sym-sheet-head"><span class="sym-sheet-title">{{ s.symbol }}</span><button type="button" class="sheet-close" onclick="closeSymEdit()" aria-label="Close">&#x2715;</button></div>
                 <span class="sym-sheet-label sym-sheet-label-toggle">Trading enabled</span>
                 <label class="toggle sym-toggle">
-                    <input type="checkbox" {{ 'checked' if s.enabled else '' }} aria-label="Enable {{ s.symbol }}" onchange="toggleSymbol({{ s.id }}, '{{ s.symbol }}', this)">
+                    <input type="checkbox" {{ 'checked' if s.enabled else '' }} aria-label="Enable {{ s.symbol }}" onchange="toggleSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }}, this)">
                     <span class="slider"></span>
                 </label>
                 <div class="sym-controls">
                     <span class="sym-sheet-label">Sector</span>
-                    <select class="sym-sector{{ ' is-unset' if not s.sector else '' }}" aria-label="{{ s.symbol }} sector" onchange="updateSector({{ s.id }}, '{{ s.symbol }}', this.value)">
+                    <select class="sym-sector{{ ' is-unset' if not s.sector else '' }}" aria-label="{{ s.symbol }} sector" onchange="updateSector({{ s.id }}, {{ s.symbol|tojson|forceescape }}, this.value)">
                         <option value="" {{ 'selected' if not s.sector else '' }}>— None —</option>
                         {% for sec in sector_choices %}
                         <option value="{{ sec }}" {{ 'selected' if sec == s.sector else '' }}>{{ sec }}</option>
                         {% endfor %}
                     </select>
                     <span class="sym-sheet-label">Strategy</span>
-                    <select class="sym-strategy" aria-label="{{ s.symbol }} strategy" onchange="moveSymbol({{ s.id }}, '{{ s.symbol }}', this)">
+                    <select class="sym-strategy" aria-label="{{ s.symbol }} strategy" onchange="moveSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }}, this)">
                         {% for opt in strategies %}
                         <option value="{{ opt.name }}" {{ 'selected' if opt.name == s.strategy_name else '' }}>{{ opt.name }}</option>
                         {% endfor %}
                     </select>
                     <span class="sym-sheet-label">Max weight</span>
-                    <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, '{{ s.symbol }}', -1)" aria-label="Decrease {{ s.symbol }} weight">&minus;</button>
-                    <input type="number" value="{{ s.max_weight }}" min="1" max="100" step="0.1" inputmode="decimal" aria-label="{{ s.symbol }} max weight" oninput="refreshShares(this)" onchange="updateWeight({{ s.id }}, '{{ s.symbol }}', this.value)">
+                    <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, {{ s.symbol|tojson|forceescape }}, -1)" aria-label="Decrease {{ s.symbol }} weight">&minus;</button>
+                    <input type="number" value="{{ s.max_weight }}" min="1" max="100" step="0.1" inputmode="decimal" aria-label="{{ s.symbol }} max weight" oninput="refreshShares(this)" onchange="updateWeight({{ s.id }}, {{ s.symbol|tojson|forceescape }}, this.value)">
                     <span class="pct">%</span>
-                    <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, '{{ s.symbol }}', 1)" aria-label="Increase {{ s.symbol }} weight">+</button>
+                    <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, {{ s.symbol|tojson|forceescape }}, 1)" aria-label="Increase {{ s.symbol }} weight">+</button>
                     <span class="sym-shares" aria-live="polite"></span>
-                    <button class="btn-danger" onclick="removeSymbol({{ s.id }}, '{{ s.symbol }}')" aria-label="Delete {{ s.symbol }}">&#x2715;</button>
+                    <button class="btn-danger" onclick="removeSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }})" aria-label="Delete {{ s.symbol }}">&#x2715;</button>
                 </div>
                 </fieldset>
             </div>

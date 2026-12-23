@@ -576,7 +576,7 @@
             <!-- Desktop: tabs -->
             <div class="strategy-tabs">
                 {% for cfg in strategy_configs %}
-                <button class="{{ 'active' if cfg.name == open_name else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy('{{ cfg.name }}', this)">
+                <button class="{{ 'active' if cfg.name == open_name else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy({{ cfg.name|tojson|forceescape }}, this)">
                     <span class="strategy-tab-name">{{ cfg.name.split('_')|join('_<wbr>'|safe) }}</span>{% if not cfg.enabled %}<span class="strategy-tab-off">OFF</span>{% endif %}
                 </button>
                 {% endfor %}
@@ -645,7 +645,7 @@
                     </div>
                     <label class="toggle-switch" title="Enabled/Disabled" aria-label="{{ cfg.name }} enabled">
                         <input type="checkbox" {{ 'checked' if cfg.enabled else '' }}
-                            onchange="toggleStrategy('{{ cfg.name }}', this.checked)">
+                            onchange="toggleStrategy({{ cfg.name|tojson|forceescape }}, this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
@@ -661,7 +661,7 @@
                 </div>
             </div>
 
-            <form onsubmit="saveStrategy(event, '{{ cfg.name }}')">
+            <form onsubmit="saveStrategy(event, {{ cfg.name|tojson|forceescape }})">
                 <!-- Parameters -->
                 <div class="card">
                     <div class="section-title">Parameters</div>
@@ -804,8 +804,8 @@
                     <span class="save-status" id="status-{{ cfg.name }}"></span>
                     <button type="button" class="btn btn-backtest" onclick="backtestWith({{ cfg.name|tojson|forceescape }})"><span class="bt-long">Backtest these settings</span><span class="bt-short">Backtest</span></button>
                     <button type="submit" class="btn btn-save">Save & Apply</button>
-                    <button type="button" class="btn btn-edit" onclick="toggleEdit('{{ cfg.name }}')">Edit</button>
-                    <button type="button" class="btn settings-delete-btn" onclick="deleteStrategy('{{ cfg.name }}')">Delete</button>
+                    <button type="button" class="btn btn-edit" onclick="toggleEdit({{ cfg.name|tojson|forceescape }})">Edit</button>
+                    <button type="button" class="btn settings-delete-btn" onclick="deleteStrategy({{ cfg.name|tojson|forceescape }})">Delete</button>
                 </div>
             </form>
         </div>

@@ -203,8 +203,8 @@
         let data = BY_SYMBOL;
 
         // Center default: invested amount (4a)
-        const investedValue = {{ total_value - cash_total }};
-        const investedPct = {{ 100 - cash_weight }};
+        const investedValue = {{ (total_value - cash_total)|float|tojson }};
+        const investedPct = {{ (100 - cash_weight)|float|tojson }};
 
         // Store slice angles for hit detection
         const slices = [];
@@ -335,6 +335,12 @@
             selectSlice(next.index);
         });
 
+        // Labels are tickers and sector names; a sector is free text the
+        // owner types, and it was written into the page as markup
+        function escapeLabel(value) {
+            return String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+
         function buildLegend() {
             legendEl.innerHTML = data
                 .map((d, index) => ({ ...d, index }))
@@ -342,7 +348,7 @@
                 .map(d => `
                     <button type="button" class="alloc-item" data-index="${d.index}" aria-pressed="${d.index === selectedIdx ? 'true' : 'false'}">
                         <span class="alloc-dot" style="background:${d.color}"></span>
-                        <span class="alloc-name">${d.label}</span>
+                        <span class="alloc-name">${escapeLabel(d.label)}</span>
                         <span class="alloc-pct">${d.value.toFixed(1)}%</span>
                     </button>
                 `).join('');

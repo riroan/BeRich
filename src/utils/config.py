@@ -25,15 +25,22 @@ class Config:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        # Replace ${VAR_NAME} with environment variables
-        pattern = r"\$\{([^}]+)\}"
+        # Parse first, then fill ${VAR_NAME} into the string values. Done
+        # the other way round — on the raw text — a database password or a
+        # webhook containing a quote, a backslash or " #" was read as YAML
+        # syntax: the value came out changed, or the file failed to load.
+        pattern = re.compile(r"\$\{([^}]+)\}")
 
-        def replace_env(match):
-            var_name = match.group(1)
-            return os.getenv(var_name, "")
+        def fill(value: Any) -> Any:
+            if isinstance(value, str):
+                return pattern.sub(lambda m: os.getenv(m.group(1), ""), value)
+            if isinstance(value, dict):
+                return {k: fill(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [fill(v) for v in value]
+            return value
 
-        content = re.sub(pattern, replace_env, content)
-        return yaml.safe_load(content) or {}
+        return fill(yaml.safe_load(content) or {})
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get config value using dot notation (e.g., 'broker.kis.app_key')"""
