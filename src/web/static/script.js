@@ -933,28 +933,38 @@ function initTooltips() {
     document.addEventListener('click', hide);
 }
 
+// A remembered choice is a convenience: storage that is blocked or full
+// must not stop the page from starting.
+function storeGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function storeSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* private mode */ }
+}
+
 function initSortControls(selectId, dirId, storageKey, apply) {
     const select = document.getElementById(selectId);
     const dirBtn = document.getElementById(dirId);
     if (!select || !dirBtn) return;
 
-    const savedKey = localStorage.getItem(storageKey + 'Key');
-    const savedDir = localStorage.getItem(storageKey + 'Dir');
-    if (savedKey) select.value = savedKey;
+    const savedKey = storeGet(storageKey + 'Key');
+    const savedDir = storeGet(storageKey + 'Dir');
+    // a remembered key the list no longer offers would leave the box blank
+    if (savedKey && [...select.options].some(o => o.value === savedKey)) select.value = savedKey;
     if (savedDir === 'asc' || savedDir === 'desc') dirBtn.dataset.dir = savedDir;
     dirBtn.textContent = dirBtn.dataset.dir === 'desc' ? '↓' : '↑';
 
     const run = () => { if (dashboardWS) apply(); };
 
     select.addEventListener('change', () => {
-        localStorage.setItem(storageKey + 'Key', select.value);
+        storeSet(storageKey + 'Key', select.value);
         run();
     });
     dirBtn.addEventListener('click', () => {
         const next = dirBtn.dataset.dir === 'desc' ? 'asc' : 'desc';
         dirBtn.dataset.dir = next;
         dirBtn.textContent = next === 'desc' ? '↓' : '↑';
-        localStorage.setItem(storageKey + 'Dir', next);
+        storeSet(storageKey + 'Dir', next);
         run();
     });
     run();

@@ -407,9 +407,12 @@
             if (!sel || !dirBtn || !container) return;
 
             const STORE = 'holdingsSort';
-            const savedKey = localStorage.getItem(STORE + 'Key');
-            const savedDir = localStorage.getItem(STORE + 'Dir');
-            if (savedKey) sel.value = savedKey;
+            // storage that is blocked must not stop the list from sorting
+            const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+            const write = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+            const savedKey = read(STORE + 'Key');
+            const savedDir = read(STORE + 'Dir');
+            if (savedKey && [...sel.options].some(o => o.value === savedKey)) sel.value = savedKey;
             if (savedDir === 'asc' || savedDir === 'desc') dirBtn.dataset.dir = savedDir;
             dirBtn.textContent = dirBtn.dataset.dir === 'desc' ? '↓' : '↑';
 
@@ -429,14 +432,14 @@
             }
 
             sel.addEventListener('change', () => {
-                localStorage.setItem(STORE + 'Key', sel.value);
+                write(STORE + 'Key', sel.value);
                 apply();
             });
             dirBtn.addEventListener('click', () => {
                 const next = dirBtn.dataset.dir === 'desc' ? 'asc' : 'desc';
                 dirBtn.dataset.dir = next;
                 dirBtn.textContent = next === 'desc' ? '↓' : '↑';
-                localStorage.setItem(STORE + 'Dir', next);
+                write(STORE + 'Dir', next);
                 apply();
             });
             apply();
