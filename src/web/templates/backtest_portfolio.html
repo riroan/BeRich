@@ -57,6 +57,17 @@
         .pb-table-wrap { overflow-x: auto; }
         .pb-table .h-short { display: none; }
         @media (max-width: 768px) {
+            /* Run stays in reach above the tab bar however long the list is */
+            .pb-run-row {
+                position: sticky;
+                bottom: calc(65px + env(safe-area-inset-bottom));
+                z-index: 60;
+                margin: 0 -10px;
+                padding: 8px 10px;
+                background: var(--bg);
+                border-top: 1px solid var(--border);
+            }
+            .pb-run-row .pb-btn { width: 100%; min-height: 46px; }
             .pb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
             .pb-grid .pb-wide { grid-column: 1 / -1; }
             /* Sized for iOS, where form text is 16px. The market and the
@@ -152,7 +163,7 @@
                         Rows with a blue edge are positions you hold now.
                     </div>
 
-                    <div>
+                    <div class="pb-run-row">
                         <button type="button" class="pb-btn primary" id="pb-run">Run Portfolio Backtest</button>
                     </div>
                     <div class="pb-error" id="pb-error"></div>
@@ -262,7 +273,7 @@
                     : '';
             }
 
-            const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); };
+            const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); revealMessage(e); };
             const clearError = () => $('pb-error').classList.remove('shown');
 
             function showPortfolio(data) {

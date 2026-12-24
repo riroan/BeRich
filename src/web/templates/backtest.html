@@ -511,6 +511,17 @@
             .bt-toggle-row { grid-template-columns: auto 180px; justify-content: start; gap: 24px; }
         }
         @media (max-width: 768px) {
+            /* Run stays in reach above the tab bar while the form is on screen,
+               instead of waiting under 1,400 px of settings */
+            .page-backtest .bt-run-actions {
+                position: sticky;
+                bottom: calc(65px + env(safe-area-inset-bottom));
+                z-index: 60;
+                margin: 0 -10px;
+                padding: 8px 10px;
+                background: var(--bg);
+                border-top: 1px solid var(--border);
+            }
             /* Date inputs fall back to a monospace font and a taller box on phones */
             .bt-field input[type="date"], .bt-field input[type="month"] {
                 font-family: inherit; height: 46px; box-sizing: border-box; margin: 0;
@@ -1124,6 +1135,7 @@
                 const e = document.getElementById('bt-error');
                 e.textContent = msg;
                 e.classList.add('shown');
+                revealMessage(e);
             }
             function clearError() {
                 document.getElementById('bt-error').classList.remove('shown');

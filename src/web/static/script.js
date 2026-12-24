@@ -811,6 +811,16 @@ function revealBelow(el) {
     window.scrollTo({ top: window.scrollY + top - 12, behavior: calm ? 'auto' : 'smooth' });
 }
 
+// An error under a form can appear off screen (or behind a bar pinned to
+// the bottom): bring it to the middle of the view when it is not visible.
+function revealMessage(el) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.bottom <= window.innerHeight - 150) return;
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+}
+
 // ===================== Pull to refresh =====================
 // A Home Screen app on iOS has no reload button and no pull-to-refresh of
 // its own. iOS lets the page be dragged past its top (scrollY goes
