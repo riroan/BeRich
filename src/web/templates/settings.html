@@ -1147,10 +1147,11 @@
         // strategy that looks off while it still trades is the worst case.
         async function toggleStrategy(name, box) {
             const enabled = box.checked;
-            const stillWas = why => {
-                box.checked = !enabled;
-                setStrategyStatus(name, `Still ${enabled ? 'disabled' : 'enabled'} — ${why}`, 'error');
-                settingsToast(`${name} is still ${enabled ? 'disabled' : 'enabled'} — ${why}`, 'error');
+            const shown = (isOn, message, type) => {
+                box.checked = isOn;
+                setStrategyStatus(name, message, type);
+                settingsToast(`${name}: ${message}`, type);
+                markStrategyTab(name, isOn);
             };
             setStrategyStatus(name, 'Updating...');
             box.disabled = true;
@@ -1160,18 +1161,40 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({enabled}),
                 });
-                if (!resp.ok) {
+                if (resp.ok) {
+                    shown(enabled, enabled ? 'enabled.' : 'disabled.', 'success');
+                } else if (resp.status >= 400 && resp.status < 500) {
+                    // refused: nothing was changed
                     const data = await resp.json().catch(() => ({}));
-                    stillWas(data.detail || 'the change was refused.');
+                    shown(!enabled, `still ${enabled ? 'disabled' : 'enabled'} — ${data.detail || 'the change was refused.'}`, 'error');
                 } else {
-                    setStrategyStatus(name, enabled ? 'Enabled.' : 'Disabled.', 'success');
-                    settingsToast(`${name} ${enabled ? 'enabled' : 'disabled'}.`, 'success');
-                    markStrategyTab(name, enabled);
+                    throw new Error('HTTP ' + resp.status);
                 }
             } catch (e) {
-                stillWas('the change did not go through.');
+                // No answer does not mean no change: the request may have been
+                // applied and only its reply lost. Ask what is stored.
+                const stored = await storedStrategyState(name);
+                if (stored === null) {
+                    shown(!enabled, 'could not confirm the change. It is shown as it was — reload to check.', 'error');
+                } else if (stored === enabled) {
+                    shown(stored, stored ? 'enabled.' : 'disabled.', 'success');
+                } else {
+                    shown(stored, `still ${stored ? 'enabled' : 'disabled'} — the change did not go through.`, 'error');
+                }
             } finally {
                 box.disabled = false;
+            }
+        }
+
+        // Whether a strategy is enabled, as stored; null when that cannot be read
+        async function storedStrategyState(name) {
+            try {
+                const resp = await fetch('/api/strategies');
+                if (!resp.ok) return null;
+                const config = ((await resp.json()).strategies || []).find(c => c.name === name);
+                return config ? !!config.enabled : null;
+            } catch (e) {
+                return null;
             }
         }
 

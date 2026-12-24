@@ -263,10 +263,33 @@
                 show(data.enabled !== false);
                 setSymbolStatus(`${symbol} ${data.enabled !== false ? 'on' : 'off'}.`, 'success');
             } catch (e) {
-                show(!wanted);
-                setSymbolStatus(`${symbol} is still ${wanted ? 'off' : 'on'} — the change did not go through.`, 'error');
+                // No answer does not mean no change: the request may have been
+                // applied and only its reply lost. Ask what is stored.
+                const stored = await storedSymbolState(id, symbol);
+                if (stored === null) {
+                    show(!wanted);
+                    setSymbolStatus(`Could not confirm ${symbol}. It is shown as it was — reload to check.`, 'error');
+                } else {
+                    show(stored);
+                    if (stored === wanted) setSymbolStatus(`${symbol} ${stored ? 'on' : 'off'}.`, 'success');
+                    else setSymbolStatus(`${symbol} is still ${stored ? 'on' : 'off'} — the change did not go through.`, 'error');
+                }
             } finally {
                 el.disabled = false;
+            }
+        }
+
+        // Whether a symbol is switched on, as stored; null when that cannot be read
+        async function storedSymbolState(id, symbol) {
+            try {
+                const resp = await fetch('/api/strategies');
+                if (!resp.ok) return null;
+                const config = ((await resp.json()).strategies || []).find(c => String(c.id) === String(id));
+                const entry = config && (config.symbols || []).find(e => (typeof e === 'string' ? e : e.symbol) === symbol);
+                if (!entry) return null;
+                return typeof entry === 'string' ? true : entry.enabled !== false;
+            } catch (e) {
+                return null;
             }
         }
 
