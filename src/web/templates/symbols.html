@@ -110,7 +110,7 @@
                     <span class="pct">%</span>
                     <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, {{ s.symbol|tojson|forceescape }}, 1)" aria-label="Increase {{ s.symbol }} weight">+</button>
                     <span class="sym-shares" aria-live="polite"></span>
-                    <button class="btn-danger" onclick="removeSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }})" aria-label="Delete {{ s.symbol }}">&#x2715;</button>
+                    <button class="btn-danger" onclick="removeSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }})" aria-label="Delete {{ s.symbol }}"><span class="del-x" aria-hidden="true">&#x2715;</span><span class="del-text">Delete {{ s.symbol }}</span></button>
                 </div>
                 </fieldset>
             </div>

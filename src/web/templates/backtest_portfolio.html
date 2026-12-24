@@ -41,14 +41,12 @@
         .pb-more { display: none; }
         .pb-remove:hover { color: var(--red); border-color: var(--red); }
         .pb-rows .pb-held .pb-symbol { border-left: 3px solid var(--blue); }
-        .pb-results .panel + .panel { margin-top: 12px; }
+        .pb-results .panel { margin-top: 12px; }
         .pb-note { font-size: 12px; color: var(--dim); line-height: 1.5; }
         .pb-error { color: var(--red); font-size: 13px; display: none; }
         .pb-error.shown { display: block; }
         .pb-results { display: none; }
         .pb-results.shown { display: block; }
-        .pb-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-        .pb-cards .card { margin: 0; }
         .pb-chart { width: 100%; height: 360px; }
         .pb-legend { display: flex; gap: 16px; font-size: 12px; color: var(--dim); margin-bottom: 8px; }
         .pb-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
@@ -56,6 +54,9 @@
         .pb-table th, .pb-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--card); white-space: nowrap; }
         .pb-table th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; font-weight: 600; }
         .pb-table th:first-child, .pb-table td:first-child { text-align: left; font-weight: 600; }
+        .pb-table tr > :first-child { padding-left: 0; }
+        .pb-table tr > :last-child { padding-right: 0; }
+        .pb-table tbody tr:last-child td { border-bottom: 0; }
         .pb-table-wrap { overflow-x: auto; }
         .pb-table .h-short { display: none; }
 .pb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -112,7 +113,7 @@
             .pb-table th:nth-child(7), .pb-table td:nth-child(7),
             .pb-table th:nth-child(8), .pb-table td:nth-child(8) { display: none; }
             .pb-table { min-width: 0 !important; }
-            .pb-table th, .pb-table td { padding: 9px 4px; }
+            .pb-table th, .pb-table td { padding: 9px 0; }
             .pb-table .h-long { display: none; }
             .pb-table .h-short { display: inline; }
             /* As on the single-symbol page: the tabs are the title on a phone
@@ -122,7 +123,6 @@
             .pb-title-row .chart-tf-toggle { display: flex; width: 100%; }
             .pb-title-row .chart-tf-btn { flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 40px; white-space: nowrap; }
             .pb-row { padding-bottom: 6px; border-bottom: 1px solid var(--card); }
-            .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
             .pb-chart { height: 260px; }
             .pb-count { margin-left: 0; width: 100%; }
         }
@@ -203,15 +203,13 @@
         </section>
 
         <section class="pb-results" id="pb-results">
-            <div class="panel">
-                <div class="pb-cards">
-                    <div class="card"><div class="label">RETURN</div><div class="value small" id="pb-return"></div></div>
-                    <div class="card"><div class="label">EQUAL-WEIGHT B&amp;H</div><div class="value small" id="pb-bench"></div></div>
-                    <div class="card"><div class="label">ALPHA</div><div class="value small" id="pb-alpha"></div></div>
-                    <div class="card"><div class="label">MAX DRAWDOWN</div><div class="value small" id="pb-mdd"></div></div>
-                    <div class="card"><div class="label">TRADES</div><div class="value small" id="pb-trades"></div><div class="delta dim" id="pb-trades-sub"></div></div>
-                    <div class="card"><div class="label">AVG INVESTED</div><div class="value small" id="pb-invested"></div><div class="delta dim" id="pb-fees"></div></div>
-                </div>
+            <div class="res-tiles">
+                <div class="res-tile"><div class="label">Return</div><div class="value" id="pb-return"></div></div>
+                <div class="res-tile"><div class="label">Buy &amp; hold</div><div class="value" id="pb-bench"></div></div>
+                <div class="res-tile"><div class="label">Alpha</div><div class="value" id="pb-alpha"></div></div>
+                <div class="res-tile"><div class="label">Max drawdown</div><div class="value" id="pb-mdd"></div></div>
+                <div class="res-tile"><div class="label">Trades</div><div class="value" id="pb-trades"></div><div class="note" id="pb-trades-sub"></div></div>
+                <div class="res-tile"><div class="label">Avg invested</div><div class="value" id="pb-invested"></div><div class="note" id="pb-fees"></div></div>
             </div>
             <div class="panel">
                 <div class="pb-legend">
@@ -353,8 +351,10 @@
             const signClass = v => (v > 0 ? 'positive' : v < 0 ? 'negative' : '');
             const setValue = (id, text, v) => {
                 const el = $(id); el.textContent = text;
-                el.className = 'value small ' + (v === undefined ? '' : signClass(v));
+                el.className = 'value ' + (v === undefined ? '' : signClass(v));
             };
+
+            const setNotes = (id, parts) => { $(id).innerHTML = parts.map(t => `<span>${t}</span>`).join(''); };
 
             let chart = null, equitySeries = null, benchSeries = null;
             function renderChart(result) {
@@ -367,11 +367,12 @@
                         rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
                         // a finger moving up or down the chart scrolls the page
                         handleScroll: { vertTouchDrag: false },
-                        // Phones: "15.8k" instead of "15779.02"
-                        ...(window.innerWidth <= 768 ? { localization: { priceFormatter: v => {
+                        // "15.8k" on a phone, "15,779" elsewhere, never "15779.02"
+                        localization: { priceFormatter: v => {
                             const a = Math.abs(v);
+                            if (window.innerWidth > 768) return v.toLocaleString('en-US', { maximumFractionDigits: a < 100 ? 2 : 0 });
                             return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : a >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(0);
-                        } } } : {}),
+                        } },
                     });
                     benchSeries = chart.addLineSeries({ color: '#94a3b8', lineWidth: 1.5, priceLineVisible: false });
                     equitySeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });
@@ -387,11 +388,11 @@
                 setValue('pb-return', pct(result.total_return_pct), result.total_return_pct);
                 setValue('pb-bench', pct(result.benchmark_return_pct), result.benchmark_return_pct);
                 setValue('pb-alpha', `${result.alpha_pct >= 0 ? '+' : ''}${result.alpha_pct.toFixed(2)}%p`, result.alpha_pct);
-                setValue('pb-mdd', `-${result.max_drawdown_pct.toFixed(2)}%`);
-                setValue('pb-trades', String(result.num_buys + result.num_sells));
-                $('pb-trades-sub').textContent = `${result.num_buys} buys · ${result.num_sells} sells · ${result.num_stop_losses} stops`;
+                setValue('pb-mdd', `${result.max_drawdown_pct > 0 ? '-' : ''}${result.max_drawdown_pct.toFixed(2)}%`, -result.max_drawdown_pct);
+                setValue('pb-trades', (result.num_buys + result.num_sells).toLocaleString('en-US'));
+                setNotes('pb-trades-sub', [`${result.num_buys} buys`, `${result.num_sells} sells`, `${result.num_stop_losses} stops`]);
                 setValue('pb-invested', `${result.avg_invested_pct.toFixed(0)}%`);
-                $('pb-fees').textContent = `Fees ${money(result.total_fees)} · Win rate ${result.win_rate_pct.toFixed(0)}%`;
+                setNotes('pb-fees', [`Win rate ${result.num_sells ? result.win_rate_pct.toFixed(0) + '%' : '-'}`, `Fees ${money(result.total_fees)}`]);
 
                 const rows = [...result.symbols].sort((a, b) => b.pnl - a.pnl);
                 $('pb-symbols').innerHTML = rows.map(s => `

@@ -590,7 +590,7 @@ body::before {
     background: rgba(59,130,246,0.15); color: var(--blue); border-color: transparent;
 }
 /* Symbols 5a — these appear only on mobile (cards, steppers, FAB, bottom sheet) */
-.sym-off-badge, .step-btn, .sheet-grabber, .sheet-close, .sheet-backdrop { display: none; }
+.sym-off-badge, .del-text, .step-btn, .sheet-grabber, .sheet-close, .sheet-backdrop { display: none; }
 
 /* Allocation chart + legend */
 .alloc-wrap { display: flex; align-items: center; justify-content: center; gap: 40px; }
@@ -1609,10 +1609,12 @@ select option { background: var(--surface); color: var(--text); }
 .menu-group-danger {
     grid-column: 1 / -1;
 }
+/* Rows on the card, split by hairlines from the label on; the row runs to
+   the card's edges so the whole width takes the tap */
 .menu-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    margin: 0 -16px;
 }
 .menu-link {
     display: grid;
@@ -1620,23 +1622,27 @@ select option { background: var(--surface); color: var(--text); }
     align-items: center;
     min-height: 56px;
     gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    position: relative;
+    padding: 10px 16px;
     color: var(--text);
     text-decoration: none;
-    transition: background .2s, border-color .2s, color .2s;
+    transition: background .2s, color .2s;
     touch-action: manipulation;
+}
+.menu-link + .menu-link::before {
+    content: "";
+    position: absolute;
+    inset: 0 16px auto 68px;
+    border-top: 1px solid var(--line);
 }
 .menu-link:hover,
 .menu-link:focus-visible {
     background: var(--card);
-    border-color: rgba(59,130,246,0.5);
     color: var(--white);
 }
 .menu-link:focus-visible {
     outline: 2px solid var(--blue);
-    outline-offset: 2px;
+    outline-offset: -2px;
 }
 .menu-link-icon {
     width: 40px;
@@ -1675,7 +1681,6 @@ select option { background: var(--surface); color: var(--text); }
 }
 .menu-link-danger:hover,
 .menu-link-danger:focus-visible {
-    border-color: rgba(239,68,68,0.5);
     color: var(--red);
 }
 
@@ -1990,10 +1995,6 @@ select option { background: var(--surface); color: var(--text); }
     .menu-group {
         padding: 12px;
     }
-    .menu-link {
-        min-height: 56px;
-        padding: 10px;
-    }
     /* Multi-column layouts → single col */
     .two-col, .three-col {
         grid-template-columns: 1fr !important;
@@ -2079,6 +2080,7 @@ select option { background: var(--surface); color: var(--text); }
     /* Symbols 5a — strategy groups of symbol cards + FAB bottom sheet */
     .sym-add-form { flex-direction: column; gap: 8px; align-items: center; }
     .sym-add-form .form-field { width: 100%; min-width: unset; }
+    .sym-add-form > .btn { width: 100%; min-height: 46px; margin-top: 6px; }
     .sym-add-form input, .sym-add-form select { width: 100%; min-width: unset; }
 
     /* Strategy group: unwrap the card into a plain labelled group */
@@ -2160,10 +2162,18 @@ select option { background: var(--surface); color: var(--text); }
     .sym-sheet-title { font-size: 18px; font-weight: 700; color: var(--white); }
     .sym-row.editing .sym-sheet-label {
         display: block;
-        font-size: 11px; font-weight: 700; letter-spacing: .4px;
-        color: var(--text-muted);
+        font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase;
+        color: var(--dim);
     }
-    .sym-row.editing .sym-sheet-label-toggle { font-size: 14px; letter-spacing: 0; color: var(--text); }
+    .sym-row.editing .sym-sheet-label-toggle { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text); }
+    /* The same grabber and field size as the Add sheet */
+    .sym-row.editing .sym-fields::before {
+        content: ""; grid-column: 1 / -1; justify-self: center;
+        width: 38px; height: 4px; border-radius: 2px;
+        background: var(--card); margin: -4px 0 2px;
+    }
+    .sym-row.editing .sym-strategy, .sym-row.editing .sym-sector { min-height: 44px; padding-left: 14px; }
+    .sym-row.editing .step-btn { width: 40px; height: 40px; border: 1px solid var(--field); }
     .sym-row.editing .sym-controls .sym-sheet-label { width: 100%; margin-top: 4px; }
     .sym-row.editing .sym-controls { grid-column: 1 / -1; }
     #edit-backdrop.show { z-index: 95; }
@@ -2203,10 +2213,13 @@ select option { background: var(--surface); color: var(--text); }
     .sym-controls input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .sym-controls .pct { margin-left: -4px; color: var(--text-muted); }
     .sym-controls .btn-danger {
-        width: 30px; height: 30px; min-width: 30px; min-height: 30px;
-        padding: 0; display: flex; align-items: center; justify-content: center;
-        margin-left: auto; flex-shrink: 0;
+        display: flex; align-items: center; justify-content: center;
+        flex: 1 0 100%; min-height: 44px; margin-top: 8px;
+        border-radius: 10px; font-size: 14px; font-weight: 600;
     }
+    /* Named, not a second ✕ under the one that closes the sheet */
+    .sym-controls .del-x { display: none; }
+    .sym-controls .del-text { display: inline; }
 
     /* Add-symbol card → bottom sheet */
     .add-symbol-card {
@@ -2748,6 +2761,7 @@ select option { background: var(--surface); color: var(--text); }
     .analytics-extra-row {
         display: none;
     }
+    .analytics-stat-line:has(+ .analytics-extra-row) { border-bottom: 0; }
     .analytics-symbols-section {
         background: transparent;
         border-radius: 0;
@@ -4326,7 +4340,7 @@ td[data-label="RSI"], td[data-label="Price"] {
 
     /* other pages: one padding per kind of card */
     .analytics-card { padding: 14px; }
-    .menu-group { padding: 14px; }
+    .menu-group { padding: 14px 16px 8px; }
     .symbol-hero-card { padding: 16px; }
 
     /* Symbols: the add button and the filter are spaced by the page's own
@@ -4346,9 +4360,6 @@ td[data-label="RSI"], td[data-label="Price"] {
     }
     .alloc-foot-link:active { color: var(--text); }
 
-    /* one corner for a button that does something (they were 10, 11, 12,
-       18 and 20px from page to page) */
-    body .btn, body .pb-btn, body.page-backtest .bt-run-btn, body .sym-add-btn { border-radius: 10px; }
     body .sym-filter input { border-radius: 10px; }
 
     /* headings above a list of cards */
@@ -4497,4 +4508,41 @@ thead tr:hover { background: none; }
    years) sit on a tint, as they do in the dark theme */
 @media (prefers-color-scheme: light) and (max-width: 768px) {
     .mobile-cards tbody tr { background: var(--card); }
+}
+
+/* Backtest results: one surface split by hairlines, the same six tiles on
+   both backtest pages. The lines are the 1px gaps, so they hold for any
+   number of columns. */
+.res-tiles {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border-radius: 12px;
+    background: linear-gradient(var(--line), var(--line)), var(--surface);
+    box-shadow: var(--shadow);
+}
+.res-tile { min-width: 0; padding: 14px 16px; background: var(--surface); }
+.res-tile .label { color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .4px; line-height: 1.3; text-transform: uppercase; }
+.res-tile .value { margin-top: 5px; color: var(--white); font-size: 19px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.res-tile .value.positive { color: var(--gain); }
+.res-tile .value.negative { color: var(--loss); }
+/* Breaks between the facts, never inside one */
+.res-tile .note { display: flex; flex-wrap: wrap; gap: 1px 10px; margin-top: 5px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.res-tile .note span { white-space: nowrap; }
+@media (max-width: 1100px) { .res-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 768px) {
+    .res-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .res-tile { padding: 11px 12px; }
+    .res-tile .value { font-size: 18px; }
+    .res-tile .note { font-size: 11px; }
+}
+
+/* One corner for a button that does something (they were 10, 11, 12, 18 and
+   20px from page to page) */
+body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .sym-add-btn { border-radius: 10px; }
+
+/* The Add sheet stands on the same margins as the edit sheet */
+@media (max-width: 768px) {
+    .card.add-symbol-card { padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); }
 }

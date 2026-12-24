@@ -2189,9 +2189,17 @@ def create_app() -> FastAPI:
         buying_power_usd = _buying_power_usd()
         day_base = await _day_start_equity_for_web()
 
-        # Separate buy/sell candidates
-        buy_candidates = [c for c in dashboard_state.signal_candidates if "buy" in c.signal_type]
-        sell_candidates = [c for c in dashboard_state.signal_candidates if c.signal_type == "sell_candidate"]
+        # Separate buy/sell candidates. The page shows the RSI, so that is the
+        # order to read them in: the most extreme first. Sorted by distance to
+        # a rung, the numbers looked shuffled.
+        buy_candidates = sorted(
+            (c for c in dashboard_state.signal_candidates if "buy" in c.signal_type),
+            key=lambda c: c.rsi,
+        )
+        sell_candidates = sorted(
+            (c for c in dashboard_state.signal_candidates if c.signal_type == "sell_candidate"),
+            key=lambda c: -c.rsi,
+        )
         stop_loss_alerts = [c for c in dashboard_state.signal_candidates if c.signal_type == "stop_loss_alert"]
 
         context = {

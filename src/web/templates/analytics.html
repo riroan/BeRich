@@ -189,11 +189,11 @@
                 </span>
             </div>
             <div class="analytics-stat-line">
-                <span class="analytics-stat-label">MDD</span>
+                <span class="analytics-stat-label">Max</span>
                 <span class="analytics-stat-value {{ 'negative' if drawdown.mdd_pct >= 0.005 }}">{{ "{:.2f}%".format(drawdown.mdd_pct) }}</span>
             </div>
             <div class="analytics-stat-line">
-                <span class="analytics-stat-label">Max Dur</span>
+                <span class="analytics-stat-label">Longest</span>
                 <span class="analytics-stat-value">{{ drawdown.max_drawdown_duration_days }}d</span>
             </div>
             <div class="analytics-stat-line analytics-extra-row">

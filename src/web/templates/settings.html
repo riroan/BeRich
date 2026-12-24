@@ -565,9 +565,12 @@
             #btn-create .settings-create-plus { display: inline; order: 1; font-size: 18px; font-weight: 400; }
             /* Markets list wraps instead of being cut */
             .strategy-meta-item strong { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-            /* Edit mode: the name gets the full row */
-            .strategy-content.editing .strategy-meta-top { flex-wrap: wrap; }
-            .strategy-content.editing .strategy-meta-title { flex: 1 1 100%; order: 2; }
+            /* Edit mode: the name gets the full row, the switch stays where
+               it was, on the line of the label */
+            .strategy-content.editing .strategy-meta-top { position: relative; }
+            .strategy-content.editing .strategy-meta-title { flex: 1 1 100%; }
+            .strategy-content.editing .strategy-meta-label { display: flex; align-items: center; min-height: 30px; }
+            .strategy-content.editing .strategy-meta-top .toggle-switch { position: absolute; top: 0; right: 0; }
             .strategy-content.editing .strategy-name-input { width: 100%; box-sizing: border-box; }
             .bt-long { display: none; }
             .bt-short { display: inline; }
@@ -687,7 +690,7 @@
                 <div class="strategy-meta-grid">
                     <div class="strategy-meta-item">
                         <span>{{ 'Markets' if cfg.markets|length > 1 else 'Market' }}</span>
-                        <strong title="{{ cfg.markets|map('upper')|join(', ') }}">{{ cfg.markets|map('upper')|join(' · ') or '—' }}</strong>
+                        <strong title="{{ cfg.markets|map('upper')|join(', ') }}">{{ cfg.markets|map('upper')|join(', ') or '—' }}</strong>
                     </div>
                     <div class="strategy-meta-item">
                         <span>Symbols</span>
