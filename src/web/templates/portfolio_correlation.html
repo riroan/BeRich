@@ -8,34 +8,25 @@
         <section class="symbols-section">
             <div class="panel">
                 <h2>Portfolio Correlation</h2>
-                <p style="font-size:13px; color:var(--dim); margin:-4px 0 14px;">
-                    For each holding, the other holding it moved most alike over the last 60 days (0 = unrelated, 1 = always together).
-                </p>
+                <p class="corr-note">For each holding, the other holding it moved most alike over the last 60 days (0 = unrelated, 1 = always together).</p>
 
                 {% if symbol_count < 3 %}
-                <p style="color:var(--dim);">Correlation needs at least 3 holdings.</p>
+                <p class="corr-note">Correlation needs at least 3 holdings.</p>
                 {% elif not correlations %}
-                <p style="color:var(--dim);">Not enough price data yet.</p>
+                <p class="corr-note">Not enough price data yet.</p>
                 {% else %}
-                <div style="display:flex; gap:16px; margin-bottom:14px;">
-                    <span style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);">
-                        <span class="alloc-dot" style="background:var(--positive); width:10px; height:10px;"></span>Low
-                    </span>
-                    <span style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);">
-                        <span class="alloc-dot" style="background:var(--warning); width:10px; height:10px;"></span>Medium
-                    </span>
-                    <span style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);">
-                        <span class="alloc-dot" style="background:var(--negative); width:10px; height:10px;"></span>High
-                    </span>
+                <div class="corr-legend">
+                    <span><i style="background:var(--positive)"></i>Low</span>
+                    <span><i style="background:var(--warning)"></i>Medium</span>
+                    <span><i style="background:var(--negative)"></i>High</span>
                 </div>
 
                 <div class="summary-list" id="corr-list">
                     {% for c in correlations %}
-                    <div class="summary-row-item{{ ' corr-row-extra' if loop.index > 5 else '' }}"{{ ' style="display:none;"' if loop.index > 5 else '' }}>
-                        <span style="display:flex; align-items:center; gap:8px;">
-                            <span class="alloc-dot" style="background:{{ c.color }};" data-tip="{{ c.symbol }} × {{ c.with_symbol }}: {{ c.max_corr }}"></span>
-                            <span class="summary-label">{{ c.symbol }}</span>
-                            <span style="font-size:12px; color:var(--dim);">with {{ c.with_symbol }}</span>
+                    <div class="summary-row-item{{ ' corr-row-extra' if loop.index > 5 else '' }}">
+                        <span class="corr-pair">
+                            <i style="background:{{ c.color }}" data-tip="{{ c.symbol }} × {{ c.with_symbol }}: {{ c.max_corr }}"></i>
+                            <b>{{ c.symbol }}</b> with {{ c.with_symbol }}
                         </span>
                         <span class="summary-val">{{ "%.2f"|format(c.max_corr) }}</span>
                     </div>
@@ -43,7 +34,7 @@
                 </div>
                 {% if correlations|length > 5 %}
                 <button type="button" class="btn-text" id="corr-list-toggle" onclick="toggleCorrList()"
-                        data-expanded="0" data-more-label="Show {{ correlations|length - 5 }} more" style="margin-top:10px;">
+                        aria-expanded="false" aria-controls="corr-list" data-more-label="Show {{ correlations|length - 5 }} more" style="margin-top:10px;">
                     Show {{ correlations|length - 5 }} more
                 </button>
                 {% endif %}
@@ -54,26 +45,30 @@
         {% if matrix_rows %}
         <section class="symbols-section">
             <div class="panel">
-                <h2>Full matrix</h2>
-                <p style="font-size:13px; color:var(--dim); margin:-4px 0 14px;">
-                    The full data behind the list above. Scroll sideways when there are many symbols.
-                </p>
+                <h2>Full Matrix</h2>
+                <p class="corr-note">Every pair. The stronger the red, the more alike the two moved; blue pairs moved apart.</p>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Correlation matrix">
-                    <table>
+                    <table class="corr-matrix">
                         <thead>
                             <tr>
                                 <td></td>
                                 {% for sym in matrix_symbols %}
-                                <th style="text-align:center;">{{ sym }}</th>
+                                <th scope="col">{{ sym }}</th>
                                 {% endfor %}
                             </tr>
                         </thead>
                         <tbody>
                             {% for row in matrix_rows %}
                             <tr>
-                                <th style="text-align:left;">{{ row.symbol }}</th>
+                                <th scope="row">{{ row.symbol }}</th>
                                 {% for cell in row.cells %}
-                                <td style="width:18px; height:18px; padding:0; background:{{ cell.color }};" data-tip="{{ row.symbol }} × {{ cell.other }}: {{ cell.value }}"></td>
+                                {% if cell.other == row.symbol %}
+                                <td class="self"></td>
+                                {% elif cell.value is number %}
+                                <td class="{{ 'neg' if cell.value < 0 }}" style="--v: {{ (cell.value|abs * 100)|round|int }}%" data-tip="{{ row.symbol }} × {{ cell.other }}: {{ cell.value }}">{{ ("%.2f"|format(cell.value|abs))[1:] if cell.value|abs < 0.995 else "1" }}</td>
+                                {% else %}
+                                <td class="self" data-tip="{{ row.symbol }} × {{ cell.other }}: {{ cell.value }}">–</td>
+                                {% endif %}
                                 {% endfor %}
                             </tr>
                             {% endfor %}
@@ -88,15 +83,10 @@
 {% block scripts %}
         <script>
             function toggleCorrList() {
-                const expanded = document.getElementById('corr-list-toggle').dataset.expanded === '1';
-                document.querySelectorAll('#corr-list .corr-row-extra').forEach(row => {
-                    row.style.display = expanded ? 'none' : 'flex';
-                });
                 const btn = document.getElementById('corr-list-toggle');
-                btn.dataset.expanded = expanded ? '0' : '1';
-                btn.textContent = expanded
-                    ? btn.dataset.moreLabel
-                    : 'Show less';
+                const open = document.getElementById('corr-list').classList.toggle('is-open');
+                btn.setAttribute('aria-expanded', String(open));
+                btn.textContent = open ? 'Show less' : btn.dataset.moreLabel;
             }
 
             // [data-tip] tooltips are wired globally by initTooltips() in script.js.

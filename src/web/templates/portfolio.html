@@ -81,47 +81,45 @@
             <div class="panel">
                 <h2>Holdings</h2>
                 <div class="table-wrap">
-                <table class="positions-table mobile-cards">
+                <table class="positions-table data-table mobile-cards">
                     <thead>
                         <tr>
                             <th>Symbol</th>
-                            <th>Market</th>
+                            <th class="tl">Market</th>
                             <th>Qty</th>
                             <th>Avg Price</th>
                             <th>Current</th>
                             <th>Value</th>
-                            <th>Weight</th>
-                            <th>Limit</th>
-                            <th>P&L %</th>
+                            <th>Weight / Limit</th>
+                            <th>P&L</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for pos in portfolio %}
                         <tr class="position-row" data-href="/symbol/{{ pos.symbol }}" tabindex="0" role="link">
                             <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a></td>
-                            <td data-label="Market">{{ pos.market }}</td>
+                            <td data-label="Market" class="tl">{{ pos.market }}</td>
                             <td data-label="Qty">{{ pos.quantity }}</td>
                             <td data-label="Avg Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.avg_price) }}{% else %}${{ "{:,.2f}".format(pos.avg_price) }}{% endif %}</td>
                             <td data-label="Current">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
                             <td data-label="Value">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.value) }}{% else %}${{ "{:,.2f}".format(pos.value) }}{% endif %}</td>
                             <td data-label="Weight" class="{{ 'over-limit' if pos.over_limit else '' }}">
-                                {{ "{:.1f}".format(pos.weight) }}%
+                                <span class="wt-num">{{ "{:.1f}".format(pos.weight) }}% <span class="dim">/ {{ "{:g}".format(pos.max_weight|round(1)) }}%</span></span>
+                                <span class="wt-bar" aria-hidden="true"><i style="width: {{ [pos.weight / pos.max_weight * 100, 100]|min|round(1) if pos.max_weight else 0 }}%"></i></span>
                             </td>
-                            <td data-label="Limit">{{ "{:.0f}".format(pos.max_weight) }}%</td>
                             <td data-label="P&L" class="{{ pos.pnl_pct|tone }}">
-                                {{ "{:+.1f}".format(pos.pnl_pct) }}%
+                                <span class="pos-main">{{ "{:+.1f}".format(pos.pnl_pct) }}%</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl) }}{% else %}{{ pos.pnl|usd_signed }}{% endif %}</span>
                             </td>
                         </tr>
                         {% endfor %}
                         <tr class="cash-row">
                             <td data-label="Symbol" class="full-width symbol">Cash</td>
-                            <td data-label="Market">-</td>
+                            <td data-label="Market" class="tl">-</td>
                             <td data-label="Qty">-</td>
                             <td data-label="Avg Price">-</td>
                             <td data-label="Current">-</td>
                             <td data-label="Value">${{ "{:,.2f}".format(cash_total) }}</td>
                             <td data-label="Weight">{{ "{:.1f}".format(cash_weight) }}%</td>
-                            <td data-label="Limit">-</td>
                             <td data-label="P&L">-</td>
                         </tr>
                     </tbody>

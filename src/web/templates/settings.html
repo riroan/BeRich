@@ -19,13 +19,13 @@
             align-items: center;
             margin-bottom: 0;
         }
+        /* Which strategy is open is a choice, not an action: outlined, as on a phone */
+        .settings-toolbar .strategy-tabs { flex-wrap: wrap; }
         .settings-toolbar .strategy-tabs button {
-            max-width: 230px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            display: inline-flex; align-items: center; gap: 8px;
+            border: 1px solid var(--field); white-space: nowrap;
         }
-        .settings-toolbar .strategy-tabs button.disabled { opacity: 0.5; }
+        .settings-toolbar .strategy-tabs button.active { border-color: var(--blue); color: var(--white); background: rgba(59,130,246,0.12); }
         .settings-create-btn { flex-shrink: 0; white-space: nowrap; }
         .settings-create-plus { display: none; }
         .settings-select-wrap { display: none; }
@@ -34,12 +34,14 @@
         .settings-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
         @media (min-width: 1100px) { .settings-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
         .form-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-        .form-group label { font-size: 12px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+        .form-group label { font-size: 11px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
         .form-group .hint { font-size: 11px; color: var(--dim); }
         .levels-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
         .level-table { width: 100%; }
-        .level-table th { font-size: 11px; color: var(--dim); text-transform: uppercase; padding: 8px 0; border-bottom: 1px solid rgba(51,65,85,0.3); }
-        .level-table td { padding: 10px 0; border-bottom: 1px solid rgba(51,65,85,0.3); }
+        .level-table th { font-size: 11px; color: var(--dim); text-transform: uppercase; padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 600; letter-spacing: .4px; }
+        .level-table td { padding: 10px 0; border-bottom: 1px solid var(--line); }
+        @media (min-width: 769px) { .level-table td .dim { margin-left: -4px; } }
+        .level-table tbody tr:last-child td { border-bottom: 0; }
         .level-badge {
             display: inline-flex;
             align-items: center;
@@ -83,10 +85,10 @@
             display: block;
             color: var(--dim);
             font-size: 11px;
-            font-weight: 700;
+            font-weight: 600;
             line-height: 1.2;
             text-transform: uppercase;
-            letter-spacing: .45px;
+            letter-spacing: .4px;
         }
         .strategy-meta-title h2 {
             margin-top: 5px;
@@ -110,11 +112,11 @@
         .strategy-meta-item span {
             display: block;
             color: var(--dim);
-            font-size: 10px;
-            font-weight: 700;
+            font-size: 11px;
+            font-weight: 600;
             line-height: 1.2;
             text-transform: uppercase;
-            letter-spacing: .45px;
+            letter-spacing: .4px;
         }
         .strategy-meta-item strong {
             display: block;
@@ -129,7 +131,7 @@
         }
         .toggle-switch { position: relative; width: 40px; height: 22px; cursor: pointer; }
         .toggle-switch input { opacity: 0; width: 0; height: 0; }
-        .toggle-slider { position: absolute; inset: 0; background: var(--bg); border-radius: 999px; transition: .2s; }
+        .toggle-slider { position: absolute; inset: 0; background: var(--track); border-radius: 999px; transition: .2s; }
         .toggle-slider:before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px; background: var(--dim); border-radius: 50%; transition: .2s; }
         .toggle-switch input:checked + .toggle-slider { background: var(--emerald); }
         .toggle-switch input:checked + .toggle-slider:before { transform: translateX(18px); background: white; }
@@ -154,7 +156,7 @@
             padding: 6px 8px; font-variant-numeric: tabular-nums;
         }
         .strategy-content .form-group .read-val {
-            font-size: 20px; font-weight: 700;
+            font-size: 20px; padding: 2px 0; font-weight: 700;
         }
         .strategy-content.editing .read-val { display: none; }
         /* A ladder shows the levels it has. Rows of dashes for the unused ones
@@ -234,11 +236,11 @@
             }
             .settings-select-wrap label {
                 color: var(--dim);
-                font-size: 10px;
-                font-weight: 800;
+                font-size: 11px;
+                font-weight: 600;
                 line-height: 1.2;
                 text-transform: uppercase;
-                letter-spacing: .45px;
+                letter-spacing: .4px;
             }
             .strategy-select {
                 display: block;
@@ -398,7 +400,7 @@
             .level-table thead tr { min-height: 0; border-bottom: 1px solid var(--border); }
             .level-table th {
                 display: block; padding: 0 0 7px; border-bottom: 0;
-                font-size: 10px; font-weight: 600; letter-spacing: .4px; text-align: right;
+                font-size: 11px; font-weight: 600; letter-spacing: .4px; text-align: right;
             }
             .level-table th:first-child { text-align: center; }
             .level-table tbody { display: block; }
@@ -535,7 +537,8 @@
                 width: 58px !important;
             }
         }
-        .strategy-tab-off, .bt-short { display: none; }
+        .bt-short { display: none; }
+        .strategy-tab-off { display: inline-block; flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .4px; padding: 2px 6px; border-radius: 5px; background: var(--card); color: var(--dim); }
         @media (max-width: 768px) {
             /* Phones: every strategy as a full-width row (the names are too long
                for a select), and New Strategy as an ordinary button under them
@@ -552,7 +555,6 @@
             .settings-toolbar .strategy-tabs button.active { border-color: var(--blue); color: var(--white); background: rgba(59,130,246,0.12); }
             .settings-toolbar .strategy-tabs button.disabled { opacity: 1; }
             .strategy-tab-name { min-width: 0; }
-            .strategy-tab-off { display: inline-block; flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .4px; padding: 2px 6px; border-radius: 5px; background: var(--card); color: var(--dim); }
             #btn-create {
                 position: static; width: 100%; height: auto; min-width: 0; min-height: 44px;
                 border-radius: 10px; padding: 10px 12px; gap: 6px;
@@ -735,7 +737,7 @@
                     <div class="card">
                         <div class="section-title">Buy Levels</div>
                         {% set buy_levels = params.get('avg_down_levels', [[30, 0.5], [25, 0.3], [20, 0.2]]) %}
-                        <table class="level-table center-table">
+                        <table class="level-table data-table">
                             <thead><tr><th>Level</th><th>RSI &le;</th><th>Portion</th></tr></thead>
                             <tbody id="buy-levels-{{ cfg.name }}">
                                 {% for level in buy_levels %}
@@ -758,7 +760,7 @@
                     <div class="card">
                         <div class="section-title">Sell Levels</div>
                         {% set sell_levels = params.get('sell_levels', [[70, 0.3], [75, 0.4], [80, 0.5]]) %}
-                        <table class="level-table center-table">
+                        <table class="level-table data-table">
                             <thead><tr><th>Level</th><th>RSI &ge;</th><th>Portion</th></tr></thead>
                             <tbody id="sell-levels-{{ cfg.name }}">
                                 {% for level in sell_levels %}
@@ -786,7 +788,7 @@
                     <div class="card">
                         <div class="section-title">Stop Loss Levels</div>
                         {% set sl_levels = params.get('stop_loss_levels') or ([[params.get('stop_loss'), 1.0]] if params.get('stop_loss') is not none else []) %}
-                        <table class="level-table pnl-table center-table">
+                        <table class="level-table pnl-table data-table">
                             <thead><tr><th>Level</th><th>P&amp;L &le;</th><th>Portion</th></tr></thead>
                             <tbody id="sl-levels-{{ cfg.name }}">
                                 {% for i in range(3) %}
@@ -811,7 +813,7 @@
                     <div class="card">
                         <div class="section-title">Take Profit Levels</div>
                         {% set tp_levels = params.get('take_profit_levels') or ([[params.get('take_profit'), 1.0]] if params.get('take_profit') else []) %}
-                        <table class="level-table pnl-table center-table">
+                        <table class="level-table pnl-table data-table">
                             <thead><tr><th>Level</th><th>P&amp;L &ge;</th><th>Portion</th></tr></thead>
                             <tbody id="tp-levels-{{ cfg.name }}">
                                 {% for i in range(3) %}

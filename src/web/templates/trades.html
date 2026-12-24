@@ -40,6 +40,7 @@
 
         <!-- Trade Table -->
         <div class="card trades-card" data-stale-on-trade="{{ last_trade_key() or '' }}">
+            <div class="trades-head">
             <div class="section-title">All Trades <span class="count" id="visible-trade-count">{{ trade_logs|length }}</span></div>
 
             <div class="trade-filters">
@@ -68,19 +69,20 @@
                     {% endfor %}
                 </select>
             </div>
+            </div>
 
             <div class="table-wrap">
-            <table class="trades-table center-table mobile-cards">
+            <table class="trades-table data-table mobile-cards">
                 <thead>
                     <tr>
                         <th>Time</th>
-                        <th>Symbol</th>
-                        <th>Market</th>
-                        <th>Action</th>
+                        <th class="tl">Symbol</th>
+                        <th class="tl">Market</th>
+                        <th class="tl">Action</th>
                         <th>Price</th>
                         <th>Qty</th>
+                        <th>Amount</th>
                         <th>RSI</th>
-                        <th>Result</th>
                         <th>P&L</th>
                         <th>P&L %</th>
                     </tr>
@@ -167,13 +169,13 @@
         function rowHtml(t) {
             return `<tr class="trade-row ${esc(t.action)}" data-action="${esc(t.action)}" data-symbol="${esc(t.symbol)}" data-date="${esc(t.date)}" data-idx="${t.idx}">
                 <td data-label="Time" class="full-width">${esc(t.ts)}</td>
-                <td data-label="Symbol"><a href="${symbolHref(t)}" class="sym-badge">${esc(t.symbol)}</a></td>
-                <td data-label="Market"><span class="market-badge market-${esc(String(t.market).toLowerCase())}">${esc(t.market)}</span></td>
-                <td data-label="Action"><span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span></td>
+                <td data-label="Symbol" class="tl"><a href="${symbolHref(t)}" class="sym-badge">${esc(t.symbol)}</a></td>
+                <td data-label="Market" class="tl"><span class="market-badge market-${esc(String(t.market).toLowerCase())}">${esc(t.market)}</span></td>
+                <td data-label="Action" class="tl"><span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span></td>
                 <td data-label="Price">${priceText(t, t.price)}</td>
                 <td data-label="Qty">${esc(t.qty)}</td>
+                <td data-label="Amount">${priceText(t, t.qty * t.price)}</td>
                 <td data-label="RSI">${t.rsi !== null ? Number(t.rsi).toFixed(1) : '-'}</td>
-                <td data-label="Result" class="${t.result === 'success' ? 'result-ok' : 'result-fail'}">${esc(t.result)}</td>
                 <td data-label="P&L" class="${tone(t.pnl)}">${t.pnl !== null ? pnlText(t) : '-'}</td>
                 <td data-label="P&L %" class="${tone(t.pct)}">${t.pct !== null ? pctText(t.pct) : '-'}</td>
             </tr>`;

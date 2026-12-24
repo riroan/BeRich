@@ -159,7 +159,7 @@
 Losses offset gains; nothing carries over
 The amount shown is ③ converted back at FX Rate">?</span></div>
                 <div class="table-wrap">
-                    <table class="center-table mobile-cards">
+                    <table class="data-table mobile-cards">
                         <thead>
                             <tr>
                                 <th>Year</th>
@@ -212,7 +212,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                     <h2>Monthly Returns</h2>
                     <div class="monthly-grid" id="monthly-returns">
                         {# Placeholders shaped like the month cards, so nothing jumps when they load #}
-                        {% for _ in range(3) %}<div class="monthly-card skeleton" aria-hidden="true"></div>{% endfor %}
+                        {% for _ in range(4) %}<div class="monthly-card skeleton" aria-hidden="true"></div>{% endfor %}
                         <span class="sr-only">Loading monthly returns</span>
                     </div>
                 </div>
@@ -514,18 +514,26 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                         }
                         const ret = prevLast > 0 ? ((last - prevLast) / prevLast * 100) : 0;
                         const names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-                        const month = names[parseInt(key.split('-')[1]) - 1];
-                        const year = key.split('-')[0].slice(-2);
-                        return { month, year, ret };
-                    }).slice(-6);
+                        const [year, m] = key.split('-');
+                        return { month: names[parseInt(m) - 1], year, ret };
+                    }).slice(-12);
 
-                    container.innerHTML = monthlyCards.map(({ month, year, ret }) => {
-                        const retClass = ret > 0 ? 'positive' : (ret < 0 ? 'negative' : 'flat');
-                        const sign = ret > 0 ? '+' : '';
-                        return '<div class="monthly-card ' + retClass + '">' +
-                            '<div class="monthly-card-month">' + month + ' ' + year + '</div>' +
-                            '<div class="monthly-card-return">' + sign + ret.toFixed(1) + '%</div>' +
-                            '</div>';
+                    // Months under their year, with what they add up to; the
+                    // shade grows with the size of the move
+                    const signed = v => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+                    const tone = v => (v > 0 ? 'positive' : (v < 0 ? 'negative' : 'flat'));
+                    const largest = Math.max(...monthlyCards.map(c => Math.abs(c.ret)), 0.1);
+                    const years = [...new Set(monthlyCards.map(c => c.year))];
+                    container.innerHTML = years.map(year => {
+                        const own = monthlyCards.filter(c => c.year === year);
+                        const total = (own.reduce((acc, c) => acc * (1 + c.ret / 100), 1) - 1) * 100;
+                        return '<div class="monthly-year"><span>' + year + '</span>' +
+                            '<strong class="' + tone(total) + '">' + signed(total) + '</strong></div>' +
+                            own.map(({ month, ret }) =>
+                                '<div class="monthly-card ' + tone(ret) + '" style="--k:' + Math.round(8 + Math.abs(ret) / largest * 20) + '%">' +
+                                '<div class="monthly-card-month">' + month + '</div>' +
+                                '<div class="monthly-card-return">' + signed(ret) + '</div>' +
+                                '</div>').join('');
                     }).join('');
                 })
                 .catch(() => monthlyEmpty('Failed to load monthly returns'));

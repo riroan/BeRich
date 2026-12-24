@@ -230,8 +230,13 @@
     <section class="analytics-symbols-section" aria-labelledby="analytics-symbols-title">
         <h2 class="analytics-symbols-title" id="analytics-symbols-title">By Symbol</h2>
         {% if statistics.by_symbol %}
+        {# Best first, with a bar for the size of each result: which symbols
+           make the money is read off the shape before any number #}
+        {% set by_symbol = statistics.by_symbol|sort(attribute='total_pnl', reverse=true) %}
+        {% set pnl_max = by_symbol|map(attribute='total_pnl')|map('abs')|max %}
+        {% macro pnl_bar(value) %}<span class="pnl-bar {{ value|tone }}" aria-hidden="true"><i style="width: {{ (value|abs / pnl_max * 100)|round(1) if pnl_max else 0 }}%"></i></span>{% endmacro %}
         <div class="analytics-symbol-cards">
-            {% for s in statistics.by_symbol %}
+            {% for s in by_symbol %}
             <a class="analytics-symbol-card" href="/symbol/{{ s.symbol }}" data-symbol-idx="{{ loop.index0 }}">
                 <div class="analytics-symbol-main">
                     <strong>{{ s.symbol }}</strong>
@@ -247,23 +252,25 @@
                         <strong class="{{ s.total_pnl|tone }}">{{ money0(s.total_pnl, true) }}</strong>
                     </div>
                 </div>
+                {{ pnl_bar(s.total_pnl) }}
             </a>
             {% endfor %}
         </div>
 
         <div class="table-wrap analytics-symbol-table-wrap">
-            <table class="symbol-stats-table center-table">
+            <table class="symbol-stats-table data-table">
                 <thead>
                     <tr>
                         <th>Symbol</th>
                         <th>Trades</th>
                         <th>Win Rate</th>
                         <th>P&amp;L</th>
+                        <th class="pnl-bar-col"><span class="sr-only">P&amp;L compared</span></th>
                         <th>PF</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for s in statistics.by_symbol %}
+                    {% for s in by_symbol %}
                     <tr data-symbol-idx="{{ loop.index0 }}">
                         <td><a href="/symbol/{{ s.symbol }}" class="sym-badge">{{ s.symbol }}</a></td>
                         <td>{{ s.total_trades }}</td>
@@ -273,6 +280,7 @@
                         <td class="{{ s.total_pnl|tone }}">
                             {{ money0(s.total_pnl, true) }}
                         </td>
+                        <td class="pnl-bar-col">{{ pnl_bar(s.total_pnl) }}</td>
                         <td>{{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</td>
                     </tr>
                     {% endfor %}

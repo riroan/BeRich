@@ -7,9 +7,9 @@
         .pb-form { display: flex; flex-direction: column; gap: 16px; }
         .pb-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
         .pb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-        .pb-field label { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; }
+        .pb-field label { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; font-weight: 600; }
         .pb-field input, .pb-rows input, .pb-rows select {
-            background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
+            background-color: var(--bg); border: 1px solid var(--field); border-radius: 8px;
             color: var(--text); padding: 8px 10px; font: inherit; min-height: 40px;
             width: 100%; min-width: 0; box-sizing: border-box;
         }
@@ -32,11 +32,13 @@
             display: grid; gap: 8px; align-items: center;
             grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.8fr) 40px;
         }
-        .pb-row-head { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; padding: 0 2px; }
+        .pb-row-head { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; padding: 0 2px; font-weight: 600; }
         .pb-remove {
-            width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--card);
+            width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--field);
             background: transparent; color: var(--dim); cursor: pointer; font-size: 18px; line-height: 1;
         }
+        .pb-rows select { padding-right: 28px; }
+        .pb-more { display: none; }
         .pb-remove:hover { color: var(--red); border-color: var(--red); }
         .pb-rows .pb-held .pb-symbol { border-left: 3px solid var(--blue); }
         .pb-results .panel + .panel { margin-top: 12px; }
@@ -52,15 +54,28 @@
         .pb-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
         .pb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .pb-table th, .pb-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--card); white-space: nowrap; }
-        .pb-table th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .5px; font-weight: 600; }
+        .pb-table th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; font-weight: 600; }
         .pb-table th:first-child, .pb-table td:first-child { text-align: left; font-weight: 600; }
         .pb-table-wrap { overflow-x: auto; }
         .pb-table .h-short { display: none; }
 .pb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         /* room for the rows before the script draws them (one line each here, two on a phone) */
-        #pb-rows { min-height: calc(var(--n, 0) * 43.6px); }
-                @media (max-width: 768px) {
-            #pb-rows { min-height: calc(var(--n, 0) * 102.2px); }
+        #pb-rows { display: flex; flex-direction: column; gap: 6px; min-height: calc(var(--n, 0) * 50px - 6px); }
+        @media (min-width: 769px) {
+            /* The size of the single-symbol form's fields */
+            .pb-field input, .pb-rows input, .pb-rows select { font-size: 14px; min-height: 44px; }
+            .pb-remove { height: 44px; }
+        }
+        @media (max-width: 768px) {
+            #pb-rows { min-height: calc(min(var(--n, 0), 5) * 108px); }
+            /* Twenty symbols of two lines each put Run and the notes three
+               screens down. The first five show what is loaded. */
+            #pb-rows:not(.is-open) .pb-row:nth-child(n + 6) { display: none; }
+            .pb-more:not([hidden]) { display: block; width: 100%; min-height: 44px; }
+            .pb-toolbar .pb-long { display: none; }
+            .pb-cap { text-transform: capitalize; }
+            .pb-cap::before { content: "My "; }
+            .pb-toolbar .pb-btn { flex: 1 1 auto; padding: 8px 10px; }
             /* Run stays in reach above the tab bar however long the list is */
             .pb-run-row {
                 position: sticky;
@@ -71,7 +86,7 @@
                 background: var(--bg);
                 border-top: 1px solid var(--border);
             }
-            .pb-run-row .pb-btn { width: 100%; min-height: 46px; }
+            .pb-run-row .pb-btn { width: 100%; min-height: 46px; font-size: 15px; border-radius: 11px; }
             .pb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
             .pb-grid .pb-wide { grid-column: 1 / -1; }
             /* Sized for iOS, where form text is 16px. The market and the
@@ -79,13 +94,15 @@
                symbol takes the rest. As shares of the row the weight came
                out 43px wide at 320px — "33.3" was cut, and "12.5" too once
                a browser drew spin buttons in it. */
-            .pb-row, .pb-row-head { grid-template-columns: minmax(0, 1fr) 96px 50px 36px; }
-            .pb-rows input, .pb-rows select { padding-left: 6px; padding-right: 6px; }
+            .pb-row, .pb-row-head { grid-template-columns: minmax(0, 1fr) 95px 48px 34px; }
+            .pb-rows input { padding-left: 6px; padding-right: 6px; }
+            .pb-rows select { padding-left: 6px; padding-right: 17px; background-position: right 4px center; background-size: 11px; }
+            .pb-rows .pb-strategy { background-position: right 10px center; background-size: 12px; }
             .pb-row .pb-weight { -moz-appearance: textfield; appearance: textfield; }
             .pb-row .pb-weight::-webkit-inner-spin-button,
             .pb-row .pb-weight::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
             .pb-row .pb-strategy { grid-column: 1 / -1; grid-row: 2; }
-            .pb-row .pb-remove { width: 36px; grid-column: 4; grid-row: 1; height: 100%; }
+            .pb-row .pb-remove { width: 34px; grid-column: 4; grid-row: 1; height: 100%; }
             .pb-row-head span:nth-child(4) { display: none; }
             .pb-row-head { white-space: nowrap; }
             /* Results table on a phone: symbol, P&L, contribution, win rate. The rest scrolls nowhere. */
@@ -154,8 +171,8 @@
                     </label>
 
                     <div class="pb-toolbar">
-                        <button type="button" class="pb-btn" id="pb-load">Load my portfolio</button>
-                        <button type="button" class="pb-btn" id="pb-add">+ Add symbol</button>
+                        <button type="button" class="pb-btn" id="pb-load"><span class="pb-long">Load my </span><span class="pb-cap">portfolio</span></button>
+                        <button type="button" class="pb-btn" id="pb-add">+ Add<span class="pb-long"> symbol</span></button>
                         <button type="button" class="pb-btn" id="pb-clear">Clear</button>
                         {% set first_items = initial_portfolio['items'] %}
                         <span class="pb-count" id="pb-count">{% if first_items %}{{ first_items|length }} symbols · max weights add up to {{ "%.0f"|format(first_items|sum(attribute='weight')) }}%{% endif %}</span>
@@ -169,6 +186,7 @@
                            paint that lands before it must already hold their room, or
                            everything under the list jumps a screen down. #}
                         <div id="pb-rows" style="--n: {{ initial_portfolio['items']|length }}"></div>
+                        <button type="button" class="btn-text pb-more" id="pb-more" aria-controls="pb-rows" aria-expanded="false" hidden></button>
                     </div>
                     <div class="pb-note">
                         Each symbol trades by its saved strategy's current settings and is capped at its max weight of the account{% if position_cap_pct() %}, and at {{ "%g"|format(position_cap_pct()) }}% (the bot's risk limit) where that is lower{% endif %}.
@@ -285,7 +303,15 @@
                 $('pb-count').textContent = items.length
                     ? `${items.length} symbols · max weights add up to ${sum.toFixed(0)}%`
                     : '';
+                const rows = rowsEl.children.length;
+                const more = $('pb-more');
+                const open = rowsEl.classList.contains('is-open');
+                more.hidden = rows <= 5;
+                more.textContent = open ? 'Show less' : `Show all ${rows} symbols`;
+                more.setAttribute('aria-expanded', String(open));
             }
+            function openRows(open) { rowsEl.classList.toggle('is-open', open); updateCount(); }
+            $('pb-more').addEventListener('click', () => openRows(!rowsEl.classList.contains('is-open')));
 
             const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); if (window.revealMessage) window.revealMessage(e); };
             const clearError = () => $('pb-error').classList.remove('shown');
@@ -312,6 +338,8 @@
                 if (!strategies.length) { showError('Save a strategy in Settings first; each row trades by a saved strategy.'); return; }
                 clearError();
                 addRow({ strategy: strategies[0].name });
+                openRows(true);     // the new row is the last one
+                rowsEl.lastElementChild.querySelector('.pb-symbol').focus();
             });
             $('pb-clear').addEventListener('click', () => { rowsEl.innerHTML = ''; updateCount(); });
 

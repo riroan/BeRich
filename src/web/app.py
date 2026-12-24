@@ -2303,12 +2303,13 @@ def create_app() -> FastAPI:
 
         await _load_fills_for_web()
         bundle = await _equity_bundle()
-        # Recalculate performance metrics
+        fx = await usdkrw_rates(dashboard_state.fills)
+        # Last, with nothing awaited between here and the reply: every page
+        # recalculates this shared object, and one loading during the FX
+        # lookup left its own numbers (a +0.00% return) on this page
         dashboard_state.calculate_performance(
             (bundle["series"], bundle["returns"])
         )
-
-        fx = await usdkrw_rates(dashboard_state.fills)
 
         context = {
             "request": request,
@@ -4238,6 +4239,9 @@ def create_app() -> FastAPI:
                 "pnl": pos.pnl,
                 "pnl_pct": pos.pnl_pct,
             })
+        # Largest first: the table, the chart's legend and its colours all
+        # follow this order
+        portfolio.sort(key=lambda row: -row["value"])
 
         # Cash weight. Shown as Cash, but it is the main screen's Buying
         # Power (KIS 주문가능금액, else the 예수금): the 예수금 leaves out

@@ -119,7 +119,7 @@
                     </span>
                 </div>
                 <div class="table-wrap">
-                <table id="positions-table" class="center-table mobile-cards">
+                <table id="positions-table" class="data-table mobile-cards">
                     <thead>
                         <tr>
                             <th>Symbol</th>
@@ -127,7 +127,7 @@
                             <th>Value</th>
                             <th>P&L</th>
                             <th>RSI</th>
-                            <th>Stage</th>
+                            <th class="tl">Stage</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -140,7 +140,7 @@
                             {% set pos_value = pos.quantity * pos.current_price %}<td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos_value)|fit(pos_value, 7) }}{% else %}{{ ("$" ~ "{:,.0f}".format(pos_value))|fit(pos_value, 7, "$") }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
                             <td data-label="P&L" class="{{ pos.pnl_pct|tone }}"><span class="pos-main">{{ "{:+.1f}%".format(pos.pnl_pct) }}</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl)|fit(pos.pnl, 10, "", true) }}{% else %}{{ pos.pnl|usd_signed|fit(pos.pnl, 10, "$", true) }}{% endif %}</span></td>
                             <td data-label="RSI" class="{{ rsi_class(pos.symbol, pos.rsi) }}">{{ pos.rsi|rsi_text }}</td>
-                            <td data-label="Stage">
+                            <td data-label="Stage" class="tl">
                                 <span class="stage-mini" aria-hidden="true"><span class="b{{ ' on' if pos.buy_stage }}">B{{ pos.buy_stage }}</span><span class="s{{ ' on' if pos.sell_stage }}">S{{ pos.sell_stage }}</span></span>
                                 <div class="stage-stack">
                                     <div class="stage-line">
@@ -225,6 +225,8 @@
                 <li class="empty-state">No activity yet</li>
                 {% endfor %}
             </ul>
+            {# Phones show the first few; the rest is a tap away (style.css) #}
+            <button type="button" class="btn-text activity-all" id="activity-all" aria-expanded="false" aria-controls="activity-list"{{ ' hidden' if decisions|length <= 4 }}>Show all</button>
         </div>
 
         <!-- 3. Signals -->

@@ -7,13 +7,13 @@
         .bt-form { display: grid; gap: 16px; }
         .bt-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
         .bt-field { display: flex; flex-direction: column; gap: 4px; }
-        .bt-field label { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: 0.5px; }
+        .bt-field label { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; font-weight: 600; }
         .bt-field input[type="text"], .bt-field input[type="date"], .bt-field input[type="number"], .bt-field select {
-            background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
+            background-color: var(--bg); border: 1px solid var(--field); border-radius: 8px;
             padding: 8px 12px; color: var(--text); font-size: 13px;
         }
         .bt-field input[type="month"] {
-            background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
+            background: var(--bg); border: 1px solid var(--field); border-radius: 8px;
             padding: 8px 12px; color: var(--text); font-size: 13px;
         }
         .bt-field input:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -24,9 +24,10 @@
         .bt-slider-row input[type="range"] { width: 100%; accent-color: var(--blue); }
         .bt-slider-row select {
             grid-column: 2 / -1;
-            background: var(--bg); border: 1px solid var(--card); border-radius: 8px;
+            background-color: var(--bg); border: 1px solid var(--field); border-radius: 8px;
             padding: 8px 12px; color: var(--text); font-size: 13px;
         }
+        .bt-field select, .bt-slider-row select { padding-right: 32px; }
         .bt-ladder-note { font-size: 12px; color: var(--dim); margin: -2px 0 8px; line-height: 1.5; white-space: pre-line; }
         .bt-intrabar { margin-top: 6px; }
         .bt-toggle-row { display: grid; grid-template-columns: 1fr minmax(120px, 180px); gap: 12px; align-items: end; }
@@ -48,14 +49,14 @@
             color: var(--dim); min-width: 0;
         }
         .bt-stage-control input[type="number"] {
-            background: var(--bg); border: 1px solid var(--card); border-radius: 6px;
+            background: var(--bg); border: 1px solid var(--field); border-radius: 6px;
             padding: 4px 8px; color: var(--text); font-size: 12px; text-align: right;
             font-variant-numeric: tabular-nums;
         }
         .bt-stage-percent { display: none; }
         .bt-section-h.bt-buy-title { color: var(--gain); }
         .bt-section-h.bt-sell-title { color: var(--loss); }
-        .bt-section-h { font-size: 12px; text-transform: uppercase; color: var(--dim); letter-spacing: 0.5px; margin-top: 8px; }
+        .bt-section-h { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; margin-top: 8px; font-weight: 600; }
         .bt-run-actions { display: flex; }
         .bt-run-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -150,11 +151,11 @@
             left: 10px;
             z-index: 2;
             color: var(--dim);
-            font-size: 10px;
-            font-weight: 800;
+            font-size: 11px;
+            font-weight: 600;
             line-height: 1;
             text-transform: uppercase;
-            letter-spacing: .45px;
+            letter-spacing: .4px;
             pointer-events: none;
         }
         .bt-price-chart .chart-container-small { min-height: 400px; }
@@ -202,13 +203,6 @@
             .page-backtest .bt-capital-field { grid-column: 1 / -1; }
             .page-backtest .bt-date-field { grid-column: 1 / -1; }
             .page-backtest .bt-field { gap: 5px; min-width: 0; }
-            .page-backtest .bt-field label {
-                font-size: 10px;
-                font-weight: 800;
-                line-height: 1;
-                letter-spacing: .55px;
-                color: var(--text-muted);
-            }
             .page-backtest .bt-field input[type="text"],
             .page-backtest .bt-field input[type="date"],
             .page-backtest .bt-field input[type="month"],
@@ -220,11 +214,11 @@
                 min-height: 44px;
                 border: 1px solid rgba(148,163,184,0.26);
                 border-radius: 9px;
-                background: var(--bg);
+                background-color: var(--bg);
                 padding: 0 12px;
                 color: var(--white);
                 font-size: 16px;
-                font-weight: 800;
+                font-weight: 600;
                 line-height: 44px;
                 letter-spacing: 0;
             }
@@ -257,11 +251,7 @@
             .page-backtest .bt-capital-field input { text-align: right; }
             .page-backtest .bt-section-h {
                 margin: 0 0 8px;
-                color: var(--white);
-                font-size: 12px;
-                font-weight: 800;
                 line-height: 1.1;
-                letter-spacing: .35px;
             }
             .page-backtest .bt-params-card {
                 display: grid;
@@ -269,7 +259,8 @@
             }
             .page-backtest .bt-slider-row {
                 grid-template-columns: 1fr auto;
-                gap: 6px 10px;
+                gap: 10px;
+                padding: 4px 0;
             }
             .page-backtest .bt-slider-row label {
                 font-size: 13px;
@@ -279,8 +270,11 @@
             .page-backtest .bt-slider-row .bt-slider-val {
                 font-size: 14px;
                 line-height: 1.2;
-                font-weight: 800;
+                font-weight: 700;
                 color: var(--white);
+                /* Name and value on one line, the slider under both */
+                grid-column: 2;
+                grid-row: 1;
             }
             .page-backtest #bt-stop-loss-v { color: var(--red); }
             .page-backtest .bt-slider-row input[type="range"] {
@@ -303,14 +297,11 @@
             }
             .page-backtest .bt-buy-title,
             .page-backtest .bt-sell-title {
-                margin-bottom: 6px;
-                font-size: 10px;
-                letter-spacing: .2px;
+                margin-bottom: 4px;
             }
             .page-backtest .bt-stage-row {
-                grid-template-columns: minmax(24px, 1fr) auto auto;
-                gap: 0;
-                min-height: 25px;
+                grid-template-columns: minmax(16px, 1fr) auto auto;
+                gap: 6px;
                 font-size: 13px;
             }
             .page-backtest .bt-stage-name {
@@ -327,28 +318,24 @@
                 justify-content: flex-end;
                 gap: 0;
                 color: var(--white);
-                font-size: 14px;
-                font-weight: 800;
+                font-size: 13px;
+                font-weight: 600;
                 line-height: 1;
             }
-            .page-backtest .bt-stage-control + .bt-stage-control::before {
-                content: "·";
-                margin: 0 6px;
-                color: var(--white);
-                font-weight: 800;
-            }
+            /* Bare numbers did not look like something to type in */
             .page-backtest .bt-stage-control input[type="number"] {
-                width: 28px;
+                width: 38px;
+                height: 36px;
                 min-width: 0;
-                border: 0;
-                border-radius: 0;
-                background: transparent;
-                padding: 0;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--bg);
+                padding: 0 2px;
                 color: var(--white);
                 font-size: 14px;
-                font-weight: 800;
+                font-weight: 600;
                 line-height: 1;
-                text-align: right;
+                text-align: center;
                 appearance: textfield;
                 -moz-appearance: textfield;
             }
@@ -359,16 +346,17 @@
             }
             .page-backtest .bt-stage-percent {
                 display: inline;
-                margin-left: 1px;
-                color: var(--white);
+                margin-left: 2px;
+                color: var(--dim);
+                font-weight: 500;
             }
             .page-backtest .bt-run-btn {
                 width: 100%;
                 min-height: 47px;
                 border-radius: 11px;
                 padding: 0 18px;
-                font-size: 14px;
-                font-weight: 800;
+                font-size: 15px;
+                font-weight: 600;
             }
             .page-backtest .bt-run-btn svg {
                 width: 13px;
@@ -416,9 +404,10 @@
                 border-left: 1px solid var(--border);
             }
             .page-backtest .bt-result-grid .card .label {
-                font-size: 8px;
+                font-size: 10px;
                 line-height: 1;
-                letter-spacing: .25px;
+                letter-spacing: .2px;
+                white-space: nowrap;
             }
             .page-backtest .bt-result-grid .card .value.small {
                 margin-top: 6px;
@@ -461,7 +450,6 @@
             .page-backtest .bt-chart-label {
                 top: 7px;
                 left: 9px;
-                font-size: 10px;
             }
             .page-backtest .bt-price-chart .chart-container-small {
                 min-height: 248px;
@@ -608,7 +596,7 @@
                     <div class="bt-slider-row">
                         <label for="bt-rsi-method">RSI Method</label>
                         <select id="bt-rsi-method">
-                            <option value="wilder" selected>Wilder (same as bot)</option>
+                            <option value="wilder" selected>Wilder (as bot)</option>
                             <option value="cutler">Cutler (SMA)</option>
                         </select>
                     </div>

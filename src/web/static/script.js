@@ -334,7 +334,7 @@ class DashboardWebSocket {
                     <td data-label="RSI" class="${this.getRSIClass(pos.rsi)}">
                         ${rsiText(pos.rsi)}
                     </td>
-                    <td data-label="Stage">${this.renderStageCell(pos)}</td>
+                    <td data-label="Stage" class="tl">${this.renderStageCell(pos)}</td>
                 </tr>
             `;
         }).join('');
@@ -382,6 +382,8 @@ class DashboardWebSocket {
         const list = document.getElementById('activity-list');
         if (!list) return;
         const tags = {order: 'ORDER', blocked: 'HOLD', rejected: 'REJECTED'};
+        const all = document.getElementById('activity-all');
+        if (all) all.hidden = items.length <= 4;
         if (!items.length) {
             list.innerHTML = '<li class="empty-state">No activity yet</li>';
             return;
@@ -943,6 +945,12 @@ function initPullToRefresh() {
 
 document.addEventListener('DOMContentLoaded', () => {
     initFoldableCards();
+    const showAll = document.getElementById('activity-all');
+    if (showAll) showAll.addEventListener('click', () => {
+        const open = document.getElementById('activity-list').classList.toggle('is-open');
+        showAll.textContent = open ? 'Show less' : 'Show all';
+        showAll.setAttribute('aria-expanded', String(open));
+    });
     initPullToRefresh();
     dashboardWS = new DashboardWebSocket();
     dashboardWS.connect();

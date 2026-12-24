@@ -262,11 +262,11 @@
                     {% endfor %}
                 </div>
                 <div class="table-wrap">
-                <table class="trades-table center-table mobile-cards">
+                <table class="trades-table data-table mobile-cards">
                     <thead>
                         <tr>
                             <th>Time</th>
-                            <th>Action</th>
+                            <th class="tl">Action</th>
                             <th>Price</th>
                             <th>Qty</th>
                             <th>RSI</th>
@@ -277,7 +277,7 @@
                         {% for log in symbol_trades %}
                         <tr class="{{ log.action }}">
                             <td class="time full-width" data-label="Time">{{ log.timestamp }}</td>
-                            <td data-label="Action"><span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span></td>
+                            <td data-label="Action" class="tl"><span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span></td>
                             <td class="number" data-label="Price">{% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</td>
                             <td class="number" data-label="Qty">{{ log.quantity }}</td>
                             <td class="number" data-label="RSI">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</td>

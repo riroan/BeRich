@@ -43,6 +43,13 @@
     --loss-bg: rgba(96,165,250,0.11);
     /* A chip on a card: dark enough for the gain and loss colours on it */
     --chip: #283345;
+    /* Rules between rows, and the empty part of a bar or a switch */
+    --line: rgba(51,65,85,0.45);
+    --track: #334155;
+    /* Outline of something to type in or press */
+    --field: #334155;
+    /* The chosen segment of a switch, on a --bg track */
+    --seg-on: #3b4b63;
     --text: #e2e8f0;
     --text-muted: #8794a8;
     --dim: #a6b3c6;
@@ -341,11 +348,11 @@ body::before {
     box-shadow: var(--shadow);
 }
 .card .label, .stat-card .label, .metric-card .label {
-    font-size: 12px;
+    font-size: 11px;
     color: var(--dim);
-    font-weight: 500;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: .5px;
+    letter-spacing: .4px;
 }
 .card .value, .stat-card .value, .metric-card .value {
     font-size: 20px;
@@ -375,9 +382,9 @@ body::before {
     box-shadow: var(--shadow);
 }
 .mobile-hero .hero-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: .6px;
+    letter-spacing: .4px;
     text-transform: uppercase;
     color: var(--dim);
 }
@@ -400,9 +407,9 @@ body::before {
     border-left: 1px solid var(--border);
 }
 .mobile-hero .hero-stat-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: .5px;
+    letter-spacing: .4px;
     text-transform: uppercase;
     color: var(--dim);
 }
@@ -427,32 +434,6 @@ body::before {
 .mobile-hero .hero-stat-sub.negative { color: var(--loss); }
 
 /* Monthly returns grid */
-.monthly-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-    gap: 8px;
-}
-.monthly-card {
-    background: var(--bg);
-    border-radius: 8px;
-    padding: 14px;
-    text-align: center;
-}
-.monthly-card-month {
-    color: var(--dim);
-    font-size: 12px;
-    line-height: 1.2;
-}
-.monthly-card-return {
-    margin-top: 4px;
-    color: var(--white);
-    font-size: 18px;
-    font-weight: 800;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-}
-.monthly-card.positive .monthly-card-return { color: var(--gain); }
-.monthly-card.negative .monthly-card-return { color: var(--loss); }
 
 /* Win/Loss bar */
 .wl-bar-wrap { margin-bottom: 20px; }
@@ -466,7 +447,7 @@ body::before {
 }
 .wl-details {
     display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
-    padding-top: 16px; border-top: 1px solid rgba(51,65,85,0.3);
+    padding-top: 16px; border-top: 1px solid var(--line);
 }
 .wl-col { display: flex; flex-direction: column; gap: 10px; }
 .wl-stat {
@@ -480,10 +461,10 @@ body::before {
 .pagination {
     display: flex; justify-content: center; align-items: center;
     gap: 4px; margin-top: 16px; padding-top: 16px;
-    border-top: 1px solid rgba(51,65,85,0.3);
+    border-top: 1px solid var(--line);
 }
 .page-btn {
-    background: var(--bg); border: 1px solid var(--card); border-radius: 6px;
+    background: var(--bg); border: 1px solid var(--field); border-radius: 6px;
     color: var(--dim); min-height: 32px; padding: 6px 12px; font-size: 13px; font-family: inherit;
     cursor: pointer; transition: all .2s;
 }
@@ -521,7 +502,7 @@ body::before {
     appearance: none;
     -webkit-appearance: none;
     background: var(--bg);
-    border: 1px solid var(--card);
+    border: 1px solid var(--field);
     border-radius: 8px;
     padding: 10px 36px 10px 14px;
     color: var(--white);
@@ -544,7 +525,7 @@ body::before {
 .sym-row {
     display: flex; align-items: center; gap: 16px;
     padding: 12px 0;
-    border-bottom: 1px solid rgba(51,65,85,0.3);
+    border-bottom: 1px solid var(--line);
 }
 .sym-row:last-of-type { border-bottom: none; }
 .sym-row .sym-badge { width: 60px; font-size: 14px; }
@@ -574,7 +555,7 @@ body::before {
 .sym-shares.warn { color: var(--amber); font-weight: 600; }
 .sym-strategy {
     width: 120px; padding: 6px 8px; font-size: 13px;
-    background: var(--bg); color: var(--text);
+    background-color: var(--bg); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
     font-family: inherit; cursor: pointer;
 }
@@ -582,7 +563,7 @@ body::before {
 .sym-strategy:disabled { opacity: .5; cursor: default; }
 .sym-sector {
     width: 132px; padding: 6px 8px; font-size: 13px;
-    background: var(--bg); color: var(--text);
+    background-color: var(--bg); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
     font-family: inherit; cursor: pointer;
 }
@@ -788,7 +769,7 @@ body::before {
     appearance: none;
     -webkit-appearance: none;
     background: var(--bg);
-    border: 1px solid var(--card);
+    border: 1px solid var(--field);
     border-radius: 8px;
     min-height: 44px;
     padding: 5px 28px 5px 10px;
@@ -813,7 +794,7 @@ body::before {
     width: 44px;              /* matches the dropdown's 44px min-height → square */
     padding: 0;
     background: var(--bg);
-    border: 1px solid var(--card);
+    border: 1px solid var(--field);
     border-radius: 8px;
     color: var(--text);
     font-size: 12px;
@@ -842,15 +823,15 @@ th {
     font-size: 11px;
     color: var(--dim);
     text-transform: uppercase;
-    letter-spacing: .5px;
+    letter-spacing: .4px;
     padding: 10px 12px;
     border-bottom: 1px solid var(--card);
-    font-weight: 500;
+    font-weight: 600;
 }
 th.right { text-align: right; }
 td {
     padding: 12px;
-    border-bottom: 1px solid rgba(51,65,85,0.5);
+    border-bottom: 1px solid var(--line);
     font-size: 13px;
 }
 td.num, td.number {
@@ -885,7 +866,7 @@ tr:hover { background: rgba(59,130,246,0.04); }
 .rsi-badge.oversold, .rsi.oversold { background: var(--gain-bg); color: var(--gain); }
 .rsi-badge.overbought, .rsi.overbought { background: var(--loss-bg); color: var(--loss); }
 .stage-bar, .stage-indicator { display: flex; gap: 3px; align-items: center; }
-.stage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--card); }
+.stage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
 .stage-dot.filled { background: var(--gain); }
 .stage-stack { display: inline-flex; flex-direction: column; gap: 4px; align-items: stretch; min-width: 132px; }
 .stage-line { display: grid; grid-template-columns: 12px 28px 34px 1fr; gap: 5px; align-items: center; font-size: 10px; color: var(--muted); line-height: 1; }
@@ -967,7 +948,7 @@ tr:hover { background: rgba(59,130,246,0.04); }
     justify-content: space-between;
     align-items: center;
     padding: 8px 0;
-    border-bottom: 1px solid rgba(51,65,85,0.3);
+    border-bottom: 1px solid var(--line);
     cursor: pointer;
     transition: background .2s;
 }
@@ -987,7 +968,7 @@ tr:hover { background: rgba(59,130,246,0.04); }
 }
 .signal-card .empty-state {
     margin-top: auto;
-    border-top: 1px solid rgba(51,65,85,0.3);
+    border-top: 1px solid var(--line);
     padding-top: 10px;
 }
 .signal-item {
@@ -996,7 +977,7 @@ tr:hover { background: rgba(59,130,246,0.04); }
     align-items: center;
     gap: 8px;
     padding: 8px 0;
-    border-bottom: 1px solid rgba(51,65,85,0.3);
+    border-bottom: 1px solid var(--line);
 }
 .signal-item.two-col {
     grid-template-columns: 1fr auto;
@@ -1134,13 +1115,22 @@ tr:hover { background: rgba(59,130,246,0.04); }
     display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px;
 }
 
-/* Positions center-aligned table */
-.center-table th, .center-table td {
-    text-align: center;
+/* A table of figures: what names the row reads from the left, numbers end on
+   one line at the right so their digits stand under each other */
+.data-table th, .data-table td { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table th:first-child, .data-table td:first-child,
+.data-table .tl { text-align: left; }
+.data-table td.empty { text-align: center; }
+.data-table .tl .stage-stack { margin: 0; }
+
+/* Weight against the symbol's limit */
+.wt-num { white-space: nowrap; }
+.wt-bar {
+    display: block; width: 88px; height: 3px; margin: 5px 0 0 auto;
+    border-radius: 2px; background: var(--track); overflow: hidden;
 }
-.center-table .sym-badge { display: inline; }
-.center-table .stage-bar { justify-content: center; }
-.center-table .stage-stack { margin: 0 auto; }
+.wt-bar i { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
+.over-limit .wt-bar i { background: var(--red); }
 
 /* ===================== Positions Table (Index) ===================== */
 .portfolio-summary { margin-bottom: 4px; }
@@ -1168,7 +1158,7 @@ tr:hover { background: rgba(59,130,246,0.04); }
 /* ===================== Forms ===================== */
 input[type="text"], input[type="number"], input[type="password"], select {
     background: var(--bg);
-    border: 1px solid var(--card);
+    border: 1px solid var(--field);
     border-radius: 8px;
     min-height: 44px;
     padding: 10px 14px;
@@ -1241,7 +1231,7 @@ select option { background: var(--surface); color: var(--text); }
     position: absolute;
     cursor: pointer;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: var(--card);
+    background: var(--track);
     border-radius: 12px;
     transition: .3s;
 }
@@ -1344,7 +1334,7 @@ select option { background: var(--surface); color: var(--text); }
 .trade-summary-strip .tss-num.positive { color: var(--gain); }
 .trade-summary-strip .tss-num.negative { color: var(--loss); }
 .trade-summary-strip .tss-num.warning { color: var(--amber); }
-.trade-summary-strip .tss-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); margin-top: 2px; }
+.trade-summary-strip .tss-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--dim); margin-top: 2px; }
 
 /* ===================== Drawdown ===================== */
 .dd-metric {
@@ -1401,9 +1391,9 @@ select option { background: var(--surface); color: var(--text); }
 .perf-label,
 .perf-stat-card .label {
     color: var(--dim);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: .5px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .4px;
     text-transform: uppercase;
 }
 .perf-hero-row {
@@ -1536,10 +1526,11 @@ select option { background: var(--surface); color: var(--text); }
     color: var(--dim);
 }
 .analytics-label {
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     line-height: 1.2;
     text-transform: uppercase;
+    letter-spacing: .4px;
 }
 .analytics-kpi-value {
     margin-top: 5px;
@@ -1597,10 +1588,6 @@ select option { background: var(--surface); color: var(--text); }
     transition: background .2s, color .2s;
 }
 .report-tab:hover { color: var(--text); }
-.report-tab.active {
-    background: var(--blue-solid);
-    color: #fff;
-}
 .analytics-report-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1758,6 +1745,7 @@ select option { background: var(--surface); color: var(--text); }
 .symbol-combined-chart-panel {
     overflow: hidden;
 }
+.symbol-chart-header h2 { margin-bottom: 0 !important; }
 .symbol-chart-header {
     display: flex;
     align-items: center;
@@ -1765,6 +1753,9 @@ select option { background: var(--surface); color: var(--text); }
     gap: 10px;
     flex-wrap: wrap;
 }
+/* One look for "show it this way" switches: a raised neutral segment. Solid
+   blue is kept for the action a screen is there for (Run, Save) and for where
+   you are in the navigation. */
 .chart-tf-toggle {
     display: inline-flex;
     gap: 2px;
@@ -1790,9 +1781,9 @@ select option { background: var(--surface); color: var(--text); }
 .chart-tf-btn:hover:not(.active) {
     color: var(--text);
 }
-.chart-tf-btn.active {
-    background: var(--blue-solid);
-    color: #fff;
+.chart-tf-btn.active, .report-tab.active, .alloc-mode.active {
+    background: var(--seg-on);
+    color: var(--white);
     box-shadow: 0 1px 3px rgba(0,0,0,0.18);
 }
 .chart-tf-btn:focus-visible {
@@ -1840,11 +1831,11 @@ select option { background: var(--surface); color: var(--text); }
     left: 10px;
     z-index: 2;
     color: var(--dim);
-    font-size: 10px;
-    font-weight: 800;
+    font-size: 11px;
+    font-weight: 600;
     line-height: 1;
     text-transform: uppercase;
-    letter-spacing: .45px;
+    letter-spacing: .4px;
     pointer-events: none;
 }
 .symbol-price-chart .chart-container-small {
@@ -1903,8 +1894,8 @@ select option { background: var(--surface); color: var(--text); }
 .menu-group h2 {
     margin: 0 0 12px;
     color: var(--dim);
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .4px;
 }
@@ -2050,12 +2041,13 @@ select option { background: var(--surface); color: var(--text); }
     }
     .mobile-cards td::before {
         content: attr(data-label);
-        font-size: 10px;
+        font-size: 11px;
         color: var(--dim);
         display: block;
         margin-bottom: 2px;
         text-transform: uppercase;
-        letter-spacing: 0.3px;
+        letter-spacing: .4px;
+        font-weight: 600;
     }
     .mobile-cards td.full-width {
         grid-column: 1 / -1;
@@ -2200,7 +2192,7 @@ select option { background: var(--surface); color: var(--text); }
         box-shadow: none;
         padding: 0;
     }
-    .trades-card > .section-title { display: none; }
+    .trades-head > .section-title { display: none; }
     .trades-card .trade-filters { margin-bottom: 8px; }
 
     /* Trades 6a: hide the desktop table, show the dedicated mobile card list */
@@ -2368,7 +2360,7 @@ select option { background: var(--surface); color: var(--text); }
     .card .value, .stat-card .value, .metric-card .value {
         font-size: 15px;
     }
-    .card .label { font-size: 10px; }
+    .card .label { font-size: 11px; }
     .card .delta { font-size: 11px; }
 
     .menu-grid {
@@ -2443,7 +2435,6 @@ select option { background: var(--surface); color: var(--text); }
     .sys-cell .sys-value, .sys-cell .sys-value-sm { font-size: 13px; }
 
     /* Monthly returns */
-    .monthly-grid { grid-template-columns: repeat(2, 1fr); }
 
     /* Tables: horizontal scroll wrapper */
     .table-wrap {
@@ -2451,7 +2442,7 @@ select option { background: var(--surface); color: var(--text); }
         -webkit-overflow-scrolling: touch;
     }
     table { min-width: 420px; }
-    th { padding: 6px 8px; font-size: 10px; }
+    th { padding: 6px 8px; font-size: 11px; }
     td { padding: 8px; font-size: 12px; }
 
     /* Signal cards */
@@ -2511,7 +2502,7 @@ select option { background: var(--surface); color: var(--text); }
         margin-bottom: 8px;
     }
     .strategy-group .sym-row:last-of-type { margin-bottom: 0; }
-    .strategy-group .sym-row.is-off { opacity: .6; }
+    .strategy-group .sym-row.is-off { opacity: .7; }
     /* opacity would also fade the edit sheet and trap it under the backdrop */
     .strategy-group .sym-row.is-off.editing { opacity: 1; }
     .strategy-group .sym-row .sym-badge { width: auto; font-size: 16px; font-weight: 700; }
@@ -2708,11 +2699,11 @@ select option { background: var(--surface); color: var(--text); }
     }
     .symbol-label {
         color: var(--dim);
-        font-size: 10px;
-        font-weight: 800;
+        font-size: 11px;
+        font-weight: 600;
         line-height: 1.2;
         text-transform: uppercase;
-        letter-spacing: .45px;
+        letter-spacing: .4px;
     }
     .symbol-hero-price-row {
         display: flex;
@@ -2833,7 +2824,7 @@ select option { background: var(--surface); color: var(--text); }
     .symbol-chart-label {
         top: 7px;
         left: 9px;
-        font-size: 10px;
+        font-size: 11px;
     }
     .symbol-price-chart .chart-container-small {
         min-height: 248px;
@@ -3020,9 +3011,9 @@ select option { background: var(--surface); color: var(--text); }
     }
     .perf-label,
     .perf-stat-card .label {
-        font-size: 10px;
+        font-size: 11px;
         line-height: 1.2;
-        letter-spacing: .45px;
+        letter-spacing: .4px;
     }
     .perf-hero-row {
         align-items: baseline;
@@ -3142,28 +3133,6 @@ select option { background: var(--surface); color: var(--text); }
         letter-spacing: .25px;
         text-transform: uppercase;
     }
-    .page-performance .monthly-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
-    }
-    .page-performance .monthly-card {
-        min-width: 0;
-        border-radius: 8px;
-        padding: 11px 8px;
-        background: var(--card);
-    }
-    .page-performance .monthly-card.positive { background: var(--gain-bg); }
-    .page-performance .monthly-card.negative { background: var(--loss-bg); }
-    .page-performance .monthly-card-month {
-        color: var(--dim);
-        font-size: 11px;
-        font-weight: 600;
-    }
-    .page-performance .monthly-card-return {
-        margin-top: 4px;
-        font-size: 16px;
-        font-weight: 800;
-    }
 
     /* Analytics: mobile summary dashboard */
     .page-analytics {
@@ -3201,7 +3170,7 @@ select option { background: var(--surface); color: var(--text); }
         box-shadow: none;
     }
     .analytics-label {
-        font-size: 10px;
+        font-size: 11px;
     }
     .analytics-kpi-value {
         margin-top: 4px;
@@ -3282,24 +3251,10 @@ select option { background: var(--surface); color: var(--text); }
     .analytics-symbol-table-wrap {
         display: none;
     }
-    .analytics-symbol-cards {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-    .analytics-symbol-card {
-        min-height: 60px;
-        padding: 12px 14px;
-        border-radius: 12px;
-        background: var(--surface);
-        box-shadow: none;
-    }
-    .analytics-symbol-card:active {
-        background: var(--card);
-    }
-    .analytics-symbol-metrics {
-        gap: 14px;
-    }
+    .analytics-symbol-cards { display: block; padding: 2px 14px; border-radius: 14px; background: var(--surface); }
+    /* The bar under each result closes its row; a rule as well was one line too many */
+    .analytics-symbols-section .analytics-symbol-card { padding: 11px 0; border-radius: 0; row-gap: 8px; min-height: 0; }
+    .analytics-symbol-metrics { gap: 14px; }
     .page-analytics .pagination {
         margin-top: 10px;
         padding-top: 0;
@@ -3364,7 +3319,7 @@ select option { background: var(--surface); color: var(--text); }
         font-size: 17px;
     }
     .trade-summary-strip .tss-label {
-        font-size: 8.5px;
+        font-size: 11px;
     }
     .trade-card-m {
         padding: 11px;
@@ -3455,9 +3410,6 @@ select option { background: var(--surface); color: var(--text); }
     .analytics-stat-value {
         font-size: 12.5px;
     }
-    .analytics-symbol-card {
-        padding: 12px 14px;
-    }
     .analytics-symbol-main strong {
         font-size: 16px;
     }
@@ -3496,6 +3448,10 @@ select option { background: var(--surface); color: var(--text); }
         --gain-bg: rgba(200,30,30,0.08);
         --loss-bg: rgba(29,78,216,0.08);
         --chip: #f1f5f9;
+        --line: #e8edf3;
+        --track: #cbd5e1;
+        --field: #d5dde7;
+        --seg-on: #ffffff;
         --warning: #b45309;
         --oversold: #047857;
         --overbought: #c81e1e;
@@ -3530,8 +3486,6 @@ select option { background: var(--surface); color: var(--text); }
     .sys-cell { background: var(--card); }
     .nav { background: var(--bg); }
     .sticky-pnl { background: var(--surface); border-bottom-color: rgba(0,0,0,0.06); }
-    .mobile-cards tbody tr { background: var(--card); }
-    .mobile-cards tbody tr:hover { background: #e2e8f0; }
     .login-error { background: rgba(220,38,38,0.05); }
 }
 
@@ -3759,7 +3713,6 @@ select option { background: var(--surface); color: var(--text); }
     padding: 4px 12px; border-radius: 6px; cursor: pointer;
     min-height: 32px;
 }
-.alloc-mode.active { background: var(--card); color: var(--text); }
 .alloc-note {
     font-size: 12px; color: var(--amber); margin: -4px 0 12px;
 }
@@ -4016,8 +3969,6 @@ body { word-break: keep-all; overflow-wrap: break-word; }
 }
 
 /* ===================== Desktop polish ===================== */
-.result-ok { color: var(--emerald); }
-.result-fail { color: var(--red); }
 
 @media (min-width: 769px) {
     /* As many RSI tiles per row as fit, so the grid never spills out of its column */
@@ -4103,7 +4054,7 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; }
         grid-template-columns: 1fr 1fr; gap: 12px;
         margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
     }
-    .mobile-hero .hero-stat-label { font-size: 10px; }
+    .mobile-hero .hero-stat-label { font-size: 11px; }
     .mobile-hero .hero-stat-value { font-size: 16px; overflow: visible; }
     .mobile-hero .hero-stat-sub { font-size: 11px; margin-top: 2px; line-height: 1.35; }
     .mobile-hero .hero-stat-sub .positive { color: var(--gain); }
@@ -4221,7 +4172,7 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; }
 @media (max-width: 768px) {
     /* Summary: the one number that matters, then the counts */
     .trade-summary-strip { display: block; padding: 16px; }
-    .trade-summary-strip .tss-label { font-size: 10px; letter-spacing: .6px; color: var(--dim); margin: 0; }
+    .trade-summary-strip .tss-label { font-size: 11px; letter-spacing: .4px; color: var(--dim); margin: 0; }
     .trade-summary-strip .tss-num { font-size: 26px; line-height: 1.2; margin-top: 3px; }
     .trade-summary-strip .tss-sub { font-size: 12px; color: var(--dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
@@ -4973,4 +4924,109 @@ thead tr:hover { background: none; }
     tr:hover:not(:active),
     .mobile-cards tbody tr:hover:not(:active),
     #positions-table tbody tr:hover:not(:active) { background: none; }
+}
+
+/* ===================== Shapes for figures ===================== */
+
+/* Monthly returns: months under their year */
+.monthly-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+.monthly-year {
+    grid-column: 1 / -1;
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 13px; font-weight: 600; color: var(--dim);
+}
+.monthly-card ~ .monthly-year { margin-top: 8px; }
+.monthly-year strong { font-variant-numeric: tabular-nums; }
+.monthly-card {
+    min-width: 0; padding: 11px 4px; border-radius: 8px; text-align: center;
+    background: var(--bg);
+}
+.monthly-card.skeleton { grid-column: span 3; min-height: 58px; }
+.monthly-card.positive { background: var(--gain-bg); background: color-mix(in srgb, var(--gain) var(--k), transparent); }
+.monthly-card.negative { background: var(--loss-bg); background: color-mix(in srgb, var(--loss) var(--k), transparent); }
+.monthly-card-month { color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.2; }
+.monthly-card-return {
+    margin-top: 4px; color: var(--white); font-size: 15px; font-weight: 700; line-height: 1.2;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+/* Size of a result beside its number */
+.pnl-bar { display: block; height: 4px; border-radius: 2px; background: var(--bg); overflow: hidden; }
+.pnl-bar i { display: block; height: 100%; min-width: 2px; border-radius: 2px; background: var(--dim); }
+.pnl-bar.positive i { background: var(--gain); }
+.pnl-bar.negative i { background: var(--loss); }
+.analytics-symbol-card .pnl-bar { grid-column: 1 / -1; }
+.data-table .pnl-bar-col { width: 26%; }
+
+/* Correlation */
+.corr-note { margin: -4px 0 14px; font-size: 13px; color: var(--dim); }
+.corr-legend { display: flex; gap: 16px; margin-bottom: 14px; font-size: 12px; color: var(--dim); }
+.corr-legend span, .corr-pair { display: inline-flex; align-items: center; gap: 7px; }
+.corr-legend i, .corr-pair i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.corr-pair { font-size: 13px; color: var(--dim); }
+.corr-pair b { font-weight: 600; color: var(--white); }
+#corr-list:not(.is-open) .corr-row-extra { display: none; }
+.corr-matrix { width: auto; min-width: 100%; border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+.corr-matrix th, .corr-matrix td { border: 0; padding: 0; height: 32px; }
+.corr-matrix thead th { padding: 0 2px; text-align: center; text-transform: none; letter-spacing: 0; }
+.corr-matrix tbody th {
+    position: sticky; left: 0; z-index: 1; padding: 0 8px 0 0;
+    background: var(--surface); text-align: left; text-transform: none; letter-spacing: 0;
+}
+.corr-matrix tbody td {
+    min-width: 40px; border-radius: 4px; text-align: center; font-size: 11px; color: var(--text);
+    background: var(--chip);
+    background: color-mix(in srgb, var(--red) calc(var(--v, 0%) * .8), var(--chip));
+}
+.corr-matrix tbody td.neg { background: color-mix(in srgb, var(--blue) calc(var(--v, 0%) * .8), var(--chip)); }
+.corr-matrix tbody td.self { background: var(--bg); color: var(--text-muted); }
+.corr-matrix tr:hover { background: none; }
+
+.activity-all { display: none; }
+
+@media (min-width: 769px) {
+    /* A locked symbol row is read, not used: plain text at full strength.
+       Greyed-out form fields made the settings of 40 symbols hard to read,
+       and offered a delete button that did nothing. */
+    .sym-controls select { padding-right: 26px; background-position: right 8px center; }
+    .sym-strategy { font-size: 12px; max-width: 300px; }
+    /* The group's heading names the strategy; every row repeating it said
+       nothing new, and long names were cut. It is there while editing. */
+    .sym-fields[disabled] .sym-strategy { visibility: hidden; }
+    .sym-fields[disabled] .sym-controls { opacity: 1; }
+    .sym-fields[disabled] .sym-controls :is(select, input) {
+        background: none; border-color: transparent; color: var(--text); opacity: 1;
+        -moz-appearance: textfield; appearance: none; cursor: default;
+    }
+    .sym-fields[disabled] .sym-controls select { padding-right: 0; }
+    .strategy-group .sym-row .sym-sector { width: 162px; flex-shrink: 0; }
+    .strategy-group .sym-row .sym-strategy { flex: 0 1 auto; }
+    .strategy-group .sym-row .sym-controls { flex: 1 1 auto; justify-content: flex-end; }
+    .sym-edit-btn { min-width: 70px; justify-content: center; }
+    .sym-fields[disabled] .sym-controls input[type="number"] { font-weight: 600; }
+    .sym-fields[disabled] .sym-controls input::-webkit-inner-spin-button { display: none; }
+    .sym-fields[disabled] .sym-sector.is-unset { color: var(--text-muted); }
+    .sym-fields[disabled] .btn-danger { visibility: hidden; }
+    .sym-fields[disabled] .sym-toggle { opacity: .7; }
+    .trades-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+    .trades-head > * { margin-bottom: 0 !important; }
+    .trades-head .section-title { justify-content: flex-start; gap: 8px; }
+    .monthly-year { justify-content: flex-start; gap: 10px; }
+}
+@media (max-width: 768px) {
+    .monthly-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .monthly-card.skeleton { grid-column: auto; }
+    .monthly-card-return { font-size: 14px; letter-spacing: -.2px; }
+
+    /* Ten decisions are a screen and a half; the newest four say how the bot
+       is doing, the rest opens in place */
+    .activity-list:not(.is-open) > li:nth-child(n + 5) { display: none; }
+    .activity-list:not(.is-open) > li:nth-child(4) { border-bottom: none; }
+    .activity-card:not(.is-folded) .activity-all:not([hidden]) { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 40px; margin-top: 4px; border-top: 1px solid var(--border); }
+}
+
+/* Light theme on a phone: the figures still kept as table rows (the tax
+   years) sit on a tint, as they do in the dark theme */
+@media (prefers-color-scheme: light) and (max-width: 768px) {
+    .mobile-cards tbody tr { background: var(--card); }
 }
