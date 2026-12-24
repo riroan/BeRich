@@ -283,3 +283,36 @@ class TestMissingPage:
         resp = client.get("/nope", headers={"Accept": "text/html"})
         assert resp.status_code == 404
         assert resp.json() == {"detail": "Not Found"}
+
+
+class TestFailedPage:
+    """A page whose handler raises"""
+
+    def _client(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from src.web import app as web_app
+        from src.web.app import DashboardState
+
+        monkeypatch.setattr(web_app, "MOCK_MODE", True)
+        monkeypatch.setattr(web_app, "dashboard_state", DashboardState())
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("database is away")
+
+        # both the dashboard and /api/positions go through this
+        monkeypatch.setattr(DashboardState, "apply_position_plans", broken)
+        return TestClient(
+            web_app.create_app(), follow_redirects=False, raise_server_exceptions=False,
+        )
+
+    def test_a_browser_gets_a_page_it_can_leave(self, monkeypatch):
+        resp = self._client(monkeypatch).get("/", headers={"Accept": "text/html"})
+        assert resp.status_code == 500
+        assert "Try again" in resp.text
+        assert "database is away" not in resp.text   # the reason stays in the log
+
+    def test_the_api_answers_in_json(self, monkeypatch):
+        resp = self._client(monkeypatch).get("/api/positions")
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "Internal Server Error"}

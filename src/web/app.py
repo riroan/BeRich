@@ -1946,6 +1946,20 @@ _SIGN_IN_PAGE = """<!DOCTYPE html>
 </html>
 """
 
+# A page whose handler failed. Self-contained for the same reason, and
+# because the templates may be what failed.
+_SERVER_ERROR_PAGE = _SIGN_IN_PAGE.replace(
+    "<title>Sign in - BeRich</title>", "<title>Error - BeRich</title>",
+).replace(
+    "<p>Sign in with the Google account that has access to this dashboard.</p>",
+    "<p>This page could not be put together. The server log has the reason.</p>",
+).replace(
+    '<a href="/oauth2/start?rd=/">Sign in</a>',
+    '<a href="" onclick="location.reload();return false;">Try again</a>'
+    '<p style="margin:16px 0 0"><a href="/" style="background:none;color:var(--blue);'
+    'min-height:0;padding:0;font-weight:500">Dashboard</a></p>',
+)
+
 
 def _ticker_or_404(symbol: str) -> str:
     """A ticker from a URL, upper-cased; anything that is not shaped like
@@ -1986,6 +2000,20 @@ def create_app() -> FastAPI:
     # Found"}: the installed app has no address bar to escape from it.
     # Everything else (the API, files, requests without a sign-in) keeps
     # the plain answer.
+    # The same for a page whose handler fails: "Internal Server Error" in
+    # plain text is as much of a dead end. The error is still raised to the
+    # server log after this answer is sent.
+    @app.exception_handler(Exception)
+    async def _page_failed(request: Request, exc: Exception):
+        path = request.url.path
+        if (
+            request.method == "GET"
+            and not path.startswith(("/api/", "/static/", "/ws", "/oauth2/"))
+            and "text/html" in request.headers.get("accept", "")
+        ):
+            return HTMLResponse(_SERVER_ERROR_PAGE, status_code=500)
+        return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+
     @app.exception_handler(StarletteHTTPException)
     async def _page_not_found(request: Request, exc: StarletteHTTPException):
         path = request.url.path
