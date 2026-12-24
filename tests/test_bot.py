@@ -6,6 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from src.bot.core import TradingBot
+from src.risk.limits import RiskLimits
 from src.bot.warmup import WarmupManager
 from src.core.types import Market, Position
 
@@ -65,9 +66,11 @@ class TestTradingBot:
             assert bot._warmup.warmup_hours == 2
 
     @pytest.mark.asyncio
-    async def test_initialize(self, bot, mock_config):
+    async def test_initialize(self, bot, mock_config, monkeypatch):
         """Test bot initialization"""
         bot.config = mock_config
+        # The dashboard is shared by every test: put this back afterwards
+        monkeypatch.setattr(bot.dashboard, "position_cap_pct", None)
 
         with patch("src.bot.core.Storage") as MockStorage, \
              patch("src.bot.core.create_broker") as mock_create_broker, \
@@ -101,13 +104,14 @@ class TestTradingBot:
             mock_risk_manager = MagicMock()
             MockRiskManager.return_value = mock_risk_manager
 
-            MockRiskLimits.from_config = MagicMock()
+            MockRiskLimits.from_config = MagicMock(return_value=RiskLimits())
 
             await bot.initialize()
 
             assert bot.storage is not None
             assert bot.broker is not None
             assert bot.strategy_engine is not None
+            assert bot.dashboard.position_cap_pct == 25.0
 
     @pytest.mark.asyncio
     async def test_stop_idempotent(self, bot):
