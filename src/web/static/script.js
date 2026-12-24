@@ -801,6 +801,16 @@ function initFoldableCards() {
     });
 }
 
+// Results that appear under a form (a backtest run) can land below the
+// fold: bring them up when most of the block is out of sight.
+function revealBelow(el) {
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (top < window.innerHeight * 0.6) return;
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: window.scrollY + top - 12, behavior: calm ? 'auto' : 'smooth' });
+}
+
 // ===================== Pull to refresh =====================
 // A Home Screen app on iOS has no reload button and no pull-to-refresh of
 // its own. iOS lets the page be dragged past its top (scrollY goes

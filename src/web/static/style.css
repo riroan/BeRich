@@ -90,6 +90,20 @@ body {
     border: 0;
 }
 
+/* Installed app on iOS: the page runs underneath the status bar, and the
+   clock and battery there are always drawn in white. A fixed band the
+   height of that bar keeps them readable in the light theme and stops the
+   page sliding through them while it scrolls. Zero height everywhere else. */
+body::before {
+    content: "";
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: #0f172a;
+    z-index: 300;
+    pointer-events: none;
+}
+
 /* ===================== Header ===================== */
 .header {
     display: flex;

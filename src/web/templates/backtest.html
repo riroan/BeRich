@@ -1298,6 +1298,7 @@
                 const resultsEl = document.getElementById('bt-results');
                 resultsEl.classList.add('shown');
                 updateCompare(result);
+                revealBelow(resultsEl);
 
                 requestAnimationFrame(() => {
                     ensureCharts();
