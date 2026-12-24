@@ -57,7 +57,10 @@
         .pb-table-wrap { overflow-x: auto; }
         .pb-table .h-short { display: none; }
 .pb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        /* room for the rows before the script draws them (one line each here, two on a phone) */
+        #pb-rows { min-height: calc(var(--n, 0) * 43.6px); }
                 @media (max-width: 768px) {
+            #pb-rows { min-height: calc(var(--n, 0) * 102.2px); }
             /* Run stays in reach above the tab bar however long the list is */
             .pb-run-row {
                 position: sticky;
@@ -154,14 +157,18 @@
                         <button type="button" class="pb-btn" id="pb-load">Load my portfolio</button>
                         <button type="button" class="pb-btn" id="pb-add">+ Add symbol</button>
                         <button type="button" class="pb-btn" id="pb-clear">Clear</button>
-                        <span class="pb-count" id="pb-count"></span>
+                        {% set first_items = initial_portfolio['items'] %}
+                        <span class="pb-count" id="pb-count">{% if first_items %}{{ first_items|length }} symbols · max weights add up to {{ "%.0f"|format(first_items|sum(attribute='weight')) }}%{% endif %}</span>
                     </div>
 
                     <div class="pb-rows">
                         <div class="pb-row-head">
                             <span>Symbol</span><span>Market</span><span>Weight %</span><span>Strategy</span><span></span>
                         </div>
-                        <div id="pb-rows"></div>
+                        {# The rows are built by the script at the end of the page. A first
+                           paint that lands before it must already hold their room, or
+                           everything under the list jumps a screen down. #}
+                        <div id="pb-rows" style="--n: {{ initial_portfolio['items']|length }}"></div>
                     </div>
                     <div class="pb-note">
                         Each symbol trades by its saved strategy's current settings and is capped at its max weight of the account.
@@ -287,6 +294,7 @@
                 strategies = data.strategies || [];
                 rowsEl.innerHTML = '';
                 for (const item of data.items || []) addRow(item);
+                rowsEl.style.removeProperty('--n');   // the real rows hold the room now
                 if (!(data.items || []).length) showError('No enabled symbols found in your saved strategies.');
             }
 

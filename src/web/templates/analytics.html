@@ -232,7 +232,7 @@
         {% if statistics.by_symbol %}
         <div class="analytics-symbol-cards">
             {% for s in statistics.by_symbol %}
-            <a class="analytics-symbol-card" href="/symbol/{{ s.symbol }}" data-symbol-idx="{{ loop.index0 }}" aria-label="{{ s.symbol }} analytics">
+            <a class="analytics-symbol-card" href="/symbol/{{ s.symbol }}" data-symbol-idx="{{ loop.index0 }}">
                 <div class="analytics-symbol-main">
                     <strong>{{ s.symbol }}</strong>
                     <span>{{ s.total_trades|plural('trade') }} &middot; PF {{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</span>
