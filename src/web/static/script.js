@@ -892,8 +892,12 @@ function initPullToRefresh() {
 
     const busy = () => {
         if (document.querySelector('.sheet-backdrop.show, .add-symbol-card.open, .sym-row.editing')) return true;
+        // Typing only. A select keeps the focus after its picker has closed,
+        // and would switch the gesture off for as long as it did.
         const el = document.activeElement;
-        return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+        if (!el) return false;
+        if (el.tagName === 'TEXTAREA') return true;
+        return el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(el.type);
     };
     const draw = () => {
         const ratio = Math.min(pulled / PULL_REFRESH_AT, 1);
