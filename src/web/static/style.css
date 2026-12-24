@@ -4941,3 +4941,24 @@ td[data-label="RSI"], td[data-label="Price"] {
     .portfolio-holdings-mobile > .section-title { padding-left: 4px; }
     .symbol-detail-page .trades-section .panel h2 { padding: 0 4px; }
 }
+
+/* ===================== Every chart sits in the same frame =====================
+   The symbol and backtest charts had a bordered, rounded well; the equity
+   curve and the portfolio backtest chart were bare rectangles on the card. */
+#equity-chart, .pb-chart {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+/* ===================== Row highlight belongs to a pointer =====================
+   A header row is not something to point at, and on a touch screen "hover"
+   sticks to the last row tapped until something else is touched. The
+   pressed state (:active) still answers a finger. */
+thead tr:hover { background: none; }
+@media (hover: none) {
+    tr:hover:not(:active),
+    .mobile-cards tbody tr:hover:not(:active),
+    #positions-table tbody tr:hover:not(:active) { background: none; }
+}
