@@ -5,7 +5,7 @@
  *   - /api/*, /ws, websockets                     → bypass (always network)
  *   - /login, /logout, /oauth2/* (Google login)   → bypass (auth-sensitive)
  */
-const CACHE_VERSION = "berich-v18";
+const CACHE_VERSION = "berich-v19";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const HTML_CACHE = `${CACHE_VERSION}-html`;
 

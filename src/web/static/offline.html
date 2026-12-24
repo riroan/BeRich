@@ -2,13 +2,14 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
     <title>BeRich — Offline</title>
     <link rel="stylesheet" href="/static/style.css">
     <style>
         .offline-wrap {
             min-height: 100vh;
+            min-height: 100dvh;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -25,19 +26,29 @@
         .offline-card h1 span { color: var(--blue); }
         .offline-card p { color: var(--dim); margin: 12px 0 20px; line-height: 1.5; }
         .retry-btn {
-            background: var(--blue); color: white; border: none;
-            padding: 12px 24px; border-radius: 8px; font-size: 15px;
-            cursor: pointer; font-weight: 600;
+            background: var(--blue-solid); color: white; border: none;
+            min-height: 44px; padding: 12px 24px; border-radius: 8px; font-size: 15px;
+            font-family: inherit; cursor: pointer; font-weight: 600;
         }
+        .offline-note { font-size: 13px; margin: 16px 0 0 !important; }
+        .offline-note:empty { display: none; }
     </style>
 </head>
 <body>
     <div class="offline-wrap">
         <div class="offline-card">
             <h1>Be<span>Rich</span></h1>
-            <p>오프라인 상태입니다.<br>네트워크에 다시 연결되면 새로고침하세요.</p>
-            <button class="retry-btn" onclick="location.reload()">다시 시도</button>
+            <p>You are offline.<br>The dashboard comes back by itself when the connection does.</p>
+            <button class="retry-btn" onclick="location.reload()">Try again</button>
+            <p class="offline-note" id="offline-note" role="status"></p>
         </div>
     </div>
+    <script>
+        // No button to find in the dark: reload as soon as the network is back
+        window.addEventListener('online', () => {
+            document.getElementById('offline-note').textContent = 'Back online — loading…';
+            location.reload();
+        });
+    </script>
 </body>
 </html>
