@@ -4656,6 +4656,21 @@ td[data-label="RSI"], td[data-label="Price"] {
 }
 .page-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 .page-toast.error { border-color: var(--red); }
+/* A notice that waits for a tap ("New trade — tap to load it") */
+.page-toast.new-trade-notice {
+    pointer-events: auto; cursor: pointer;
+    font-family: inherit; font-weight: 600;
+    color: var(--blue); border-color: var(--blue);
+    min-height: 40px;
+}
+@media (max-width: 768px) {
+    /* It waits, so it must not sit on the page's headline figure: above the
+       tab bar, where a thumb is anyway */
+    .page-toast.new-trade-notice {
+        top: auto;
+        bottom: calc(77px + env(safe-area-inset-bottom));
+    }
+}
 .page-toast.success { border-color: var(--emerald); }
 @media (max-width: 768px) {
     .page-toast {

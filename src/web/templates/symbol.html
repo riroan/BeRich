@@ -16,7 +16,7 @@
         {% set is_krx = (market_label|lower) == 'krx' %}
         {% set last_trade_raw = symbol_trades[0].timestamp|replace('T', ' ') if symbol_trades else '-' %}
         {% set last_trade_mobile = last_trade_raw[5:16] if last_trade_raw|length >= 16 and last_trade_raw[4:5] == '-' else last_trade_raw %}
-        <div class="symbol-detail-page">
+        <div class="symbol-detail-page" data-stale-on-trade="{{ last_trade_key() or '' }}" data-stale-symbol="{{ symbol }}">
         <div class="section-title symbol-title">
             <span>{{ symbol }}</span>
             {% if market_label %}

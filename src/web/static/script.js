@@ -167,7 +167,10 @@ class DashboardWebSocket {
         }
 
         if (data.decisions) this.updateActivity(data.decisions);
-        if ('last_trade' in data) this.refreshRecentTrades(data.last_trade);
+        if ('last_trade' in data) {
+            this.refreshRecentTrades(data.last_trade);
+            this.noticeNewTrade(data.last_trade);
+        }
 
         // Update RSI grid
         if (data.rsi_values) {
@@ -578,6 +581,24 @@ class DashboardWebSocket {
                 card.dataset.lastTrade = fresh.dataset.lastTrade || key;
             })
             .catch(() => { this.tradeKeyAsked = null; });   // try again on a later update
+    }
+
+    // Trades and a symbol's page list trades as they were when the page was
+    // drawn. A newer one (for this symbol, on a symbol page) is announced
+    // with a notice that reloads on a tap, rather than by redrawing a list
+    // someone may be reading or filtering.
+    noticeNewTrade(key) {
+        const page = document.querySelector('[data-stale-on-trade]');
+        if (!page || !key || key === page.dataset.staleOnTrade || this.tradeNotice) return;
+        const only = page.dataset.staleSymbol;
+        if (only && key.split('|')[1] !== only) return;
+        const notice = document.createElement('button');
+        notice.type = 'button';
+        notice.className = 'page-toast new-trade-notice show';
+        notice.textContent = 'New trade — tap to load it';
+        notice.addEventListener('click', () => window.location.reload());
+        document.body.appendChild(notice);
+        this.tradeNotice = notice;
     }
 
     updateConnectionStatus(connected) {

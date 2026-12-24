@@ -39,7 +39,7 @@
         </div>
 
         <!-- Trade Table -->
-        <div class="card trades-card">
+        <div class="card trades-card" data-stale-on-trade="{{ last_trade_key() or '' }}">
             <div class="section-title">All Trades <span class="count" id="visible-trade-count">{{ trade_logs|length }}</span></div>
 
             <div class="trade-filters">
