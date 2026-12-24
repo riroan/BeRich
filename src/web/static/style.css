@@ -3737,6 +3737,7 @@ select option { background: var(--surface); color: var(--text); }
     display: flex; align-items: center; gap: 12px; margin-left: auto;
 }
 .alloc-head-link { font-size: 13px; font-weight: 500; color: var(--dim); }
+.alloc-foot-link { display: none; }
 /* A quiet link at the end of a card title ("All trades →") */
 .section-link { position: relative; font-size: 13px; font-weight: 500; color: var(--dim); white-space: nowrap; }
 .section-link::after { content: ""; position: absolute; inset: -12px -8px; }
@@ -4919,6 +4920,19 @@ td[data-label="RSI"], td[data-label="Price"] {
     /* Symbols: the add button and the filter are spaced by the page's own
        12px, not by that plus a margin of their own */
     .sym-add-btn, .sym-filter { margin-bottom: 0; }
+
+    /* Portfolio: the title and the Symbol / Sector switch share the header;
+       the Correlation link, which had wrapped under them and pushed the
+       switch off to one side, closes the card instead */
+    .section-title:has(.alloc-head-right) { flex-wrap: nowrap; }
+    .alloc-head-right .alloc-head-link { display: none; }
+    .alloc-foot-link {
+        display: flex; align-items: center; justify-content: space-between;
+        min-height: 44px; margin-top: 10px; padding: 0 2px;
+        border-top: 1px solid var(--border);
+        color: var(--dim); font-size: 13px; font-weight: 500;
+    }
+    .alloc-foot-link:active { color: var(--text); }
 
     /* headings above a list of cards */
     .portfolio-holdings-mobile > .section-title { padding-left: 4px; }
