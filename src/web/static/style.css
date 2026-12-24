@@ -4682,10 +4682,17 @@ td[data-label="RSI"], td[data-label="Price"] {
         transform: rotate(45deg); transition: transform .15s ease;
     }
     .is-folded .fold-toggle::after { transform: rotate(-45deg); margin-top: 1px; }
+    .fold-toggle { white-space: nowrap; }
     [data-fold].is-folded > :not(.section-title):not(h3),
     [data-fold].is-folded .sort-controls { display: none !important; }
     [data-fold].is-folded > .section-title,
     [data-fold].is-folded > h3 { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+}
+@media (max-width: 360px) {
+    /* "RSI Monitor", its count, the chevron and the sort box are 21px more
+       than one line holds at 320px, and the title broke in two. The count
+       comes back when the section is folded and the sort box is gone. */
+    [data-fold="rsi"]:not(.is-folded) .section-title .count { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .fold-toggle::after { transition: none; }
