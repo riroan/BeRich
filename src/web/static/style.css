@@ -614,6 +614,11 @@ body::before {
 /* Allocation chart + legend */
 .alloc-wrap { display: flex; align-items: center; justify-content: center; gap: 40px; }
 .alloc-legend { display: flex; flex-direction: column; gap: 0; align-items: center; }
+/* Room for the legend before the script writes it (portfolio.html) */
+.alloc-legend { min-height: calc(var(--drows) * 32px); }
+@media (max-width: 768px) {
+    .alloc-legend { min-height: calc(var(--rows) * 29px - 4px); }
+}
 .alloc-item {
     display: flex; align-items: center; gap: 10px;
     appearance: none;

@@ -65,7 +65,11 @@
             {% endif %}
             <div class="alloc-wrap">
                 <canvas id="pieChart" width="240" height="240" tabindex="0" role="img" aria-label="Portfolio allocation chart"></canvas>
-                <div class="alloc-legend" id="allocLegend"></div>
+                {# The legend is written by the script below. Its room is held from
+                   the start (two columns on a phone; two columns from nine entries
+                   on a desktop), or Holdings jumps down when it arrives. #}
+                {% set n_alloc = (portfolio|selectattr('weight', 'gt', 0)|list|length) + (1 if cash_weight > 0 else 0) %}
+                <div class="alloc-legend" id="allocLegend" style="--rows: {{ (n_alloc + 1) // 2 }}; --drows: {{ ((n_alloc + 1) // 2) if n_alloc >= 9 else n_alloc }}"></div>
             </div>
             <div id="allocSelection" class="sr-only" aria-live="polite"></div>
         </div>
@@ -341,6 +345,9 @@
         }
 
         function buildLegend() {
+            // the real entries hold the room now (and Sector has fewer of them)
+            legendEl.style.removeProperty('--rows');
+            legendEl.style.removeProperty('--drows');
             legendEl.innerHTML = data
                 .map((d, index) => ({ ...d, index }))
                 .filter(d => d.value > 0)
