@@ -5230,6 +5230,9 @@ def get_dashboard_snapshot() -> dict:
         "recent_signals": dashboard_state.recent_signals[:10],
         "recent_orders": dashboard_state.recent_orders[:10],
         "last_trade": last_trade_key(),
+        # The pause button is drawn once per page; this keeps an open page
+        # honest when trading is paused or resumed from somewhere else
+        "trading_paused": bool(dashboard_state.trading_paused),
         "bot_status": dashboard_state.bot_status.model_dump() if dashboard_state.bot_status else None,
         "system_status": dashboard_state.system_status.model_dump(),
         "last_update": dashboard_state.last_update.isoformat() if dashboard_state.last_update else None,

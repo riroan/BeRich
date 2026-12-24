@@ -167,6 +167,7 @@ class DashboardWebSocket {
         }
 
         if (data.decisions) this.updateActivity(data.decisions);
+        if ('trading_paused' in data && typeof syncPauseState === 'function') syncPauseState(data.trading_paused);
         if ('last_trade' in data) {
             this.refreshRecentTrades(data.last_trade);
             this.noticeNewTrade(data.last_trade);

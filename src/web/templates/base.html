@@ -27,6 +27,21 @@
     {% include "_bottom_nav.html" %}
     {% block scripts %}{% endblock %}
     <script>
+    // The button shows what the server holds, never what was tapped
+    let pauseRequestInFlight = false;
+    function showPauseState(paused) {
+        const btn = document.getElementById("pause-btn");
+        if (!btn) return;
+        btn.classList.toggle("paused", paused);
+        btn.setAttribute("aria-label", paused ? "Trading paused — resume" : "Trading — pause");
+        btn.setAttribute("aria-pressed", paused ? "true" : "false");
+    }
+    // Called with every live update (script.js): a pause or resume made on
+    // another device, or one whose reply was lost, shows up here
+    function syncPauseState(paused) {
+        if (!pauseRequestInFlight) showPauseState(!!paused);
+    }
+
     async function togglePause() {
         const btn = document.getElementById("pause-btn");
         const isPaused = btn.classList.contains("paused");
@@ -37,26 +52,34 @@
         if (!window.confirm(question)) return;
         const endpoint = isPaused ? "/api/trading/resume" : "/api/trading/pause";
         let data;
+        pauseRequestInFlight = true;
         try {
             const resp = await fetch(endpoint, {method: "POST"});
             if (!resp.ok) throw new Error("HTTP " + resp.status);
             data = await resp.json();
         } catch (e) {
-            window.alert("Could not " + (isPaused ? "resume" : "pause") + " trading. Check the connection and try again.");
+            // No answer is not "nothing happened": the request may have been
+            // applied with its reply lost. Show what the server says, if it says.
+            let stored = null;
+            try {
+                const check = await fetch("/api/trading/status");
+                if (check.ok) stored = !!(await check.json()).paused;
+            } catch (e2) { /* still unreachable */ }
+            pauseRequestInFlight = false;
+            if (stored === null) {
+                window.alert("Could not confirm whether trading was " + (isPaused ? "resumed" : "paused") + ". Check the connection, then reload to see its state.");
+            } else if (stored !== isPaused) {
+                showPauseState(stored);
+            } else {
+                window.alert("Trading is still " + (stored ? "paused" : "running") + ": the change did not go through. Try again.");
+            }
             return;
         }
+        pauseRequestInFlight = false;
         if (data.persisted === false) {
             window.alert("Trading is " + (data.paused ? "paused" : "resumed") + " now, but the change could not be saved. A restart would undo it — try again.");
         }
-        if (data.paused) {
-            btn.setAttribute("aria-label", "Trading paused — resume");
-            btn.classList.add("paused");
-            btn.setAttribute("aria-pressed", "true");
-        } else {
-            btn.setAttribute("aria-label", "Trading — pause");
-            btn.classList.remove("paused");
-            btn.setAttribute("aria-pressed", "false");
-        }
+        showPauseState(!!data.paused);
     }
     </script>
     <script src="/static/script.js?v={{ asset_v('script.js') }}"></script>

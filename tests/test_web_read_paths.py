@@ -353,3 +353,15 @@ class TestLastTradeKey:
         monkeypatch.setattr(web_app, "dashboard_state", state)
         html = TestClient(web_app.create_app()).get("/").text
         assert 'data-last-trade="2026-12-24 09:30:00|NVDA|buy|2"' in html
+
+
+def test_live_updates_carry_the_pause_state(monkeypatch):
+    """An open page learns of a pause made elsewhere from the next update."""
+    from src.web import app as web_app
+    from src.web.app import DashboardState
+
+    state = DashboardState()
+    monkeypatch.setattr(web_app, "dashboard_state", state)
+    assert web_app.get_dashboard_snapshot()["trading_paused"] is False
+    state.trading_paused = True
+    assert web_app.get_dashboard_snapshot()["trading_paused"] is True
