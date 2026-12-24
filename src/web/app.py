@@ -2692,10 +2692,18 @@ def create_app() -> FastAPI:
         """Portfolio backtest UI: several symbols on one account."""
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
+        # The rows the page opens with are part of the page. Fetched by the
+        # page afterwards, they arrived a moment after it was drawn and
+        # pushed everything below them down (and cost a second request).
+        try:
+            initial = await current_portfolio_for_backtest()
+        except Exception as e:
+            logger.warning(f"Could not preload the backtest portfolio: {e}")
+            initial = {"items": [], "strategies": [], "unsupported": []}
         return templates.TemplateResponse(
             request=request,
             name="backtest_portfolio.html",
-            context={"active_page": "backtest"},
+            context={"active_page": "backtest", "initial_portfolio": initial},
         )
 
     @app.get("/api/backtest/portfolio/current")

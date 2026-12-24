@@ -1,5 +1,22 @@
 // BeRich Dashboard Scripts - WebSocket Real-time Updates
 
+// One formatter per precision, made once. toLocaleString() builds a new one on
+// every call, and a live update formats a few hundred figures.
+const usdFormatters = new Map();
+function usdNumber(value, decimals = 2) {
+    let formatter = usdFormatters.get(decimals);
+    if (!formatter) {
+        formatter = new Intl.NumberFormat('en-US', {
+            minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+        });
+        usdFormatters.set(decimals, formatter);
+    }
+    return formatter.format(value);
+}
+const clockFormat = new Intl.DateTimeFormat('ko-KR', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+});
+
 // CSS class for a P&L figure. Zero is neither a gain nor a loss: anything
 // that would print as 0.00 gets no colour (same rule as the `tone` filter).
 function pnlTone(value, epsilon = 0.005) {
@@ -527,12 +544,7 @@ class DashboardWebSocket {
         const date = new Date(lastUpdate);
         const formattedTime = Number.isNaN(date.getTime())
             ? (lastUpdate || 'N/A')
-            : date.toLocaleTimeString('ko-KR', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: false,
-            });
+            : clockFormat.format(date);
         // Header timestamp was removed; keep the desktop sticky-pnl "Last" in sync.
         const updateTime = document.getElementById('last-update-time') || document.querySelector('.update-time');
         if (updateTime) updateTime.textContent = `Last: ${formattedTime}`;
@@ -639,10 +651,7 @@ class DashboardWebSocket {
             const dot = fixed.indexOf('.');
             magnitude = parseFloat(fixed.slice(0, dot + 1 + decimals));
         }
-        const formatted = magnitude.toLocaleString('en-US', {
-            minimumFractionDigits: decimals,
-            maximumFractionDigits: decimals
-        });
+        const formatted = usdNumber(magnitude, decimals);
         if (showSign && value !== 0) {
             return (value >= 0 ? '+$' : '-$') + formatted;
         }
@@ -654,10 +663,7 @@ class DashboardWebSocket {
         if (market === 'KRX') {
             return Math.round(price).toLocaleString('ko-KR');
         }
-        return '$' + price.toLocaleString('en-US', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+        return '$' + usdNumber(price, 2);
     }
 
     formatPnl(pnl, market) {

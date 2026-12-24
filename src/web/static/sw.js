@@ -5,17 +5,17 @@
  *   - /api/*, /ws, websockets                     → bypass (always network)
  *   - /login, /logout, /oauth2/* (Google login)   → bypass (auth-sensitive)
  */
-const CACHE_VERSION = "berich-v17";
+const CACHE_VERSION = "berich-v18";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const HTML_CACHE = `${CACHE_VERSION}-html`;
 
 // The pages' style.css / script.js are intentionally absent: their ?v=
 // cache-buster is derived from mtime at render time, so a pinned URL here
 // would only precache a dead entry. The fetch handler caches them on first
-// request instead. The plain /static/style.css is the offline page's copy.
+// request instead (the chart library too, now that it carries a ?v=). The
+// plain /static/style.css is the offline page's copy.
 const PRECACHE_URLS = [
     "/static/style.css",
-    "/static/lightweight-charts.js",
     "/static/fonts/inter-latin.woff2?v=21",
     "/static/icons/icon-192.png",
     "/static/icons/icon-512.png",

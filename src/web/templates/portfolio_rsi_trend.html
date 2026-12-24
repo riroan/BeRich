@@ -2,10 +2,6 @@
 
 {% block title %}RSI Trend - BeRich Dashboard{% endblock %}
 
-{% block head_extra %}
-    <script src="/static/lightweight-charts.js"></script>
-{% endblock %}
-
 {% block content %}
         <header class="page-mobile-title"><h1>RSI Trend</h1></header>
 
@@ -37,6 +33,10 @@
 {% endblock %}
 
 {% block scripts %}
+        {# The chart library loads here, at the end of the page, not in <head>:
+           there it held up the first paint of everything above it (price,
+           figures) until 160 KB had arrived. Its ?v= lets it be cached for good. #}
+        <script src="/static/lightweight-charts.js?v={{ asset_v('lightweight-charts.js') }}"></script>
         <script>
             const trend = {{ trend | tojson | safe }};
             if (trend.length) {

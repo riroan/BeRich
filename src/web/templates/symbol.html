@@ -2,11 +2,6 @@
 
 {% block title %}{{ symbol }} - BeRich Dashboard{% endblock %}
 
-{% block head_extra %}
-    <script src="/static/lightweight-charts.js"></script>
-    <script src="/static/ha.js?v={{ asset_v('ha.js') }}"></script>
-{% endblock %}
-
 {% block content %}
         {% set market_label = position.market if position else (symbol_market|string|upper if symbol_market else '') %}
         {% set detail_price = position.current_price if position else current_price %}
@@ -289,6 +284,11 @@
 {% endblock %}
 
 {% block scripts %}
+    {# The chart library loads here, at the end of the page, not in <head>:
+       there it held up the first paint of everything above it (price,
+       figures) until 160 KB had arrived. Its ?v= lets it be cached for good. #}
+    <script src="/static/lightweight-charts.js?v={{ asset_v('lightweight-charts.js') }}"></script>
+    <script src="/static/ha.js?v={{ asset_v('ha.js') }}"></script>
     <script>
         const symbol = {{ symbol|tojson }};
         const tradePoints = {{ trade_points | tojson | safe }};

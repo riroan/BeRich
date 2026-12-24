@@ -19,25 +19,33 @@
     --surface: #1e293b;
     --card: #334155;
     --border: rgba(255,255,255,0.06);
-    --blue: #3b82f6;
+    /* Text colours are picked to read at 4.5:1 on the card surface. The
+       former values (#3b82f6, #ef4444, muted #64748b) sat between 3:1 and
+       4:1 there — small figures and times were hard to read on a phone.
+       --blue is for text, icons and outlines; anything filled with blue and
+       carrying white text uses --blue-solid, which is dark enough for it. */
+    --blue: #60a5fa;
+    --blue-solid: #2563eb;
     --emerald: #10b981;
-    --red: #ef4444;
+    --red: #f87171;
     --amber: #f59e0b;
     --positive: #10b981;
-    --negative: #ef4444;
+    --negative: #f87171;
     --warning: #f59e0b;
     --oversold: #10b981;
-    --overbought: #ef4444;
+    --overbought: #f87171;
     /* Market direction, Korean convention (as on the candles): gains, rises
        and buys are red; losses, falls and sells are blue. Status colors
        (running, connected, errors) keep --emerald/--red. */
-    --gain: #ef4444;
-    --loss: #3b82f6;
-    --gain-bg: rgba(239,68,68,0.14);
-    --loss-bg: rgba(59,130,246,0.14);
+    --gain: #f87171;
+    --loss: #60a5fa;
+    --gain-bg: rgba(248,113,113,0.11);
+    --loss-bg: rgba(96,165,250,0.11);
+    /* A chip on a card: dark enough for the gain and loss colours on it */
+    --chip: #283345;
     --text: #e2e8f0;
-    --text-muted: #64748b;
-    --dim: #94a3b8;
+    --text-muted: #8794a8;
+    --dim: #a6b3c6;
     --white: #f8fafc;
     --radius: 12px;
     --shadow: 0 4px 24px rgba(0,0,0,0.3);
@@ -241,7 +249,7 @@ body {
     transition: all .2s;
 }
 .nav a:hover, .nav-link:hover { background: var(--surface); color: var(--text); }
-.nav a.active, .nav-link.active { background: var(--blue); color: white; }
+.nav a.active, .nav-link.active { background: var(--blue-solid); color: white; }
 .logout-btn {
     color: var(--dim); text-decoration: none; padding: 8px 16px;
     border-radius: 8px; font-size: 13px; font-weight: 500; transition: all .2s;
@@ -450,7 +458,7 @@ body {
     cursor: pointer; transition: all .2s;
 }
 .page-btn:hover:not(.disabled):not(.active) { border-color: var(--blue); color: var(--text); }
-.page-btn.active { background: var(--blue); color: white; border-color: var(--blue); }
+.page-btn.active { background: var(--blue-solid); color: white; border-color: var(--blue-solid); }
 .page-btn.disabled { opacity: 0.3; cursor: default; }
 .page-dots { color: var(--dim); padding: 0 4px; }
 
@@ -512,7 +520,7 @@ body {
 .sym-row .sym-badge { width: 60px; font-size: 14px; }
 .sym-row .market-badge { font-size: 11px; padding: 3px 10px; border-radius: 6px; font-weight: 600; width: 70px; text-align: center; }
 .market-nasdaq { background: rgba(59,130,246,0.15); color: var(--blue); }
-.market-nyse { background: rgba(16,185,129,0.15); color: var(--emerald); }
+.market-nyse { background: rgba(16,185,129,0.15); color: #34d399; }
 .market-amex { background: rgba(245,158,11,0.15); color: var(--amber); }
 .market-krx { background: rgba(139,92,246,0.15); color: #8b5cf6; }
 .market-krx { background: rgba(139,92,246,0.15); color: #8b5cf6; }
@@ -1134,7 +1142,7 @@ select {
 select option { background: var(--surface); color: var(--text); }
 
 .btn, .btn-add, .btn-save {
-    background: var(--blue);
+    background: var(--blue-solid);
     color: white;
     border: none;
     border-radius: 20px;
@@ -1217,7 +1225,7 @@ select option { background: var(--surface); color: var(--text); }
     text-decoration: none;
 }
 .strategy-tabs button:hover, .strategy-tabs a:hover { color: var(--text); background: var(--card); }
-.strategy-tabs button.active, .strategy-tabs a.active { background: var(--blue); color: white; }
+.strategy-tabs button.active, .strategy-tabs a.active { background: var(--blue-solid); color: white; }
 
 /* ===================== Charts ===================== */
 .chart-container {
@@ -1531,8 +1539,8 @@ select option { background: var(--surface); color: var(--text); }
     color: var(--text);
 }
 .report-tab.active {
-    background: var(--blue);
-    border-color: var(--blue);
+    background: var(--blue-solid);
+    border-color: var(--blue-solid);
     color: #fff;
 }
 .analytics-report-grid {
@@ -1725,7 +1733,7 @@ select option { background: var(--surface); color: var(--text); }
     color: var(--text);
 }
 .chart-tf-btn.active {
-    background: var(--blue);
+    background: var(--blue-solid);
     color: #fff;
     box-shadow: 0 1px 3px rgba(0,0,0,0.18);
 }
@@ -2531,7 +2539,7 @@ select option { background: var(--surface); color: var(--text); }
         position: fixed; right: 16px;
         bottom: calc(74px + env(safe-area-inset-bottom));
         width: 56px; height: 56px; border-radius: 50%;
-        border: none; background: var(--blue); color: #fff;
+        border: none; background: var(--blue-solid); color: #fff;
         font-size: 30px; font-weight: 300; line-height: 1;
         box-shadow: 0 8px 24px rgba(59,130,246,.4);
         z-index: 80; cursor: pointer;
@@ -3064,7 +3072,7 @@ select option { background: var(--surface); color: var(--text); }
     .page-performance .monthly-card.positive { background: var(--gain-bg); }
     .page-performance .monthly-card.negative { background: var(--loss-bg); }
     .page-performance .monthly-card-month {
-        color: var(--text-muted);
+        color: var(--dim);
         font-size: 11px;
         font-weight: 600;
     }
@@ -3390,21 +3398,24 @@ select option { background: var(--surface); color: var(--text); }
         --card: #f1f5f9;
         --border: rgba(0,0,0,0.08);
         --text: #1e293b;
-        --text-muted: #64748b;
-        --dim: #64748b;
+        --text-muted: #56657a;
+        --dim: #56657a;
         --white: #0f172a;
-        --emerald: #059669;
-        --red: #dc2626;
-        --amber: #d97706;
-        --positive: #059669;
-        --negative: #dc2626;
-        --gain: #dc2626;
-        --loss: #2563eb;
-        --gain-bg: rgba(220,38,38,0.1);
-        --loss-bg: rgba(37,99,235,0.1);
-        --warning: #d97706;
-        --oversold: #059669;
-        --overbought: #dc2626;
+        --blue: #1d4ed8;
+        --blue-solid: #2563eb;
+        --emerald: #047857;
+        --red: #c81e1e;
+        --amber: #b45309;
+        --positive: #047857;
+        --negative: #c81e1e;
+        --gain: #c81e1e;
+        --loss: #1d4ed8;
+        --gain-bg: rgba(200,30,30,0.08);
+        --loss-bg: rgba(29,78,216,0.08);
+        --chip: #f1f5f9;
+        --warning: #b45309;
+        --oversold: #047857;
+        --overbought: #c81e1e;
         --shadow: 0 4px 24px rgba(0,0,0,0.08);
     }
     .pill.running, .status.running { background: rgba(5,150,105,0.1); }
@@ -3950,7 +3961,7 @@ body { word-break: keep-all; overflow-wrap: break-word; }
 /* Two-line cells: the figure, and its companion underneath */
 .pos-main, .pos-sub { display: block; font-variant-numeric: tabular-nums; }
 .pos-sub { font-size: 11px; font-weight: 500; color: var(--dim); margin-top: 2px; }
-td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
+td.positive .pos-sub, td.negative .pos-sub { color: inherit; }
 .stage-mini, .pos-market { display: none; }
 .signal-card h3 .count {
     background: var(--card); color: var(--dim); font-size: 11px; font-weight: 600;
@@ -4029,7 +4040,7 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
     .dash-layout .cand-card h3 { flex: 0 0 100%; margin: 0 0 4px; font-size: 15px; }
     .dash-layout .cand-card .signal-item.two-col {
         display: inline-flex; align-items: baseline; gap: 6px; width: auto;
-        padding: 6px 10px; border: 0; border-radius: 8px; background: var(--card);
+        padding: 6px 10px; border: 0; border-radius: 8px; background: var(--chip);
     }
     .dash-layout .cand-card .sym-badge { font-size: 12px; font-weight: 700; }
     .dash-layout .cand-card .signal-tag {
@@ -4081,11 +4092,11 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; opacity: .85; }
     .rsi-card .rsi-item {
         flex-direction: row; align-items: baseline; justify-content: space-between;
         gap: 6px; padding: 9px 10px; border-radius: 8px; text-align: left;
-        background: var(--card);
+        background: var(--chip);
     }
-    .rsi-card .rsi-item.held { background: var(--card); box-shadow: inset 3px 0 0 var(--blue); }
+    .rsi-card .rsi-item.held { background: var(--chip); box-shadow: inset 3px 0 0 var(--blue); }
     .rsi-card .rsi-item:not(.held):has(.rsi-danger),
-    .rsi-card .rsi-item:not(.held):has(.rsi-warning) { background: var(--card); }
+    .rsi-card .rsi-item:not(.held):has(.rsi-warning) { background: var(--chip); }
     .rsi-card .rsi-item .rsi-left { width: auto; align-items: flex-start; }
     .rsi-card .rsi-item .sym-name, .rsi-card .rsi-item .rsi-price { display: none; }
     .rsi-card .rsi-item .rsi-symbol { font-size: 12px; font-weight: 700; text-align: left; overflow: visible; }
@@ -4294,7 +4305,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Portfolio holdings: value and P&L each as a figure over its companion */
 .holding-pnl-pct { font-size: 14px; font-weight: 700; line-height: 1.2; }
-.holding-pnl-amt { font-size: 11px; font-weight: 500; opacity: .85; margin-top: 2px; white-space: nowrap; }
+.holding-pnl-amt { font-size: 11px; font-weight: 500; margin-top: 2px; white-space: nowrap; }
 .holding-val-amt { line-height: 1.2; }
 .holding-val-pct { margin-top: 2px; }
 
@@ -4469,7 +4480,7 @@ td[data-label="RSI"], td[data-label="Price"] {
 .strategy-off-tag {
     flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .4px;
     padding: 2px 6px; border-radius: 5px; white-space: nowrap;
-    background: var(--card); color: var(--text-muted); text-transform: uppercase;
+    background: var(--card); color: var(--dim); text-transform: uppercase;
     margin-left: 8px; align-self: center;
 }
 
@@ -4538,8 +4549,10 @@ td[data-label="RSI"], td[data-label="Price"] {
 @media (prefers-color-scheme: light) {
     /* The dark theme's amber and blue are too pale on a light card
        (contrast under 3:1); the same hues, deeper */
-    .signal-tag.stop, .market-amex, .pill.paper, .mode.paper, .pill.warmup { color: #b45309; }
+    .signal-tag.stop, .pill.paper, .mode.paper, .pill.warmup { color: #b45309; }
+    .market-amex { color: #9a4a06; }
     .market-nasdaq { color: #1d4ed8; }
+    .market-nyse { color: #047857; }
 }
 
 /* ===================== Page toast =====================

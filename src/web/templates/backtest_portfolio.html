@@ -3,7 +3,6 @@
 {% block title %}Portfolio Backtest - BeRich Dashboard{% endblock %}
 
 {% block head_extra %}
-    <script src="/static/lightweight-charts.js"></script>
     <style>
         .pb-form { display: flex; flex-direction: column; gap: 16px; }
         .pb-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
@@ -25,7 +24,7 @@
             cursor: pointer; min-height: 40px;
         }
         .pb-btn:hover { border-color: var(--blue); }
-        .pb-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; padding: 10px 24px; }
+        .pb-btn.primary { background: var(--blue-solid); border-color: var(--blue-solid); color: #fff; padding: 10px 24px; }
         .pb-btn:disabled { opacity: .5; cursor: wait; }
         .pb-count { color: var(--dim); font-size: 13px; margin-left: auto; }
         .pb-rows { display: flex; flex-direction: column; gap: 6px; }
@@ -266,21 +265,22 @@
             const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); };
             const clearError = () => $('pb-error').classList.remove('shown');
 
-            async function loadCurrent(fillRows) {
-                const resp = await fetch('/api/backtest/portfolio/current');
-                if (!resp.ok) throw new Error('load failed');
-                const data = await resp.json();
+            function showPortfolio(data) {
                 strategies = data.strategies || [];
-                if (!fillRows) return data;
                 rowsEl.innerHTML = '';
                 for (const item of data.items || []) addRow(item);
                 if (!(data.items || []).length) showError('No enabled symbols found in your saved strategies.');
-                return data;
+            }
+
+            async function loadCurrent() {
+                const resp = await fetch('/api/backtest/portfolio/current');
+                if (!resp.ok) throw new Error('load failed');
+                showPortfolio(await resp.json());
             }
 
             $('pb-load').addEventListener('click', async () => {
                 clearError();
-                try { await loadCurrent(true); } catch (e) { showError('Could not load your portfolio.'); }
+                try { await loadCurrent(); } catch (e) { showError('Could not load your portfolio.'); }
             });
             $('pb-add').addEventListener('click', () => {
                 if (!strategies.length) { showError('Save a strategy in Settings first; each row trades by a saved strategy.'); return; }
@@ -289,8 +289,9 @@
             });
             $('pb-clear').addEventListener('click', () => { rowsEl.innerHTML = ''; updateCount(); });
 
-            // Strategy names for the row selects, then the bot's portfolio
-            loadCurrent(true).catch(() => {});
+            // The bot's portfolio, sent with the page so the rows are there
+            // from the first paint
+            showPortfolio({{ initial_portfolio|tojson }});
 
             // ---- results ----
             const pct = (v, signed = true) => `${signed && v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
@@ -399,4 +400,9 @@
             });
         })();
         </script>
+        {# The chart library comes last. It is only needed once a backtest has
+           run, and anywhere earlier — in <head>, or before the script above —
+           the page was drawn without its rows while 160 KB arrived, and the
+           rows then pushed everything below them down. #}
+        <script src="/static/lightweight-charts.js?v={{ asset_v('lightweight-charts.js') }}"></script>
 {% endblock %}

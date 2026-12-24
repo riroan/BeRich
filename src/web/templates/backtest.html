@@ -3,8 +3,6 @@
 {% block title %}Backtest - BeRich Dashboard{% endblock %}
 
 {% block head_extra %}
-    <script src="/static/lightweight-charts.js"></script>
-    <script src="/static/ha.js?v={{ asset_v('ha.js') }}"></script>
     <style>
         .bt-form { display: grid; gap: 16px; }
         .bt-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
@@ -61,7 +59,7 @@
         .bt-run-actions { display: flex; }
         .bt-run-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-            background: var(--blue); color: white; border: none; border-radius: 20px;
+            background: var(--blue-solid); color: white; border: none; border-radius: 20px;
             padding: 10px 24px; font-size: 14px; font-weight: 600; cursor: pointer;
             transition: all 0.2s;
         }
@@ -120,7 +118,7 @@
         }
         .bt-error {
             display: none; padding: 12px 16px; border-radius: 8px;
-            background: rgba(239,68,68,0.12); color: #ef4444; font-size: 13px;
+            background: rgba(239,68,68,0.12); color: var(--red); font-size: 13px;
             border: 1px solid rgba(239,68,68,0.3);
         }
         .bt-error.shown { display: block; }
@@ -759,6 +757,11 @@
             </div>
         </section>
 
+        {# The chart library loads here, at the end of the page, not in <head>:
+           there it held up the first paint of everything above it (price,
+           figures) until 160 KB had arrived. Its ?v= lets it be cached for good. #}
+        <script src="/static/lightweight-charts.js?v={{ asset_v('lightweight-charts.js') }}"></script>
+        <script src="/static/ha.js?v={{ asset_v('ha.js') }}"></script>
         <script>
         (function() {
             // Default dates: today and 2 years ago
