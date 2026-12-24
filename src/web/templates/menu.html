@@ -24,10 +24,10 @@
     {% endif %}
 {%- endmacro %}
 
-{% macro menu_link(href, label, icon, extra_class='') -%}
+{% macro menu_link(href, label, icon, extra_class='', hint='') -%}
     <a href="{{ href }}" class="menu-link {{ extra_class }}">
         <span class="menu-link-icon">{{ menu_icon(icon) }}</span>
-        <span class="menu-link-label">{{ label }}</span>
+        <span class="menu-link-label">{{ label }}{% if hint %}<span class="menu-link-hint">{{ hint }}</span>{% endif %}</span>
         <span class="menu-link-arrow" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
         </span>
@@ -37,22 +37,15 @@
 {% block content %}
     <section class="menu-page" aria-label="Menu">
         <div class="menu-grid">
+{# The tab bar already carries Dashboard, Portfolio, Symbols and Trades:
+               this page is for everything it does not #}
             <nav class="menu-group" aria-label="Pages">
-                <h2>Primary</h2>
+                <h2>More</h2>
                 <div class="menu-list">
-                    {{ menu_link('/', 'Dashboard', 'dashboard') }}
-                    {{ menu_link('/portfolio', 'Portfolio', 'portfolio') }}
-                    {{ menu_link('/symbols', 'Symbols', 'symbols') }}
-                    {{ menu_link('/trades', 'Trades', 'trades') }}
-                    {{ menu_link('/performance', 'Performance', 'performance') }}
-                </div>
-            </nav>
-            <nav class="menu-group" aria-label="Tools">
-                <h2>Tools</h2>
-                <div class="menu-list">
-                    {{ menu_link('/analytics', 'Analytics', 'analytics') }}
-                    {{ menu_link('/backtest', 'Backtest', 'backtest') }}
-                    {{ menu_link('/settings', 'Settings', 'settings') }}
+                    {{ menu_link('/performance', 'Performance', 'performance', hint='Return, equity curve, tax') }}
+                    {{ menu_link('/analytics', 'Analytics', 'analytics', hint='Win rate and drawdown') }}
+                    {{ menu_link('/backtest', 'Backtest', 'backtest', hint='Try a strategy on past prices') }}
+                    {{ menu_link('/settings', 'Settings', 'settings', hint='Strategies and their ladders') }}
                 </div>
             </nav>
             <nav class="menu-group menu-group-danger" aria-label="Account">

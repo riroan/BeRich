@@ -184,7 +184,7 @@
             const right = t.pnl !== null
                 ? `<span class="trm-right ${tone(t.pnl)}"><span class="trm-amt">${pnlText(t)}</span><span class="trm-pct">${t.pct !== null ? pctText(t.pct) : ''}</span></span>`
                 : `<span class="trm-right"><span class="trm-amt">${priceText(t, t.qty * t.price)}</span><span class="trm-pct">cost</span></span>`;
-            return `<a class="trade-card-m" href="${symbolHref(t)}" data-action="${esc(t.action)}" data-symbol="${esc(t.symbol)}" data-date="${esc(t.date)}" data-idx="${t.idx}" aria-label="${esc(t.symbol)} trade">
+            return `<a class="trade-card-m" href="${symbolHref(t)}" data-action="${esc(t.action)}" data-symbol="${esc(t.symbol)}" data-date="${esc(t.date)}" data-idx="${t.idx}">
                 <span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span>
                 <span class="trm-main">
                     <span class="sym-badge">${esc(t.symbol)}</span>
