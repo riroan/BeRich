@@ -4623,3 +4623,88 @@ td[data-label="RSI"], td[data-label="Price"] {
 @media (prefers-reduced-motion: reduce) {
     .fold-toggle::after { transition: none; }
 }
+
+/* ===================== Pull to refresh =====================
+   Home Screen app on iOS only (script.js adds the element there). The
+   ring comes down as the page is dragged past its top and fills in once
+   letting go will reload. */
+.pull-refresh {
+    --pull: 0;
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 50%;
+    z-index: 220;
+    width: 34px; height: 34px;
+    margin-left: -17px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0;
+    transform: translateY(calc(-48px + var(--pull) * 60px));
+    pointer-events: none;
+}
+.pull-refresh.is-visible { opacity: calc(0.25 + var(--pull) * 0.75); }
+.pull-refresh-ring {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--text-muted);
+    border-top-color: transparent;
+    transform: rotate(calc(var(--pull) * 270deg));
+}
+.pull-refresh.is-armed .pull-refresh-ring { border-color: var(--blue); border-top-color: transparent; }
+.pull-refresh.is-loading { opacity: 1; transform: translateY(12px); }
+.pull-refresh.is-loading .pull-refresh-ring { animation: pull-refresh-spin .7s linear infinite; }
+@keyframes pull-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .pull-refresh.is-loading .pull-refresh-ring { animation: none; }
+}
+
+/* ===================== Symbol pager =====================
+   Previous / next ticker beside the symbol's name: holdings page through
+   holdings, the rest of the watch list through itself. */
+.symbol-pager { display: flex; gap: 6px; margin-left: auto; }
+.symbol-pager a {
+    display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--dim);
+    font-size: 22px; line-height: 1;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.symbol-pager a span { margin-top: -3px; }
+.symbol-pager a:hover { color: var(--white); border-color: var(--text-muted); }
+.symbol-pager a:active { background: var(--card); }
+
+/* ===================== Symbols: find a symbol =====================
+   Shown once the list is longer than a screen. Narrows the rows to the
+   tickers and names that contain the text. */
+.sym-filter { position: relative; margin-bottom: 0; max-width: 320px; }
+.sym-filter input {
+    width: 100%; min-height: 40px;
+    padding: 8px 44px 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px; font-family: inherit;
+    -webkit-appearance: none; appearance: none;
+}
+.sym-filter input::placeholder { color: var(--text-muted); }
+.sym-filter input:focus { outline: none; border-color: var(--blue); }
+.sym-filter input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.sym-filter-count {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+.sym-filter-empty { margin: 0 0 16px; }
+.strategy-group[hidden], .sym-row[hidden] { display: none !important; }
+@media (max-width: 768px) {
+    .sym-filter { max-width: none; margin-bottom: 12px; }
+    .sym-filter input { min-height: 44px; border-radius: 12px; }
+}

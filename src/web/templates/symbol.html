@@ -3,6 +3,14 @@
 {% block title %}{{ symbol }} - BeRich Dashboard{% endblock %}
 
 {% block content %}
+{% macro symbol_pager() %}
+            {% if prev_symbol and next_symbol %}
+            <nav class="symbol-pager" aria-label="Other symbols">
+                <a href="/symbol/{{ prev_symbol }}" aria-label="Previous symbol, {{ prev_symbol }}" title="{{ prev_symbol }}"><span aria-hidden="true">&#8249;</span></a>
+                <a href="/symbol/{{ next_symbol }}" aria-label="Next symbol, {{ next_symbol }}" title="{{ next_symbol }}"><span aria-hidden="true">&#8250;</span></a>
+            </nav>
+            {% endif %}
+{% endmacro %}
         {% set market_label = position.market if position else (symbol_market|string|upper if symbol_market else '') %}
         {% set detail_price = position.current_price if position else current_price %}
         {% set is_krx = (market_label|lower) == 'krx' %}
@@ -14,6 +22,7 @@
             {% if market_label %}
             <span class="market-badge market-{{ market_label|lower }}">{{ market_label }}</span>
             {% endif %}
+            {{ symbol_pager() }}
         </div>
 
         <section class="symbol-mobile-summary" aria-label="{{ symbol }} summary">
@@ -22,6 +31,7 @@
                 {% if market_label %}
                 <span class="market-badge market-{{ market_label|lower }}">{{ market_label }}</span>
                 {% endif %}
+                {{ symbol_pager() }}
             </div>
 
             <div class="symbol-hero-card">

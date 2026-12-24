@@ -793,8 +793,73 @@ function initFoldableCards() {
     });
 }
 
+// ===================== Pull to refresh =====================
+// A Home Screen app on iOS has no reload button and no pull-to-refresh of
+// its own. iOS lets the page be dragged past its top (scrollY goes
+// negative while the finger is down), so that drag is the gesture: nothing
+// is intercepted and ordinary scrolling is untouched. Browsers bring their
+// own pull-to-refresh, so this runs only in the installed app.
+const PULL_REFRESH_AT = 78;          // px past the top before letting go reloads
+const PULL_SKIP_PAGES = ['settings', 'backtest'];   // forms and results would be lost
+
+function initPullToRefresh() {
+    if (window.navigator.standalone !== true) return;
+    const page = document.body.className.replace(/^.*\bpage-(\w+).*$/, '$1');
+    if (PULL_SKIP_PAGES.includes(page)) return;
+
+    const mark = document.createElement('div');
+    mark.className = 'pull-refresh';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.innerHTML = '<span class="pull-refresh-ring"></span>';
+    document.body.appendChild(mark);
+
+    let tracking = false;
+    let pulled = 0;
+    let reloading = false;
+
+    const busy = () => {
+        if (document.querySelector('.sheet-backdrop.show, .add-symbol-card.open, .sym-row.editing')) return true;
+        const el = document.activeElement;
+        return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    };
+    const draw = () => {
+        const ratio = Math.min(pulled / PULL_REFRESH_AT, 1);
+        mark.style.setProperty('--pull', ratio.toFixed(3));
+        mark.classList.toggle('is-visible', pulled > 6);
+        mark.classList.toggle('is-armed', ratio >= 1);
+    };
+    const follow = () => {
+        if (!tracking || reloading) return;
+        pulled = Math.max(0, -window.scrollY);
+        draw();
+    };
+
+    document.addEventListener('touchstart', (e) => {
+        if (reloading) return;
+        tracking = e.touches.length === 1 && window.scrollY <= 0 && !busy();
+        pulled = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', follow, { passive: true });
+    window.addEventListener('scroll', follow, { passive: true });
+    const release = () => {
+        if (!tracking || reloading) return;
+        tracking = false;
+        if (pulled >= PULL_REFRESH_AT) {
+            reloading = true;
+            mark.classList.add('is-loading');
+            window.location.reload();
+            return;
+        }
+        pulled = 0;
+        draw();
+    };
+    document.addEventListener('touchend', release, { passive: true });
+    document.addEventListener('touchcancel', () => { tracking = false; pulled = 0; draw(); }, { passive: true });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     initFoldableCards();
+    initPullToRefresh();
     dashboardWS = new DashboardWebSocket();
     dashboardWS.connect();
     reloadAtKstMidnight();

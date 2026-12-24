@@ -1891,6 +1891,22 @@ def require_auth(request: Request):
         raise HTTPException(status_code=401, detail="Not authenticated")
 
 
+def symbol_neighbours(
+    symbol: str, held: list[str], watched: list[str],
+) -> tuple[str | None, str | None]:
+    """Previous and next ticker for the arrows on the symbol page.
+
+    A held symbol pages through the holdings, anything else through the
+    rest of the watch list, both in alphabetical order and wrapping round.
+    """
+    held_set = set(held)
+    ring = sorted(held_set) if symbol in held_set else sorted(set(watched) - held_set)
+    if symbol not in ring or len(ring) < 2:
+        return None, None
+    i = ring.index(symbol)
+    return ring[i - 1], ring[(i + 1) % len(ring)]
+
+
 def _ticker_or_404(symbol: str) -> str:
     """A ticker from a URL, upper-cased; anything that is not shaped like
     one is simply not found (it also ends up in page scripts and queries)."""
@@ -2355,10 +2371,18 @@ def create_app() -> FastAPI:
             else first["next_sell_rsi"]
         )
 
+        prev_symbol, next_symbol = symbol_neighbours(
+            symbol_upper,
+            [p.symbol for p in positions],
+            list(dashboard_state.rsi_prices),
+        )
+
         context = {
             "request": request,
             "active_page": "symbols",
             "symbol": symbol_upper,
+            "prev_symbol": prev_symbol,
+            "next_symbol": next_symbol,
             "position": position,
             "rsi_buy_line": rsi_buy_line,
             "rsi_sell_line": rsi_sell_line,

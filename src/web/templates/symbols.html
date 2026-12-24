@@ -62,6 +62,15 @@
         {# Phones: an ordinary button above the list (a floating one covered the Edit buttons) #}
         <button type="button" class="sym-add-btn" onclick="openAddSheet()"><span aria-hidden="true">+</span> Add symbol</button>
 
+        {# Worth having once the list no longer fits on a screen #}
+        {% if symbols|length > 8 %}
+        <div class="sym-filter">
+            <input type="search" id="sym-filter" placeholder="Find a symbol" aria-label="Find a symbol" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" oninput="filterSymbols(this.value)">
+            <span class="sym-filter-count" id="sym-filter-count" aria-live="polite"></span>
+        </div>
+        <p class="empty sym-filter-empty" id="sym-filter-empty" hidden>No symbol matches.</p>
+        {% endif %}
+
         {% for strategy in ns.strategies %}
         <div class="card strategy-group">
             <div class="section-title" style="padding-bottom:12px;border-bottom:1px solid rgba(51,65,85,0.3);margin-bottom:4px;">{% set group_cfg = strategies|selectattr('name', 'equalto', strategy)|first %}<span class="strategy-name">{{ strategy.split('_')|join('_<wbr>'|safe) }}</span>{% if group_cfg and not group_cfg.enabled %} <span class="strategy-off-tag">OFF</span>{% endif %} <span class="count">{{ (symbols|selectattr('strategy_name', 'equalto', strategy)|list|length)|plural('symbol') }}</span></div>
@@ -320,6 +329,25 @@
             const weight = row.querySelector('.sym-controls input[type="number"]');
             const sumWeight = row.querySelector('.sym-sum-weight');
             if (weight && sumWeight) sumWeight.textContent = weight.value + '%';
+        }
+
+        // Narrow the list to tickers or names containing the text
+        function filterSymbols(text) {
+            const needle = text.trim().toLowerCase();
+            let shown = 0;
+            document.querySelectorAll('.strategy-group').forEach(group => {
+                let any = false;
+                group.querySelectorAll('.sym-row').forEach(row => {
+                    const name = row.querySelector('.sym-row-name');
+                    const hay = (row.dataset.symbol + ' ' + (name ? name.textContent : '')).toLowerCase();
+                    const match = !needle || hay.includes(needle);
+                    row.hidden = !match;
+                    if (match) { any = true; shown++; }
+                });
+                group.hidden = !any;
+            });
+            document.getElementById('sym-filter-count').textContent = needle ? String(shown) : '';
+            document.getElementById('sym-filter-empty').hidden = shown > 0;
         }
 
         function openAddSheet() {

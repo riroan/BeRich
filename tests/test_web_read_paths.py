@@ -214,3 +214,30 @@ def test_service_worker_precaches_from_the_server_not_the_http_cache():
     sw = _static("sw.js")
     assert 'cache: "reload"' in sw
     assert '"/static/style.css"' in sw      # the offline page's copy
+
+
+class TestSymbolNeighbours:
+    """The arrows on the symbol page"""
+
+    def test_a_holding_pages_through_the_holdings(self):
+        from src.web.app import symbol_neighbours
+
+        held = ["TSLA", "AAPL", "NVDA"]
+        watched = ["AAPL", "NVDA", "TSLA", "QQQ", "SCHD"]
+        assert symbol_neighbours("NVDA", held, watched) == ("AAPL", "TSLA")
+        # wraps at both ends
+        assert symbol_neighbours("AAPL", held, watched) == ("TSLA", "NVDA")
+        assert symbol_neighbours("TSLA", held, watched) == ("NVDA", "AAPL")
+
+    def test_a_watched_symbol_pages_through_the_rest_of_the_list(self):
+        from src.web.app import symbol_neighbours
+
+        held = ["AAPL"]
+        watched = ["AAPL", "QQQ", "SCHD", "MSFT"]
+        assert symbol_neighbours("QQQ", held, watched) == ("MSFT", "SCHD")
+
+    def test_nothing_to_page_to(self):
+        from src.web.app import symbol_neighbours
+
+        assert symbol_neighbours("AAPL", ["AAPL"], ["AAPL", "QQQ"]) == (None, None)
+        assert symbol_neighbours("ZZZZ", ["AAPL", "TSLA"], ["QQQ", "SCHD"]) == (None, None)
