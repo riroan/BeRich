@@ -46,7 +46,7 @@
                     </span>
                     <span class="symbol-hero-change js-today-change">-</span>
                 </div>
-                {% if not position %}<div class="symbol-hero-note">Not held</div>{% endif %}
+                {% if not position %}<div class="symbol-hero-note">{% if symbol_known %}Not held{% else %}Not on the watch list &middot; <a href="/symbols">add it in Symbols</a>{% endif %}</div>{% endif %}
                 <div class="symbol-hero-metrics"{% if not position %} hidden{% endif %}>
                     <div class="symbol-hero-metric">
                         <div class="symbol-label">P&amp;L</div>

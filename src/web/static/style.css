@@ -4387,6 +4387,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Symbol page: not held */
 .symbol-hero-note { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--dim); }
+.symbol-hero-note a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 .symbol-stat-card[hidden], .symbol-hero-metrics[hidden] { display: none !important; }
 .symbol-stat-wide { grid-column: 1 / -1; }
 

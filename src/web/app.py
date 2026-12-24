@@ -2486,6 +2486,12 @@ def create_app() -> FastAPI:
             "rsi": rsi,
             "current_price": current_price,
             "symbol_market": market,
+            # neither held, nor priced, nor configured: an address typed by hand
+            # or a symbol that has since been removed
+            "symbol_known": bool(
+                position or price_info or symbol_trades
+                or symbol_upper in dashboard_state.symbol_params
+            ),
             "trade_points": trade_points,
             "symbol_trades": symbol_trades,
             "bot_status": dashboard_state.bot_status,
