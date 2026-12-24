@@ -4835,3 +4835,13 @@ td[data-label="RSI"], td[data-label="Price"] {
 .chart-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .chart-credit a:hover { color: var(--text); }
 .chart-credit span { white-space: nowrap; }
+
+/* ===================== What the bottom bars cover =====================
+   When the browser scrolls a field into view (focus, a validation message,
+   a link to an anchor) it must clear the tab bar, and on Settings and
+   Backtest the pinned row of buttons above it. */
+@media (max-width: 768px) {
+    html { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+    html:has(body.page-settings),
+    html:has(body.page-backtest) { scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+}
