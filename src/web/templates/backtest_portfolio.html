@@ -56,7 +56,8 @@
         .pb-table th:first-child, .pb-table td:first-child { text-align: left; font-weight: 600; }
         .pb-table-wrap { overflow-x: auto; }
         .pb-table .h-short { display: none; }
-        @media (max-width: 768px) {
+.pb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+                @media (max-width: 768px) {
             /* Run stays in reach above the tab bar however long the list is */
             .pb-run-row {
                 position: sticky;
@@ -94,7 +95,12 @@
             .pb-table th, .pb-table td { padding: 9px 4px; }
             .pb-table .h-long { display: none; }
             .pb-table .h-short { display: inline; }
-            .page-backtest .section-title > span:first-child { font-size: 15px; }
+            /* As on the single-symbol page: the tabs are the title on a phone
+               ("Backtest — Portfolio" beside them broke in two at 320px) */
+            .page-backtest .section-title.pb-title-row { display: block; margin: 0 0 10px; }
+            .pb-title-row > span:first-child { display: none; }
+            .pb-title-row .chart-tf-toggle { display: flex; width: 100%; }
+            .pb-title-row .chart-tf-btn { flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 40px; white-space: nowrap; }
             .pb-row { padding-bottom: 6px; border-bottom: 1px solid var(--card); }
             .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
             .pb-chart { height: 260px; }
@@ -105,7 +111,7 @@
 
 {% block content %}
         <header class="page-mobile-title"><h1>Portfolio Backtest</h1></header>
-        <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div class="section-title pb-title-row">
             <span>Backtest — Portfolio</span>
             <div class="chart-tf-toggle" role="group" aria-label="Backtest mode">
                 <a class="chart-tf-btn" href="/backtest" style="text-decoration:none;">Single</a>
