@@ -32,14 +32,14 @@
     <section class="analytics-kpi-grid" aria-label="Analytics summary">
         <div class="analytics-kpi-card">
             <div class="analytics-label">Win Rate</div>
-            <div class="analytics-kpi-value {{ 'positive' if statistics.win_rate >= 50 else 'negative' }}">
+            <div class="analytics-kpi-value {{ ('positive' if statistics.win_rate >= 50 else 'negative') if statistics.total_trades else 'neutral' }}">
                 {{ "{:.1f}%".format(statistics.win_rate) }}
             </div>
         </div>
         <div class="analytics-kpi-card">
             <div class="analytics-label">Total P&amp;L</div>
             <div class="analytics-kpi-value {{ statistics.total_pnl|tone }}">
-                {{ money0(statistics.total_pnl)|fit(statistics.total_pnl, 10, "$") }}
+                {{ money0(statistics.total_pnl, true)|fit(statistics.total_pnl, 10, "$", true) }}
             </div>
         </div>
         <div class="analytics-kpi-card">

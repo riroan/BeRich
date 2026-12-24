@@ -311,6 +311,8 @@
                         layout: { background: { color: 'transparent' }, textColor: '#94a3b8' },
                         grid: { vertLines: { color: 'rgba(148,163,184,.12)' }, horzLines: { color: 'rgba(148,163,184,.12)' } },
                         rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+                        // a finger moving up or down the chart scrolls the page
+                        handleScroll: { vertTouchDrag: false },
                         // Phones: "15.8k" instead of "15779.02"
                         ...(window.innerWidth <= 768 ? { localization: { priceFormatter: v => {
                             const a = Math.abs(v);

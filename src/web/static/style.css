@@ -60,6 +60,18 @@ input,
 select {
     touch-action: manipulation;
 }
+/* The app's own controls are not content: a long press should neither
+   select their captions nor open a link preview over them */
+button,
+.header,
+.nav,
+.bottom-nav,
+.strategy-tabs,
+.symbol-pager {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
 
 button:focus-visible,
 a:focus-visible,
@@ -1520,6 +1532,12 @@ select option { background: var(--surface); color: var(--text); }
 .analytics-kpi-value.neutral {
     color: var(--white);
 }
+/* Performance: the return, CAGR and drawdown are gains and losses too */
+.perf-hero-value.positive, .perf-hero-stat strong.positive { color: var(--gain); }
+.perf-hero-value.negative, .perf-hero-stat strong.negative { color: var(--loss); }
+/* The one headline figure that is a gain or a loss says so */
+.analytics-kpi-value.positive { color: var(--gain); }
+.analytics-kpi-value.negative { color: var(--loss); }
 .analytics-card h2,
 .analytics-symbols-title {
     margin: 0 0 14px;
