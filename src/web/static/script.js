@@ -167,6 +167,7 @@ class DashboardWebSocket {
         }
 
         if (data.decisions) this.updateActivity(data.decisions);
+        if ('last_trade' in data) this.refreshRecentTrades(data.last_trade);
 
         // Update RSI grid
         if (data.rsi_values) {
@@ -557,6 +558,26 @@ class DashboardWebSocket {
         if (updateTime) updateTime.textContent = `Last: ${formattedTime}`;
         const stickyLast = document.getElementById('sticky-last-update');
         if (stickyLast) stickyLast.textContent = formattedTime;
+    }
+
+    // Recent Trades is drawn by the server. When a fill arrives while the
+    // dashboard is open, the update names a newer trade than the card
+    // holds: fetch the page again and take just that card's rows from it.
+    // Asked once per trade, so a key the page can never match cannot loop.
+    refreshRecentTrades(key) {
+        const card = document.querySelector('.recent-trades-card');
+        if (!card || !key || key === card.dataset.lastTrade || key === this.tradeKeyAsked) return;
+        this.tradeKeyAsked = key;
+        fetch(window.location.pathname, { headers: { 'Accept': 'text/html' } })
+            .then(resp => (resp.ok ? resp.text() : Promise.reject(new Error('HTTP ' + resp.status))))
+            .then(html => {
+                const fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('.recent-trades-card');
+                if (!fresh) return;
+                card.querySelectorAll('.trade-line, .empty-state').forEach(el => el.remove());
+                fresh.querySelectorAll('.trade-line, .empty-state').forEach(el => card.appendChild(document.importNode(el, true)));
+                card.dataset.lastTrade = fresh.dataset.lastTrade || key;
+            })
+            .catch(() => { this.tradeKeyAsked = null; });   // try again on a later update
     }
 
     updateConnectionStatus(connected) {

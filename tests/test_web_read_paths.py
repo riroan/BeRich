@@ -316,3 +316,40 @@ class TestFailedPage:
         resp = self._client(monkeypatch).get("/api/positions")
         assert resp.status_code == 500
         assert resp.json() == {"detail": "Internal Server Error"}
+
+
+class TestLastTradeKey:
+    """What tells an open dashboard that Recent Trades is behind"""
+
+    def test_none_without_trades_and_changes_with_each_new_one(self, monkeypatch):
+        from src.web import app as web_app
+        from src.web.app import DashboardState
+
+        state = DashboardState()
+        monkeypatch.setattr(web_app, "dashboard_state", state)
+        assert web_app.last_trade_key() is None
+        assert web_app.get_dashboard_snapshot()["last_trade"] is None
+
+        state.add_trade_log("AAPL", "NASDAQ", "buy", 100.0, 3, "staged_buy_1",
+                            timestamp="2026-12-24 10:00:00")
+        first = web_app.last_trade_key()
+        assert first == "2026-12-24 10:00:00|AAPL|buy|3"
+
+        state.add_trade_log("AAPL", "NASDAQ", "sell", 110.0, 3, "staged_sell_1",
+                            timestamp="2026-12-24 11:00:00")
+        assert web_app.last_trade_key() != first
+        assert web_app.get_dashboard_snapshot()["last_trade"] == web_app.last_trade_key()
+
+    def test_the_dashboard_card_carries_the_same_key(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from src.web import app as web_app
+        from src.web.app import DashboardState
+
+        state = DashboardState()
+        state.add_trade_log("NVDA", "NASDAQ", "buy", 50.0, 2, "staged_buy_1",
+                            timestamp="2026-12-24 09:30:00")
+        monkeypatch.setattr(web_app, "MOCK_MODE", True)
+        monkeypatch.setattr(web_app, "dashboard_state", state)
+        html = TestClient(web_app.create_app()).get("/").text
+        assert 'data-last-trade="2026-12-24 09:30:00|NVDA|buy|2"' in html

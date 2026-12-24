@@ -5187,6 +5187,20 @@ def _planned_positions() -> list[dict]:
     return [p.model_dump() for p in dashboard_state.positions.values()]
 
 
+def last_trade_key() -> str | None:
+    """Names the newest trade, so an open dashboard can tell that its
+    Recent Trades list is behind (see script.js) without being sent the
+    list on every tick."""
+    logs = dashboard_state.trade_logs
+    if not logs:
+        return None
+    newest = logs[0]
+    return f"{newest.timestamp}|{newest.symbol}|{newest.action}|{newest.quantity}"
+
+
+templates.env.globals["last_trade_key"] = last_trade_key
+
+
 def get_dashboard_snapshot() -> dict:
     """Get current dashboard state as a snapshot for WebSocket"""
     dashboard_state.update_signal_candidates()
@@ -5215,6 +5229,7 @@ def get_dashboard_snapshot() -> dict:
         "rsi_thresholds": dict(dashboard_state.rsi_thresholds),
         "recent_signals": dashboard_state.recent_signals[:10],
         "recent_orders": dashboard_state.recent_orders[:10],
+        "last_trade": last_trade_key(),
         "bot_status": dashboard_state.bot_status.model_dump() if dashboard_state.bot_status else None,
         "system_status": dashboard_state.system_status.model_dump(),
         "last_update": dashboard_state.last_update.isoformat() if dashboard_state.last_update else None,

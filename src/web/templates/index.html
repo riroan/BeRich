@@ -226,7 +226,7 @@
                 <div class="empty-state">None right now</div>
                 {% endfor %}
             </div>
-            <div class="signal-card recent-trades-card" data-fold="recent-trades">
+            <div class="signal-card recent-trades-card" data-fold="recent-trades" data-last-trade="{{ last_trade_key() or '' }}">
                 <h3 aria-level="2">Recent Trades</h3>
                 {% for log in trade_logs[:5] %}
                 {% set t_raw = (log.timestamp|string)|replace('T', ' ') %}
