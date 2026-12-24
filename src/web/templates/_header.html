@@ -1,10 +1,10 @@
-    <div class="header">
-        <h1><a class="brand-link" href="/" aria-label="Dashboard">Be<span>Rich</span></a></h1>
+    <header class="header">
+        <h1><a class="brand-link" href="/" aria-label="BeRich dashboard">Be<span>Rich</span></a></h1>
         <div class="header-right" aria-live="polite">
             {% set portfolio_rsi = avg_rsi() %}
             {% if portfolio_rsi is not none %}
             <a href="/portfolio/rsi-trend" class="rsi-header-badge {% if portfolio_rsi <= 24 or portfolio_rsi >= 76 %}rsi-danger{% elif portfolio_rsi <= 35 or portfolio_rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}"
-               aria-label="Portfolio blended RSI, currently {{ '%.0f'|format(portfolio_rsi) }}"
+               aria-label="RSI {{ '%.0f'|format(portfolio_rsi) }}, portfolio blended"
                title="Portfolio RSI {{ '%.0f'|format(portfolio_rsi) }}">
                 RSI {{ "{:.0f}".format(portfolio_rsi) }}
             </a>
@@ -34,7 +34,7 @@
                     onclick="togglePause()" aria-pressed="{{ 'true' if trading_paused else 'false' }}"
                     aria-label="{{ 'Trading paused — resume' if trading_paused else 'Trading — pause' }}"></button>
         </div>
-    </div>
+    </header>
     {% set sticky_pnl = pnl_usd if pnl_usd is defined else none %}
     <div class="sticky-pnl" aria-live="polite">
         <div><span class="sticky-label">P&L</span> <span id="sticky-pnl-usd" class="sticky-value {{ 'positive' if sticky_pnl is not none and sticky_pnl >= 0 else ('negative' if sticky_pnl is not none else '') }}">{% if sticky_pnl is not none %}{{ sticky_pnl|usd_signed(2, true) }}{% else %}N/A{% endif %}</span></div>

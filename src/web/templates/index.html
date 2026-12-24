@@ -54,12 +54,12 @@
 
         <!-- Risk Alerts: one line per position at or near its stop line -->
         {% if risk_alerts %}
-        <div class="card risk-card">
+        <div class="card risk-card" data-fold="risk">
             <div class="section-title"><span>Near Stop Loss <span class="count">{{ risk_alerts|length }}</span></span></div>
             <div class="risk-list">
             {% for alert in risk_alerts %}
                 {% if alert.distance is defined %}
-                <a class="risk-row{{ ' past' if alert.distance <= 0 }}" href="/symbol/{{ alert.symbol }}" aria-label="Open {{ alert.symbol }} chart">
+                <a class="risk-row{{ ' past' if alert.distance <= 0 }}" href="/symbol/{{ alert.symbol }}">
                     <span class="sym-badge">{{ alert.symbol }}</span>
                     <span class="risk-pnl negative">{{ "{:+.1f}%".format(alert.pnl_pct) }}</span>
                     <span class="risk-note">{% if alert.distance <= 0 %}<b>Past stop</b>{% else %}<b>{{ "{:.1f}".format(alert.distance) }}%p</b> to stop{% endif %} <span class="risk-line">{{ "{:g}".format(alert.stop_loss_pct) }}%</span></span>
@@ -79,7 +79,7 @@
         <div class="dash-main">
         <!-- 2. Positions + RSI Monitor -->
         <div class="two-col">
-            <div class="card positions-card">
+            <div class="card positions-card" data-fold="positions">
                 <div class="section-title">
                     <span>Positions <span class="count">{{ position_count }}</span></span>
                     <span class="sort-controls">
@@ -109,7 +109,7 @@
                         {% for pos in positions %}
                         <tr class="position-row" data-href="/symbol/{{ pos.symbol }}"
                             data-symbol="{{ pos.symbol }}" data-pnl="{{ pos.pnl_pct }}" data-rsi="{{ pos.rsi if pos.rsi is not none else '' }}" data-price="{{ pos.current_price }}" data-value="{{ pos.quantity * pos.current_price }}"
-                            tabindex="0" role="link" aria-label="Open {{ pos.symbol }} chart">
+                            tabindex="0" role="link">
                             <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% endif %}<span class="sym-name pos-market">{{ pos.market }}</span></td>
                             <td data-label="Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
                             {% set pos_value = pos.quantity * pos.current_price %}<td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos_value)|fit(pos_value, 7) }}{% else %}{{ ("$" ~ "{:,.0f}".format(pos_value))|fit(pos_value, 7, "$") }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
@@ -148,7 +148,7 @@
                 </table>
                 </div>
             </div>
-            <div class="card rsi-card">
+            <div class="card rsi-card" data-fold="rsi">
                 <div class="section-title">
                     <span>RSI Monitor <span class="count">{{ rsi_with_prices|length }}</span></span>
                     <span class="sort-controls">
@@ -165,8 +165,7 @@
                     {% set held = positions | map(attribute='symbol') | list %}
                     {% for symbol, data in rsi_with_prices.items() %}
                     <a class="rsi-item {{ 'held' if symbol in held }} {{ 'near-buy' if near_buy(symbol, data.rsi) }}{{ 'near-sell' if near_sell(symbol, data.rsi) }}" href="/symbol/{{ symbol }}"
-                       data-symbol="{{ symbol }}" data-rsi="{{ data.rsi }}" data-price="{{ data.price if data.price is not none else '' }}"
-                       aria-label="Open {{ symbol }} chart">
+                       data-symbol="{{ symbol }}" data-rsi="{{ data.rsi }}" data-price="{{ data.price if data.price is not none else '' }}">
                         <div class="rsi-left">
                             <div class="rsi-symbol">{{ symbol }}</div>
                             {% if sym_name(symbol) %}<div class="sym-name">{{ sym_name(symbol) }}</div>{% endif %}
@@ -185,7 +184,7 @@
 
         <aside class="dash-side" aria-label="Signals and status">
         <!-- 3b. Bot activity: what the bot did with each signal, and why not -->
-        <div class="card activity-card">
+        <div class="card activity-card" data-fold="activity">
             <div class="section-title">Bot Activity</div>
             <ul class="activity-list" id="activity-list">
                 {% for d in decisions %}
@@ -205,10 +204,10 @@
 
         <!-- 3. Signals -->
         <div class="three-col signals-grid">
-            <div class="signal-card cand-card cand-buy">
-                <h3>Buy Candidates{% if buy_candidates %} <span class="count">{{ buy_candidates|length }}</span>{% endif %}</h3>
+            <div class="signal-card cand-card cand-buy" data-fold="buy-candidates">
+                <h3 aria-level="2">Buy Candidates{% if buy_candidates %} <span class="count">{{ buy_candidates|length }}</span>{% endif %}</h3>
                 {% for c in buy_candidates %}
-                <a class="signal-item two-col" href="/symbol/{{ c.symbol }}" aria-label="Open {{ c.symbol }} chart">
+                <a class="signal-item two-col" href="/symbol/{{ c.symbol }}">
                     <span class="sym-badge">{{ c.symbol }}</span>
                     <span class="signal-tag buy"><span class="cand-rsi-label">RSI </span>{{ "{:.1f}".format(c.rsi) }}</span>
                 </a>
@@ -216,10 +215,10 @@
                 <div class="empty-state">None right now</div>
                 {% endfor %}
             </div>
-            <div class="signal-card cand-card cand-sell">
-                <h3>Sell Candidates{% if sell_candidates %} <span class="count">{{ sell_candidates|length }}</span>{% endif %}</h3>
+            <div class="signal-card cand-card cand-sell" data-fold="sell-candidates">
+                <h3 aria-level="2">Sell Candidates{% if sell_candidates %} <span class="count">{{ sell_candidates|length }}</span>{% endif %}</h3>
                 {% for c in sell_candidates %}
-                <a class="signal-item two-col" href="/symbol/{{ c.symbol }}" aria-label="Open {{ c.symbol }} chart">
+                <a class="signal-item two-col" href="/symbol/{{ c.symbol }}">
                     <span class="sym-badge">{{ c.symbol }}</span>
                     <span class="signal-tag sell"><span class="cand-rsi-label">RSI </span>{{ "{:.1f}".format(c.rsi) }}</span>
                 </a>
@@ -227,11 +226,11 @@
                 <div class="empty-state">None right now</div>
                 {% endfor %}
             </div>
-            <div class="signal-card recent-trades-card">
-                <h3>Recent Trades</h3>
+            <div class="signal-card recent-trades-card" data-fold="recent-trades">
+                <h3 aria-level="2">Recent Trades</h3>
                 {% for log in trade_logs[:5] %}
                 {% set t_raw = (log.timestamp|string)|replace('T', ' ') %}
-                <a class="trade-line" href="/symbol/{{ log.symbol }}" aria-label="Open {{ log.symbol }} chart">
+                <a class="trade-line" href="/symbol/{{ log.symbol }}">
                     <span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span>
                     <span class="trm-main">
                         <span class="sym-badge">{{ log.symbol }}</span>
@@ -256,7 +255,7 @@
         </div>
 
         <!-- 4. System Status: one row of chips -->
-        <div class="card sys-card">
+        <div class="card sys-card" data-fold="system">
             <div class="section-title">System Status</div>
             <div class="sys-chips">
                 {% macro chip(id, label, ok, text) %}<span class="sys-chip {{ 'ok' if ok else 'bad' }}" id="{{ id }}"><span class="sys-dot" aria-hidden="true"></span>{{ label }} <b>{{ text }}</b></span>{% endmacro %}

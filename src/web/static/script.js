@@ -313,7 +313,7 @@ class DashboardWebSocket {
             return `
                 <tr class="position-row" data-href="${href}"
                     data-symbol="${escapedSymbol}" data-pnl="${pos.pnl_pct}" data-rsi="${pos.rsi != null ? pos.rsi : ''}" data-price="${pos.current_price != null ? pos.current_price : ''}" data-value="${value}"
-                    tabindex="0" role="link" aria-label="Open ${escapedSymbol} chart">
+                    tabindex="0" role="link">
                     <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span></td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
                     <td data-label="Value"><span class="pos-main">${krx ? fitNumber(Math.round(value).toLocaleString('en-US'), value, 7) : fitNumber(this.formatUSD(value, false, 0), value, 7, '$')}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
@@ -461,8 +461,7 @@ class DashboardWebSocket {
 
             return `
                 <a class="rsi-item ${held.has(symbol) ? 'held' : ''} ${nearBuy ? 'near-buy' : ''}${nearSell ? 'near-sell' : ''}" href="${href}"
-                   data-symbol="${escapedSymbol}" data-rsi="${rsi}" data-price="${price != null ? price : ''}"
-                   aria-label="Open ${escapedSymbol} chart">
+                   data-symbol="${escapedSymbol}" data-rsi="${rsi}" data-price="${price != null ? price : ''}">
                     <div class="rsi-left">
                         <div class="rsi-symbol">${escapedSymbol}</div>
                         ${this.nameTag(symbol, 'div')}
@@ -757,7 +756,45 @@ function reloadIfDayChanged(serverDay) {
     window.location.reload();
 }
 
+// On a phone the dashboard is one long column — about five screens with
+// twenty positions. Each section's title folds it away, and the choice is
+// remembered on this device. Wider screens show the sections side by side
+// and keep them open.
+const FOLD_KEY = 'berich.folded';
+function initFoldableCards() {
+    const cards = document.querySelectorAll('[data-fold]');
+    if (!cards.length) return;
+    const phone = window.matchMedia('(max-width: 768px)');
+    let folded = {};
+    try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { folded = {}; }
+    cards.forEach(card => {
+        const title = card.querySelector(':scope > .section-title, :scope > h3');
+        if (!title || title.querySelector('.fold-toggle')) return;
+        // The title's own text (and count), not the controls beside it
+        const firstSpan = title.querySelector(':scope > span:first-child');
+        const holder = (firstSpan && !firstSpan.classList.contains('count')) ? firstSpan : title;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fold-toggle';
+        while (holder.firstChild) button.appendChild(holder.firstChild);
+        holder.appendChild(button);
+        const apply = isFolded => {
+            card.classList.toggle('is-folded', isFolded);
+            button.setAttribute('aria-expanded', String(!isFolded));
+        };
+        apply(!!folded[card.dataset.fold]);
+        button.addEventListener('click', () => {
+            if (!phone.matches) return;
+            const next = !card.classList.contains('is-folded');
+            apply(next);
+            if (next) folded[card.dataset.fold] = 1; else delete folded[card.dataset.fold];
+            try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* private mode */ }
+        });
+    });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    initFoldableCards();
     dashboardWS = new DashboardWebSocket();
     dashboardWS.connect();
     reloadAtKstMidnight();

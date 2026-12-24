@@ -590,7 +590,7 @@
                     <div class="bt-params-card" data-rsi-only>
                     <div class="bt-section-h">Parameters</div>
                     <div class="bt-slider-row">
-                        <label>RSI Period</label>
+                        <label for="bt-rsi-period">RSI Period</label>
                         <input type="range" id="bt-rsi-period" min="5" max="30" value="14">
                         <span class="bt-slider-val" id="bt-rsi-period-v">14</span>
                     </div>
@@ -602,18 +602,18 @@
                         </select>
                     </div>
                     <div class="bt-slider-row">
-                        <label>Stop Loss</label>
+                        <label for="bt-stop-loss">Stop Loss</label>
                         <input type="range" id="bt-stop-loss" min="-100" max="-1" value="-10">
                         <span class="bt-slider-val" id="bt-stop-loss-v">-10%</span>
                     </div>
                     <div class="bt-ladder-note" id="bt-ladder-note" hidden></div>
                     <div class="bt-slider-row">
-                        <label>Cooldown</label>
+                        <label for="bt-cooldown">Cooldown</label>
                         <input type="range" id="bt-cooldown" min="1" max="365" value="1">
                         <span class="bt-slider-val" id="bt-cooldown-v">1d</span>
                     </div>
                     <div class="bt-slider-row">
-                        <label title="Days a stop-loss exit blocks buying back in">Stop Re-entry</label>
+                        <label for="bt-stop-reentry" title="Days a stop-loss exit blocks buying back in">Stop Re-entry</label>
                         <input type="range" id="bt-stop-reentry" min="0" max="60" value="3">
                         <span class="bt-slider-val" id="bt-stop-reentry-v">3d</span>
                     </div>
@@ -641,18 +641,18 @@
                             <div class="bt-section-h bt-buy-title">Buy · RSI ≤</div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 1</span><span class="bt-stage-short">S1</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-1" value="30" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-1" value="50" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-1" aria-label="Buy stage 1 RSI" value="30" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-1" aria-label="Buy stage 1 portion percent" value="50" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 2</span><span class="bt-stage-short">S2</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-2" value="25" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-2" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-2" aria-label="Buy stage 2 RSI" value="25" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-2" aria-label="Buy stage 2 portion percent" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 3</span><span class="bt-stage-short">S3</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-3" value="20" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-3" value="20" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≤</span><input type="number" id="bt-buy-rsi-3" aria-label="Buy stage 3 RSI" value="20" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-buy-p-3" aria-label="Buy stage 3 portion percent" value="20" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                         </div>
 
@@ -660,18 +660,18 @@
                             <div class="bt-section-h bt-sell-title">Sell · RSI ≥</div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 1</span><span class="bt-stage-short">S1</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-1" value="70" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-1" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-1" aria-label="Sell stage 1 RSI" value="70" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-1" aria-label="Sell stage 1 portion percent" value="30" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 2</span><span class="bt-stage-short">S2</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-2" value="75" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-2" value="40" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-2" aria-label="Sell stage 2 RSI" value="75" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-2" aria-label="Sell stage 2 portion percent" value="40" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                             <div class="bt-stage-row">
                                 <span class="bt-stage-name"><span class="bt-stage-full">Stage 3</span><span class="bt-stage-short">S3</span></span>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-3" value="80" min="0" max="100"></label>
-                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-3" value="50" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">RSI ≥</span><input type="number" id="bt-sell-rsi-3" aria-label="Sell stage 3 RSI" value="80" min="0" max="100"></label>
+                                <label class="bt-stage-control"><span class="bt-stage-control-label">Portion %</span><input type="number" id="bt-sell-p-3" aria-label="Sell stage 3 portion percent" value="50" min="0" max="100" step="1"><span class="bt-stage-percent" aria-hidden="true">%</span></label>
                             </div>
                         </div>
                     </div>
@@ -745,11 +745,11 @@
                     <div class="bt-chart-stack">
                         <div class="bt-chart-block bt-price-chart">
                             <div class="bt-chart-label">Price</div>
-                            <div id="bt-price-chart" class="chart-container-small" role="img" aria-label="Backtest price chart with trades" tabindex="0"></div>
+                            <div id="bt-price-chart" class="chart-container-small" role="group" aria-label="Backtest price chart with trades" tabindex="0"></div>
                         </div>
                         <div class="bt-chart-block bt-rsi-chart">
                             <div class="bt-chart-label">RSI</div>
-                            <div id="bt-rsi-chart" class="chart-container-small" role="img" aria-label="Backtest RSI chart" tabindex="0"></div>
+                            <div id="bt-rsi-chart" class="chart-container-small" role="group" aria-label="Backtest RSI chart" tabindex="0"></div>
                         </div>
                     </div>
                     <p class="sr-only">Backtest price and RSI charts. Run a backtest to populate price movement, trade markers, RSI values, and reference levels.</p>

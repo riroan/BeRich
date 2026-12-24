@@ -58,11 +58,11 @@
                 <p style="font-size:13px; color:var(--dim); margin:-4px 0 14px;">
                     The full data behind the list above. Scroll sideways when there are many symbols.
                 </p>
-                <div class="table-wrap">
+                <div class="table-wrap" tabindex="0" role="region" aria-label="Correlation matrix">
                     <table>
                         <thead>
                             <tr>
-                                <th></th>
+                                <td></td>
                                 {% for sym in matrix_symbols %}
                                 <th style="text-align:center;">{{ sym }}</th>
                                 {% endfor %}

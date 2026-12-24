@@ -91,7 +91,7 @@
                     </thead>
                     <tbody>
                         {% for pos in portfolio %}
-                        <tr class="position-row" data-href="/symbol/{{ pos.symbol }}" tabindex="0" role="link" aria-label="Open {{ pos.symbol }} chart">
+                        <tr class="position-row" data-href="/symbol/{{ pos.symbol }}" tabindex="0" role="link">
                             <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a></td>
                             <td data-label="Market">{{ pos.market }}</td>
                             <td data-label="Qty">{{ pos.quantity }}</td>
@@ -142,8 +142,7 @@
             <div class="holdings-cards">
                 {% for pos in portfolio %}
                 <a class="holding-card" href="/symbol/{{ pos.symbol }}" style="border-left-color:{{ palette[loop.index0 % (palette|length)] }}"
-                   data-symbol="{{ pos.symbol }}" data-value="{{ pos.value }}" data-weight="{{ pos.weight }}" data-pnl="{{ pos.pnl_pct }}"
-                   aria-label="Open {{ pos.symbol }} chart">
+                   data-symbol="{{ pos.symbol }}" data-value="{{ pos.value }}" data-weight="{{ pos.weight }}" data-pnl="{{ pos.pnl_pct }}">
                     <div class="holding-main">
                         <div class="holding-sym-row">
                             <span class="sym-badge">{{ pos.symbol }}</span>
