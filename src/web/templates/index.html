@@ -2,6 +2,31 @@
 
 {% block title %}BeRich Dashboard{% endblock %}
 
+{% block head_extra %}
+    {# Sections folded on this phone are folded before the first paint. Left to
+       script.js at the end of the page, they were drawn open and then snapped
+       shut. It removes this rule once it has put its own classes on. #}
+    <script>
+    (function () {
+        try {
+            if (!window.matchMedia('(max-width: 768px)').matches) return;
+            var folded = JSON.parse(localStorage.getItem('berich.folded') || '{}') || {};
+            var keys = Object.keys(folded).filter(function (k) { return /^[a-z-]+$/.test(k); });
+            if (!keys.length) return;
+            var card = function (k) { return '[data-fold="' + k + '"]'; };
+            var style = document.createElement('style');
+            style.id = 'prefold';
+            style.textContent =
+                keys.map(function (k) { return card(k) + ' > :not(.section-title):not(h3),' + card(k) + ' .sort-controls'; }).join(',') +
+                '{display:none !important}' +
+                keys.map(function (k) { return card(k) + ' > .section-title,' + card(k) + ' > h3'; }).join(',') +
+                '{margin-bottom:0;padding-bottom:0;border-bottom:0}';
+            document.head.appendChild(style);
+        } catch (e) { /* storage blocked: sections start open */ }
+    })();
+    </script>
+{% endblock %}
+
 {% block content %}
         {# Today's change: balance against the value at midnight KST (the calendar day's P&L) #}
         {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}

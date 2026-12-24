@@ -4690,6 +4690,10 @@ td[data-label="RSI"], td[data-label="Price"] {
     cursor: default; -webkit-tap-highlight-color: transparent;
 }
 @media (max-width: 768px) {
+    /* The title is this tall before the script has built its button too,
+       so nothing moves when it does */
+    [data-fold] > .section-title,
+    [data-fold] > h3 { min-height: 32px; display: flex; align-items: center; }
     .fold-toggle { cursor: pointer; min-height: 32px; }
     .fold-toggle::after {
         content: ""; flex: none; width: 7px; height: 7px; margin: -3px 2px 0 2px;

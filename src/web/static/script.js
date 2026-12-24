@@ -841,6 +841,9 @@ function initFoldableCards() {
             try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* private mode */ }
         });
     });
+    // the page's own first-paint rule (index.html) has done its job
+    const prefold = document.getElementById('prefold');
+    if (prefold) prefold.remove();
 }
 
 // Results that appear under a form (a backtest run) can land below the
