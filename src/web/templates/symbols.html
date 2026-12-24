@@ -137,6 +137,8 @@
         // Zero means this weight can never fill an order, so show the weight
         // that would buy one share instead of just flagging it.
         const BALANCE = {krx: {{ balance_krw }}, us: {{ balance_usd }}};
+        // The bot's risk limit on one US stock: a weight above it buys up to it
+        const POSITION_CAP = {{ (position_cap_pct() or 100)|tojson }};
 
         function refreshShares(input) {
             const row = input.closest('.sym-row');
@@ -152,10 +154,11 @@
                 out.className = 'sym-shares';
                 return;
             }
-            const shares = Math.floor(balance * (weight / 100) * portion / price);
+            const cap = row.dataset.market === 'krx' ? 100 : POSITION_CAP;
+            const shares = Math.floor(balance * Math.min(weight * portion, cap) / 100 / price);
             out.className = shares > 0 ? 'sym-shares' : 'sym-shares warn';
             if (shares > 0) {
-                out.textContent = `≈ ${shares} sh`;
+                out.textContent = `≈ ${shares} sh` + (weight > cap ? ` · max ${cap}%` : '');
             } else {
                 const minWeight = price / (balance * portion) * 100;
                 out.textContent = minWeight <= 100
@@ -529,7 +532,20 @@
             try {
                 const resp = await fetch(`/api/symbols/${id}?symbol=${encodeURIComponent(symbol)}`, {method: 'DELETE'});
                 if (resp.ok) {
-                    document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`).remove();
+                    const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
+                    if (row) {
+                        // On a phone the row is the open edit sheet: close that
+                        // first, or its backdrop stays over the page for good
+                        const pending = pendingWeightSaves.get(id + '|' + symbol);
+                        if (pending) { clearTimeout(pending.timer); pendingWeightSaves.delete(id + '|' + symbol); }
+                        if (row.classList.contains('editing')) closeSymEdit();
+                        const group = row.closest('.strategy-group');
+                        row.remove();
+                        const left = group.querySelectorAll('.sym-row').length;
+                        if (left) group.querySelector('.section-title .count').textContent = `${left} symbol${left === 1 ? '' : 's'}`;
+                        else group.remove();
+                        if (!document.querySelector('.sym-row')) { location.reload(); return; }
+                    }
                     setSymbolStatus(`${symbol} deleted.`, 'success');
                 } else {
                     setSymbolStatus(`Failed to delete ${symbol}.`, 'error');

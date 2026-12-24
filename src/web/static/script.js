@@ -568,9 +568,12 @@ class DashboardWebSocket {
     // dashboard is open, the update names a newer trade than the card
     // holds: fetch the page again and take just that card's rows from it.
     // Asked once per trade, so a key the page can never match cannot loop.
+    // After a failure the next try waits half a minute: updates come every
+    // few seconds, and each one used to load the whole page again.
     refreshRecentTrades(key) {
         const card = document.querySelector('.recent-trades-card');
         if (!card || !key || key === card.dataset.lastTrade || key === this.tradeKeyAsked) return;
+        if (Date.now() < (this.tradeRetryAt || 0)) return;
         this.tradeKeyAsked = key;
         fetch(window.location.pathname, { headers: { 'Accept': 'text/html' } })
             .then(resp => (resp.ok ? resp.text() : Promise.reject(new Error('HTTP ' + resp.status))))
@@ -581,7 +584,10 @@ class DashboardWebSocket {
                 fresh.querySelectorAll('.trade-line, .empty-state').forEach(el => card.appendChild(document.importNode(el, true)));
                 card.dataset.lastTrade = fresh.dataset.lastTrade || key;
             })
-            .catch(() => { this.tradeKeyAsked = null; });   // try again on a later update
+            .catch(() => {   // try again on a later update
+                this.tradeKeyAsked = null;
+                this.tradeRetryAt = Date.now() + 30000;
+            });
     }
 
     // Trades and a symbol's page list trades as they were when the page was

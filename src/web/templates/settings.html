@@ -1206,6 +1206,20 @@
             }
         }
 
+        // A strategy as stored, under the first of these names that exists;
+        // null when it cannot be read
+        async function storedStrategyParams(names) {
+            try {
+                const resp = await fetch('/api/strategies');
+                if (!resp.ok) return null;
+                const all = (await resp.json()).strategies || [];
+                const config = names.map(n => all.find(c => c.name === n)).find(Boolean);
+                return config ? {name: config.name, params: config.params || {}} : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
         async function saveStrategy(event, strategyName) {
             event.preventDefault();
             const form = event.target;
@@ -1237,31 +1251,11 @@
             }
             if (!confirm('Saving applies to live trading immediately.\n\n' + changes.join('\n') + '\n\nSave?')) return;
 
-            statusEl.textContent = 'Saving...';
-            statusEl.className = 'save-status';
-
-            try {
-                const resp = await fetch('/api/strategies/' + encodeURIComponent(strategyName), {
-                    method: 'PUT',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({params, name: newName}),
-                });
-                const data = await resp.json();
-
-                if (!resp.ok) {
-                    statusEl.textContent = data.detail || 'Failed';
-                    statusEl.className = 'save-status error';
-                    return;
-                }
-
-                if (newName !== strategyName) {
-                    // tabs, panel ids and handlers are all keyed by the old name
-                    location.reload();
-                    return;
-                }
-
+            // The form now shows what is stored: leave edit mode, and make these
+            // the values that Cancel and "No changes" compare with
+            const showSaved = message => {
                 SAVED_PARAMS[strategyName] = params;
-                statusEl.textContent = data.bot_reloaded ? 'Saved & applied' : 'Saved (bot not running)';
+                statusEl.textContent = message;
                 statusEl.className = 'save-status success';
                 content.classList.remove('editing');
                 rememberSaved(form);
@@ -1293,9 +1287,51 @@
                 });
 
                 setTimeout(() => { statusEl.textContent = ''; }, 3000);
+            };
+
+            statusEl.textContent = 'Saving...';
+            statusEl.className = 'save-status';
+
+            try {
+                const resp = await fetch('/api/strategies/' + encodeURIComponent(strategyName), {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({params, name: newName}),
+                });
+                if (resp.status >= 500) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+
+                if (!resp.ok) {
+                    statusEl.textContent = data.detail || 'Failed';
+                    statusEl.className = 'save-status error';
+                    return;
+                }
+
+                if (newName !== strategyName) {
+                    // tabs, panel ids and handlers are all keyed by the old name
+                    location.reload();
+                    return;
+                }
+
+                showSaved(data.bot_reloaded ? 'Saved & applied' : 'Saved (bot not running)');
             } catch (e) {
-                statusEl.textContent = 'Error: ' + e.message;
-                statusEl.className = 'save-status error';
+                // No answer does not mean nothing was saved: the bot may be
+                // trading on the new settings by now. Read what is stored
+                // instead of leaving the old values up as if they applied.
+                const stored = await storedStrategyParams([newName, strategyName]);
+                const same = stored && Object.keys(params).every(
+                    k => JSON.stringify(stored.params[k]) === JSON.stringify(params[k]));
+                if (!stored) {
+                    statusEl.textContent = 'Could not confirm the save — reload to check.';
+                    statusEl.className = 'save-status error';
+                } else if (same && stored.name === newName) {
+                    if (newName !== strategyName) { location.reload(); return; }
+                    showSaved('Saved');
+                } else {
+                    SAVED_PARAMS[strategyName] = stored.params;
+                    statusEl.textContent = 'Not saved — the change did not go through. Try again.';
+                    statusEl.className = 'save-status error';
+                }
             }
         }
     </script>
