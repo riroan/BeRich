@@ -82,7 +82,7 @@
                 <span class="sym-off-badge">OFF</span>
                 {# Mobile only: the controls live in the edit sheet, so the card shows what they are set to #}
                 <span class="sym-summary"><span class="sym-sum-sector{{ ' is-unset' if not s.sector else '' }}">{{ s.sector or 'No sector' }}</span><span class="sym-sum-weight">{{ s.max_weight }}%</span></span>
-                <button type="button" class="sym-edit-btn" onclick="toggleEdit(this)" aria-pressed="false" aria-label="Edit {{ s.symbol }}">&#9998; Edit</button>
+                <button type="button" class="sym-edit-btn" onclick="toggleEdit(this)" aria-pressed="false" aria-label="Edit {{ s.symbol }}">Edit</button>
                 <fieldset class="sym-fields" disabled>
                 <div class="sym-sheet-head"><span class="sym-sheet-title">{{ s.symbol }}</span><button type="button" class="sheet-close" onclick="closeSymEdit()" aria-label="Close">&#x2715;</button></div>
                 <span class="sym-sheet-label sym-sheet-label-toggle">Trading enabled</span>
@@ -339,7 +339,7 @@
             const list = row.querySelector('.sym-fields');
             list.disabled = !list.disabled;
             const editing = !list.disabled;
-            btn.textContent = editing ? '\u2713 Done' : '\u270E Edit';
+            btn.textContent = editing ? 'Done' : 'Edit';   // the icon is drawn by CSS
             btn.classList.toggle('editing', editing);
             btn.setAttribute('aria-pressed', String(editing));
             // Mobile shows the fields as a bottom sheet over the list

@@ -599,6 +599,20 @@ body::before {
     flex-shrink: 0;
 }
 .sym-edit-btn:hover { color: var(--text); }
+/* The pencil and the tick are drawn, not typed: the dingbat characters
+   came out heavier, and in a different style, from one platform to the next */
+.sym-edit-btn { display: inline-flex; align-items: center; gap: 5px; }
+.sym-edit-btn::before {
+    content: ""; flex: none; width: 11px; height: 11px;
+    background-color: currentColor;
+    -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E");
+}
+.sym-edit-btn.editing::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
+}
 .sym-edit-btn.editing {
     background: rgba(59,130,246,0.15); color: var(--blue); border-color: transparent;
 }
@@ -4212,10 +4226,10 @@ td.positive .pos-sub, td.negative .pos-sub { color: inherit; }
         border-top: 1px solid var(--border);
     }
     .trades-cards-m .trade-card-m[hidden] { display: none; }
-    .trades-cards-m .trade-day-m + .trade-card-m { border-top: 0; border-top-left-radius: 12px; border-top-right-radius: 12px; }
+    .trades-cards-m .trade-day-m + .trade-card-m { border-top: 0; border-top-left-radius: 14px; border-top-right-radius: 14px; }
     .trades-cards-m .trade-card-m:has(+ .trade-day-m),
     .trades-cards-m .trade-card-m:has(+ .trade-card-m[hidden]):not(:has(~ .trade-card-m:not([hidden]))),
-    .trades-cards-m .trade-card-m:last-of-type { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+    .trades-cards-m .trade-card-m:last-of-type { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
     .trades-cards-m .trade-day-m { padding: 14px 4px 6px; font-size: 12px; }
     .trades-cards-m .trade-card-m .signal-tag { justify-self: start; text-align: center; min-width: 54px; font-size: 10px; padding: 3px 0; }
 }
@@ -4305,6 +4319,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .strategy-group > .section-title { gap: 8px; align-items: flex-start; }
     .strategy-group > .section-title .strategy-name { min-width: 0; overflow-wrap: anywhere; }
     .strategy-group > .section-title .count { flex-shrink: 0; white-space: nowrap; }
+    /* with a two-line name, the OFF tag and the count both sit on its first line */
+    .strategy-group > .section-title .strategy-off-tag { align-self: flex-start; margin-top: 2px; }
     /* Performance: the link card's label may take two lines */
     .perf-link-card .value.small { white-space: normal; overflow: visible; font-size: 16px; line-height: 1.25; }
 }
@@ -4845,4 +4861,66 @@ td[data-label="RSI"], td[data-label="Price"] {
     html { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
     html:has(body.page-settings),
     html:has(body.page-backtest) { scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+}
+
+/* ===================== Phone: one spacing and shape scale =====================
+   Cards had seven inner paddings (10 to 17px), three corner radii and two
+   gaps, so a title started on a different line from one card to the next
+   and pages did not quite match each other. On a phone:
+     12px between cards, 8px between the items of a list, 14px corners;
+     on the dashboard every section starts 10px in from its card's edge
+     (the hero keeps its own 16px);
+     a heading above a list of cards starts 4px in from the cards' edge. */
+@media (max-width: 768px) {
+    /* between cards */
+    /* (body. prefix: several pages set their own gap in a style block that
+       loads after this file) */
+    body.page-settings .settings-page,
+    body.page-settings .strategy-content,
+    body.page-settings .strategy-content form,
+    body.page-backtest .bt-form,
+    body.page-performance .performance-page,
+    body.page-analytics .analytics-page,
+    body .symbol-detail-page,
+    body .symbol-mobile-summary { gap: 12px; }
+    body.page-settings .levels-row { gap: 12px; }
+    body.page-settings .levels-row + .form-actions { margin-top: 0; }
+    body.page-backtest .section-title.bt-title-row,
+    body.page-backtest .section-title.pb-title-row { margin-bottom: 0; }
+    /* between the tiles of a grid: the same 12px as between cards */
+    body .analytics-kpi-grid,
+    body .analytics-compact-grid,
+    body .perf-stat-grid,
+    body .symbol-mobile-stat-grid { gap: 12px; }
+    /* (the symbol tiles give the 4px back from their own padding: "PARTIAL ·
+       1 × $230.13" is 119px and has to stay on one line) */
+    body .symbol-stat-card { padding-left: 12px; padding-right: 12px; }
+    /* between the items of a list */
+    .analytics-symbol-cards { gap: 8px; }
+
+    /* corners */
+    .mobile-hero, .card, .panel, .signal-card, .menu-group,
+    body.page-performance .panel, body.page-performance .monthly-section .panel,
+    body.page-performance .perf-panel, body.page-performance .perf-hero-card,
+    .analytics-kpi-card, .analytics-symbol-card, .symbol-stat-card { border-radius: 14px; }
+
+    /* the dashboard's sections on one line */
+    .card.risk-card { padding: 10px 10px 10px 7px; }   /* 7 + its 3px edge */
+    .dash-layout .cand-card { padding-left: 10px; padding-right: 10px; }
+    .dash-layout .cand-buy { padding-top: 10px; }
+    .dash-layout .cand-sell { padding-bottom: 10px; }
+    .dash-layout .recent-trades-card { padding: 10px; }
+
+    /* other pages: one padding per kind of card */
+    .analytics-card { padding: 14px; }
+    .menu-group { padding: 14px; }
+    .symbol-hero-card { padding: 16px; }
+
+    /* Symbols: the add button and the filter are spaced by the page's own
+       12px, not by that plus a margin of their own */
+    .sym-add-btn, .sym-filter { margin-bottom: 0; }
+
+    /* headings above a list of cards */
+    .portfolio-holdings-mobile > .section-title { padding-left: 4px; }
+    .symbol-detail-page .trades-section .panel h2 { padding: 0 4px; }
 }

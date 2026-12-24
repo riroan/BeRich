@@ -157,6 +157,15 @@
             font-size: 20px; font-weight: 700;
         }
         .strategy-content.editing .read-val { display: none; }
+        /* A ladder shows the levels it has. Rows of dashes for the unused ones
+           (and a card of nothing but dashes when it is off) said less than this. */
+        .strategy-content:not(.editing) .level-table tr.is-unset { display: none; }
+        /* the last level shown closes the list: no rule under it */
+        .strategy-content:not(.editing) .level-table tr:has(+ tr.is-unset),
+        .strategy-content:not(.editing) .level-table tr:has(+ tr.is-unset) td { border-bottom: none; }
+        .strategy-content:not(.editing) .level-table:not(:has(tbody tr:not(.is-unset))) { display: none; }
+        .level-none { margin: 0; padding: 4px 0 2px; color: var(--dim); font-size: 13px; }
+        .strategy-content.editing .level-none { display: none; }
         .strategy-content:not(.editing) input.level-input,
         .strategy-content:not(.editing) .settings-form-grid input,
         .strategy-content:not(.editing) .settings-form-grid select { display: none; }
@@ -384,7 +393,14 @@
                 width: 100%;
                 min-width: 0 !important;
             }
-            .level-table thead { display: none; }
+            /* One header line, as on the Positions table, instead of "RSI" in every row */
+            .level-table thead { display: block; }
+            .level-table thead tr { min-height: 0; border-bottom: 1px solid var(--border); }
+            .level-table th {
+                display: block; padding: 0 0 7px; border-bottom: 0;
+                font-size: 10px; font-weight: 600; letter-spacing: .4px; text-align: right;
+            }
+            .level-table th:first-child { text-align: center; }
             .level-table tbody { display: block; }
             .level-table tr {
                 display: grid;
@@ -409,22 +425,12 @@
                 padding-left: 10px;
             }
             .level-table td:nth-child(2) {
-                justify-content: space-between;
+                justify-content: flex-end;
             }
             .level-table td:nth-child(3) {
                 justify-content: flex-end;
                 gap: 2px;
             }
-            .level-table td:nth-child(2)::before {
-                color: var(--dim);
-                font-size: 10px;
-                font-weight: 800;
-                line-height: 1;
-                text-transform: uppercase;
-                letter-spacing: .3px;
-            }
-            .level-table td:nth-child(2)::before { content: "RSI"; }
-            .level-table.pnl-table td:nth-child(2)::before { content: "PNL"; }
             .level-table .read-val {
                 padding: 0;
                 color: var(--white);
@@ -781,11 +787,11 @@
                         <div class="section-title">Stop Loss Levels</div>
                         {% set sl_levels = params.get('stop_loss_levels') or ([[params.get('stop_loss'), 1.0]] if params.get('stop_loss') is not none else []) %}
                         <table class="level-table pnl-table center-table">
-                            <thead><tr><th>Level</th><th>PnL &le;</th><th>Portion</th></tr></thead>
+                            <thead><tr><th>Level</th><th>P&amp;L &le;</th><th>Portion</th></tr></thead>
                             <tbody id="sl-levels-{{ cfg.name }}">
                                 {% for i in range(3) %}
                                 {% set level = sl_levels[i] if i < sl_levels|length else None %}
-                                <tr>
+                                <tr{% if not level %} class="is-unset"{% endif %}>
                                     <td><span class="level-badge">{{ i + 1 }}</span></td>
                                     <td>
                                         <span class="read-val">{{ level[0] ~ '%' if level else '—' }}</span>
@@ -800,16 +806,17 @@
                                 {% endfor %}
                             </tbody>
                         </table>
+                        <p class="level-none"{{ ' hidden' if sl_levels }}>Off &mdash; no level set</p>
                     </div>
                     <div class="card">
                         <div class="section-title">Take Profit Levels</div>
                         {% set tp_levels = params.get('take_profit_levels') or ([[params.get('take_profit'), 1.0]] if params.get('take_profit') else []) %}
                         <table class="level-table pnl-table center-table">
-                            <thead><tr><th>Level</th><th>PnL &ge;</th><th>Portion</th></tr></thead>
+                            <thead><tr><th>Level</th><th>P&amp;L &ge;</th><th>Portion</th></tr></thead>
                             <tbody id="tp-levels-{{ cfg.name }}">
                                 {% for i in range(3) %}
                                 {% set level = tp_levels[i] if i < tp_levels|length else None %}
-                                <tr>
+                                <tr{% if not level %} class="is-unset"{% endif %}>
                                     <td><span class="level-badge">{{ i + 1 }}</span></td>
                                     <td>
                                         <span class="read-val">{{ level[0] ~ '%' if level else '—' }}</span>
@@ -824,6 +831,7 @@
                                 {% endfor %}
                             </tbody>
                         </table>
+                        <p class="level-none"{{ ' hidden' if tp_levels }}>Off &mdash; no level set</p>
                     </div>
                 </div>
 
@@ -1270,6 +1278,18 @@
                     } else if (input && input.tagName === 'SELECT') {
                         el.textContent = input.options[input.selectedIndex].text;
                     }
+                });
+
+                // a level that is now blank leaves the list; a ladder with none says "Off"
+                form.querySelectorAll('.level-table.pnl-table').forEach(table => {
+                    let any = false;
+                    table.querySelectorAll('tbody tr').forEach(row => {
+                        const set = [...row.querySelectorAll('input')].every(i => i.value !== '');
+                        row.classList.toggle('is-unset', !set);
+                        if (set) any = true;
+                    });
+                    const note = table.parentElement.querySelector('.level-none');
+                    if (note) note.hidden = any;
                 });
 
                 setTimeout(() => { statusEl.textContent = ''; }, 3000);
