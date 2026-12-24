@@ -4791,3 +4791,9 @@ td[data-label="RSI"], td[data-label="Price"] {
     .add-symbol-card,
     .sym-row.editing .sym-fields { overscroll-behavior: contain; }
 }
+
+/* ===================== A page that does not exist ===================== */
+.not-found { max-width: 520px; text-align: left; }
+.not-found h2 { font-size: 16px; font-weight: 600; color: var(--white); margin-bottom: 8px; }
+.not-found p { color: var(--dim); font-size: 14px; line-height: 1.5; margin-bottom: 16px; }
+.not-found .btn { display: inline-flex; align-items: center; min-height: 44px; }

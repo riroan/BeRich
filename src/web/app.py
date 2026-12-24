@@ -13,7 +13,9 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.gzip import GZipMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, model_validator
@@ -1979,6 +1981,35 @@ def create_app() -> FastAPI:
     # Rate limiter + security headers
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
+
+    # A page address that leads nowhere gets a page, not {"detail": "Not
+    # Found"}: the installed app has no address bar to escape from it.
+    # Everything else (the API, files, requests without a sign-in) keeps
+    # the plain answer.
+    @app.exception_handler(StarletteHTTPException)
+    async def _page_not_found(request: Request, exc: StarletteHTTPException):
+        path = request.url.path
+        wants_page = (
+            exc.status_code == 404
+            and request.method == "GET"
+            and not path.startswith(("/api/", "/static/", "/ws", "/oauth2/"))
+            and "text/html" in request.headers.get("accept", "")
+        )
+        if not wants_page or not verify_session(request):
+            return await http_exception_handler(request, exc)
+        return templates.TemplateResponse(
+            request=request,
+            name="not_found.html",
+            context={
+                "request": request,
+                "active_page": "",
+                "bot_status": dashboard_state.bot_status,
+                "trading_paused": dashboard_state.trading_paused,
+                "last_update": dashboard_state.last_update,
+                "pnl_usd": float(dashboard_state.pnl_usd),
+            },
+            status_code=404,
+        )
     app.add_middleware(SlowAPIMiddleware)
     # Pages and JSON compress about tenfold (the Trades page is megabytes of
     # markup on a long-running account), and this is read on a phone.

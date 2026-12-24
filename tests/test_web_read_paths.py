@@ -241,3 +241,45 @@ class TestSymbolNeighbours:
 
         assert symbol_neighbours("AAPL", ["AAPL"], ["AAPL", "QQQ"]) == (None, None)
         assert symbol_neighbours("ZZZZ", ["AAPL", "TSLA"], ["QQQ", "SCHD"]) == (None, None)
+
+
+class TestMissingPage:
+    """An address that leads nowhere"""
+
+    def _client(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from src.web import app as web_app
+        from src.web.app import DashboardState
+
+        monkeypatch.setattr(web_app, "MOCK_MODE", True)
+        monkeypatch.setattr(web_app, "dashboard_state", DashboardState())
+        return TestClient(web_app.create_app(), follow_redirects=False)
+
+    def test_a_browser_gets_a_page_with_the_way_back(self, monkeypatch):
+        client = self._client(monkeypatch)
+        for path in ("/nope", "/symbol/A%20B"):
+            resp = client.get(path, headers={"Accept": "text/html,*/*"})
+            assert resp.status_code == 404
+            assert "This page does not exist" in resp.text
+            assert 'class="bottom-nav' in resp.text
+
+    def test_the_api_and_scripts_keep_the_plain_answer(self, monkeypatch):
+        client = self._client(monkeypatch)
+        api = client.get("/api/nope", headers={"Accept": "text/html"})
+        assert api.status_code == 404
+        assert api.json() == {"detail": "Not Found"}
+        # a fetch() or curl asking for JSON is not a person looking at a page
+        plain = client.get("/nope", headers={"Accept": "application/json"})
+        assert plain.json() == {"detail": "Not Found"}
+
+    def test_without_a_sign_in_nothing_of_the_app_is_drawn(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from src.web import app as web_app
+
+        monkeypatch.setattr(web_app, "MOCK_MODE", False)
+        client = TestClient(web_app.create_app(), follow_redirects=False)
+        resp = client.get("/nope", headers={"Accept": "text/html"})
+        assert resp.status_code == 404
+        assert resp.json() == {"detail": "Not Found"}
