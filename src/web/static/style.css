@@ -4531,6 +4531,8 @@ td[data-label="RSI"], td[data-label="Price"] {
 }
 
 .analytics-report-empty { display: none; }
+.analytics-report-error { margin: 0 0 10px; color: var(--amber); font-size: 12px; line-height: 1.4; }
+.analytics-report-error[hidden] { display: none; }
 .analytics-report-grid.is-empty .analytics-stat-line:not(.analytics-report-period) { display: none; }
 .analytics-report-grid.is-empty .analytics-report-empty {
     display: block; grid-column: 1 / -1; margin: 0; padding: 18px 0 10px;

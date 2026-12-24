@@ -110,6 +110,7 @@
             <button type="button" class="report-tab" data-period="weekly" aria-pressed="false">Weekly</button>
             <button type="button" class="report-tab" data-period="monthly" aria-pressed="false">Monthly</button>
         </div>
+        <p class="analytics-report-error" id="report-error" role="status" hidden>Could not load that report. The figures below are still the previous period's.</p>
 
         <div class="analytics-report-grid{{ ' is-empty' if not daily_report.total_trades }}" id="report-content">
             <div class="analytics-stat-line analytics-report-extra analytics-report-period">
@@ -369,18 +370,34 @@
     }
 
     const reportTabs = document.querySelectorAll('.report-tab');
+    const markReportTab = active => reportTabs.forEach(t => {
+        t.classList.toggle('active', t === active);
+        t.setAttribute('aria-pressed', t === active ? 'true' : 'false');
+    });
+    let reportSeq = 0;      // only the latest tap may fill the card
+    let shownTab = document.querySelector('.report-tab.active');   // whose figures are on screen
     reportTabs.forEach(tab => {
         tab.addEventListener('click', async () => {
-            reportTabs.forEach(t => {
-                t.classList.remove('active');
-                t.setAttribute('aria-pressed', 'false');
-            });
-            tab.classList.add('active');
-            tab.setAttribute('aria-pressed', 'true');
+            const seq = ++reportSeq;
+            const errorEl = document.getElementById('report-error');
+            markReportTab(tab);
+            errorEl.hidden = true;
 
             const period = tab.dataset.period;
-            const res = await fetch(`/api/analytics/reports?period=${period}`);
-            const data = await res.json();
+            let data;
+            try {
+                const res = await fetch(`/api/analytics/reports?period=${period}`);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                data = await res.json();
+            } catch (e) {
+                if (seq !== reportSeq) return;
+                // do not leave one period's tab lit over another's figures
+                markReportTab(shownTab);
+                errorEl.hidden = false;
+                return;
+            }
+            if (seq !== reportSeq) return;
+            shownTab = tab;
 
             const start = data.start_date.split('T')[0];
             const [ey, em, ed] = data.end_date.split('T')[0].split('-').map(Number);
