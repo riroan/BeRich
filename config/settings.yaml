@@ -35,8 +35,9 @@ risk:
   # Money limits are FRACTIONS of account equity (USD), not absolute
   # amounts — currency-correct and auto-scaling with the account.
   max_daily_loss_pct: 0.03         # Halt for the day at -3% of equity
-  max_daily_trades: 50             # Maximum trades per day
-  max_position_pct: 0.25           # Max 25% of equity per single stock
+  max_daily_trades: 50             # Fills per US trading day, buys and sells
+  max_position_pct: 0.25           # Max 25% of equity in one stock, held shares included.
+                                   # A higher max weight on the Symbols page buys up to this
   max_total_exposure_pct: 1.0      # Max 100% of equity invested
   max_drawdown_pct: 0.15           # 15% of equity (reporting only)
 

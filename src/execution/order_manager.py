@@ -1,16 +1,19 @@
 from typing import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
+import asyncio
 import logging
 
 from src.core.types import (
     Order,
+    OrderStatus,
     Fill,
     Signal,
     SignalType,
     OrderSide,
     OrderType,
     Market,
+    realized_pct,
     trade_action,
 )
 from src.core.events import EventBus, Event, EventType
@@ -29,6 +32,14 @@ BUY_BACKOFF = timedelta(minutes=30)
 # often, and for this long, before the bot is allowed to send it again
 UNCONFIRMED_RECHECK = timedelta(seconds=15)
 UNCONFIRMED_HOLD = timedelta(minutes=2)
+# A stop-loss order still open after this long, with the market now below its
+# limit, cannot fill any more: it is cancelled and sent again at today's price
+REPRICE_AFTER = timedelta(seconds=60)
+# A cancel that failed is tried again, first after this long, then less often
+CANCEL_RETRY = timedelta(seconds=30)
+CANCEL_RETRY_MAX = timedelta(minutes=5)
+# Longest a shutdown waits for its cancels
+SHUTDOWN_CANCEL_SECONDS = 20.0
 # Phrases KIS uses when an order exceeds what the account can pay for
 _INSUFFICIENT_FUNDS = ("주문가능", "매수가능", "증거금", "잔고")
 
@@ -92,6 +103,32 @@ class OrderManager:
         self._stopping = False
         # (symbol, side) -> the order whose submission got no answer
         self._unconfirmed: dict[tuple[str, str], dict] = {}
+        # order_id -> (failed attempts, when to cancel it again)
+        self._cancel_retry: dict[str, tuple[int, datetime]] = {}
+        # Symbols with a request on its way to the broker, and when anything
+        # last happened to a symbol's orders. See is_settled.
+        self._submitting: set[str] = set()
+        self._touched: dict[str, datetime] = {}
+        # When a fill of ours last came in for a symbol
+        self.last_fill_at: dict[str, datetime] = {}
+
+    def _touch(self, symbol: str) -> None:
+        self._touched[symbol] = datetime.now()
+
+    def is_settled(self, symbol: str, since: datetime) -> bool:
+        """Whether nothing has been going on with a symbol's orders since
+        ``since``: none open, unanswered or being sent, no fill, no cancel.
+        Only then does a different share count at the broker mean that
+        someone else traded, and not that our own fill is still on its way.
+        """
+        if symbol in self._submitting:
+            return False
+        if any(o.symbol == symbol for o in self._active_orders.values()):
+            return False
+        if any(key[0] == symbol for key in self._unconfirmed):
+            return False
+        last = self._touched.get(symbol)
+        return last is None or last < since
 
     async def start(self) -> None:
         """Start order manager"""
@@ -107,7 +144,26 @@ class OrderManager:
         # No new orders from here on: a signal still in the queue would
         # otherwise be submitted behind the cancels and left open
         self._stopping = True
-        await self.cancel_all_orders()
+        try:
+            async with asyncio.timeout(SHUTDOWN_CANCEL_SECONDS):
+                # Together, so one request that hangs does not use up the
+                # time of the others; what failed gets a second try
+                await asyncio.gather(*map(self._try_cancel, list(self._active_orders)))
+                if self._cancel_retry:
+                    await asyncio.sleep(1)
+                    await asyncio.gather(*map(self._try_cancel, list(self._cancel_retry)))
+        except TimeoutError:
+            logger.warning("Shutdown: not every cancel was answered in time")
+        # A full fill found while cancelling leaves with its own event
+        left = [
+            o for o in self._active_orders.values()
+            if o.status not in (OrderStatus.FILLED, OrderStatus.CANCELLED)
+        ]
+        if left:
+            logger.error(
+                "Orders still open at the broker (checked again at the next "
+                "start): " + ", ".join(f"{o.symbol} {o.order_id}" for o in left)
+            )
         logger.info("Order manager stopped")
 
     def adopt_open_order(self, order: Order) -> None:
@@ -220,6 +276,14 @@ class OrderManager:
         # side order for this symbol is still live; it clears on fill/cancel/
         # reject, so the stage retries next tick if it never filled.
         if self._has_active_order(signal.symbol, side_key):
+            if reason == "stop_loss" and (
+                what := await self._clear_the_way_for_stop(signal.symbol, signal.market)
+            ):
+                # The stop itself goes out on the next tick, sized on what
+                # the broker shows once the cancel has settled
+                self._recent_orders.pop(dedup_key, None)
+                note(decisions.BLOCKED, what)
+                return
             logger.info(
                 f"[IN-FLIGHT] Signal suppressed: {side_key} {signal.symbol} "
                 f"(active order outstanding)"
@@ -263,6 +327,50 @@ class OrderManager:
             f"{order.quantity}주 주문",
         )
         await self._submit_order(order, signal_metadata=signal.metadata)
+
+    async def _clear_the_way_for_stop(self, symbol: str, market: Market) -> str | None:
+        """A stop loss fired while a sell of the symbol is still open.
+
+        That order used to win, always: a resting take-profit (or one filled
+        in part, which the session change leaves alone), or an earlier stop
+        whose limit the market had already fallen through, kept every later
+        stop from going out until the session changed. The stop comes first:
+        another sell is cancelled for it, and a stop that can no longer fill
+        is cancelled to be priced again.
+
+        Returns what was done, for the activity feed, or None.
+        """
+        now = datetime.now()
+        for order_id, order in list(self._active_orders.items()):
+            if order.symbol != symbol or order.side != OrderSide.SELL:
+                continue
+            _, retry_at = self._cancel_retry.get(order_id, (0, now))
+            if now < retry_at:
+                continue
+            meta = self._order_meta.get(order_id) or order.metadata or {}
+            what = "손절이 먼저 — 대기 중이던 매도 주문 취소"
+            if meta.get("reason") == "stop_loss":
+                if not await self._stop_left_behind(order, market):
+                    continue
+                what = "가격이 손절 주문가 아래로 내려가 새 가격으로 다시 주문"
+            if await self._try_cancel(order_id):
+                logger.info(f"[{symbol}] Cancelled {order_id} so the stop loss can go out")
+                return what
+        return None
+
+    async def _stop_left_behind(self, order: Order, market: Market) -> bool:
+        """Whether the market has fallen below an open stop order's limit."""
+        if datetime.now() - order.created_at < REPRICE_AFTER:
+            return False
+        limit_price = getattr(self.broker, "order_limit_price", None)
+        limit = limit_price(order) if callable(limit_price) else order.price
+        if not isinstance(limit, Decimal):
+            return False
+        try:
+            return await self.broker.get_current_price(order.symbol, market) < limit
+        except Exception as e:
+            logger.warning(f"[{order.symbol}] No price to check the open stop: {e!r}")
+            return False
 
     async def _signal_to_order(self, signal: Signal) -> Order | None:
         """Convert signal to order"""
@@ -436,6 +544,17 @@ class OrderManager:
             int(cash / (float(price) * cost_factor)),
         )
         buy_amount = min(buy_amount, cash)
+        # The account-wide limits on one stock and on everything held. A
+        # weight set above them buys up to them; sending the full size had
+        # the risk check refuse the order, and the next one, every time.
+        if not is_krx:
+            allowed = self.risk_manager.max_buy_quantity(symbol, price)
+            if isinstance(allowed, int) and allowed < quantity:
+                logger.info(
+                    f"[{symbol}] Buy trimmed by the risk limits: "
+                    f"{quantity} → {allowed} shares"
+                )
+                quantity = allowed
 
         logger.info(
             f"[{symbol}] Buy calc: "
@@ -450,6 +569,7 @@ class OrderManager:
 
     async def _submit_order(self, order: Order, signal_metadata: dict = None) -> None:
         """Submit order to broker"""
+        self._submitting.add(order.symbol)
         try:
             # FIX-003: Attach PnL before submission
             if signal_metadata and order.side == OrderSide.SELL:
@@ -484,6 +604,9 @@ class OrderManager:
                 )
         except Exception as e:
             await self._on_submit_failed(order, signal_metadata, e)
+        finally:
+            self._submitting.discard(order.symbol)
+            self._touch(order.symbol)
 
     async def _after_submit(
         self, order: Order, order_id: str, signal_metadata: dict | None,
@@ -498,34 +621,11 @@ class OrderManager:
             await self.storage.save_order(order)
             logger.info(f"Order submitted: {order_id}")
 
-            # Add to dashboard trade log
+            # Not in the trade log yet: that lists trades, and this is only an
+            # order. It goes in with the fill (_account_fill).
             dashboard = get_dashboard_state()
-            action = trade_action(
-                order.side.value,
-                signal_metadata.get("reason") if signal_metadata else None,
-            )
-
             trigger_rule = signal_metadata.get("reason", "manual") if signal_metadata else "manual"
             rsi = signal_metadata.get("rsi") if signal_metadata else None
-            # Sells carry the strategy's PnL estimate in metadata (same value
-            # used for the order's realized_pnl and the Discord notification).
-            # Without it the Trades P&L column shows "-" for partial_sell /
-            # stop_loss. Buys have no pnl key → None (correct, no realized PnL).
-            tl_pnl = signal_metadata.get("pnl") if signal_metadata else None
-            tl_pnl_pct = signal_metadata.get("pnl_pct") if signal_metadata else None
-
-            dashboard.add_trade_log(
-                symbol=order.symbol,
-                market=order.market.value.upper(),
-                action=action,
-                price=float(order.price),
-                quantity=order.quantity,
-                trigger_rule=trigger_rule,
-                result="success",
-                rsi=rsi,
-                pnl=float(tl_pnl) if tl_pnl is not None else None,
-                pnl_pct=float(tl_pnl_pct) if tl_pnl_pct is not None else None,
-            )
 
             # Add signal to dashboard
             dashboard.add_signal({
@@ -562,24 +662,18 @@ class OrderManager:
     ) -> None:
         logger.error(f"Failed to submit order: {e}")
 
-        # Add failed trade to dashboard
-        dashboard = get_dashboard_state()
-        dashboard.add_trade_log(
-            symbol=order.symbol,
-            market=order.market.value.upper(),
-            action="buy" if order.side == OrderSide.BUY else "sell",
-            price=float(order.price),
-            quantity=order.quantity,
-            trigger_rule="failed",
-            result="failed",
-        )
-
         if order.side == OrderSide.BUY and _is_insufficient_funds(e):
             self._buy_backoff[order.symbol] = datetime.now() + BUY_BACKOFF
             decisions.record(
                 order.symbol, decisions.REJECTED, "buy",
                 "주문가능금액 부족 — 30분 뒤 다시 시도",
                 repeat_after=decisions.FUNDS_REPEAT_AFTER,
+            )
+        else:
+            decisions.record(
+                order.symbol, decisions.REJECTED,
+                "buy" if order.side == OrderSide.BUY else "sell",
+                "증권사에서 주문을 받지 않음",
             )
 
         # Send order failed notification (HIGH PRIORITY). Repeats of the
@@ -716,6 +810,7 @@ class OrderManager:
             return False
 
         success = await self.broker.cancel_order(order_id, order.market)
+        self._touch(order.symbol)
         if success:
             # pop, not del: the broker's own cancel event may have been
             # handled while we awaited and removed it already
@@ -727,13 +822,48 @@ class OrderManager:
             await self.storage.save_order(order)
         return success
 
+    async def _try_cancel(self, order_id: str) -> bool:
+        """cancel_order that cannot take its caller down. One request that
+        timed out used to abandon the orders after it as well, for the whole
+        session. A cancel that did not work is noted for another try (see
+        retry_failed_cancels)."""
+        try:
+            done = await self.cancel_order(order_id)
+        except Exception as e:
+            logger.warning(f"Cancel of {order_id} failed: {e!r}")
+            done = False
+        order = self._active_orders.get(order_id)
+        if done or order is None or order.status in (
+            OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.REJECTED,
+        ):
+            self._cancel_retry.pop(order_id, None)
+            return done
+        attempts, _ = self._cancel_retry.get(order_id, (0, None))
+        self._cancel_retry[order_id] = (
+            attempts + 1,
+            datetime.now() + min(CANCEL_RETRY * 2 ** min(attempts, 8), CANCEL_RETRY_MAX),
+        )
+        return False
+
+    async def retry_failed_cancels(self) -> int:
+        """Try again the cancels that did not go through. Called every tick."""
+        cancelled = 0
+        now = datetime.now()
+        for order_id, (_, when) in list(self._cancel_retry.items()):
+            if order_id not in self._active_orders:
+                self._cancel_retry.pop(order_id, None)
+            elif now >= when and await self._try_cancel(order_id):
+                logger.info(f"Cancelled {order_id} on a later try")
+                cancelled += 1
+        return cancelled
+
     async def cancel_all_orders(self, symbol: str | None = None) -> int:
         """Cancel all orders"""
         cancelled = 0
         for order_id, order in list(self._active_orders.items()):
             if symbol and order.symbol != symbol:
                 continue
-            if await self.cancel_order(order_id):
+            if await self._try_cancel(order_id):
                 cancelled += 1
         return cancelled
 
@@ -754,7 +884,7 @@ class OrderManager:
                 continue
             if only is not None and not only(order):
                 continue
-            if await self.cancel_order(order_id):
+            if await self._try_cancel(order_id):
                 cancelled += 1
                 reason = str(order.metadata.get("reason", "")) or "order"
                 logger.info(
@@ -782,23 +912,45 @@ class OrderManager:
                     Decimal(str(est)) if est is not None else Decimal("0")
                 )
             order.realized_pnl = realized
-            self.risk_manager.record_trade(realized)
+        self.last_fill_at[order.symbol] = datetime.now()
+        # Buys count towards the daily number of trades too, with no P&L
+        self.risk_manager.record_trade(realized or Decimal("0"))
 
         # Persist the fill — the live path never did (only PaperBroker's
         # in-memory list), so the fills table / analytics were empty.
+        # Whole seconds: MySQL rounds the rest, and the trade log entry below
+        # has to carry the time the row will be read back with
+        filled_at = datetime.now().replace(microsecond=0)
+        quantity = order.filled_quantity or order.quantity
+        price = order.filled_avg_price or order.price or Decimal("0")
         await self.storage.save_fill(Fill(
             order_id=order.order_id or "",
             symbol=order.symbol,
             market=order.market,
             side=order.side,
-            quantity=order.filled_quantity or order.quantity,
-            price=order.filled_avg_price or order.price or Decimal("0"),
+            quantity=quantity,
+            price=price,
             commission=Decimal("0"),
-            timestamp=datetime.now(),
+            timestamp=filled_at,
             pnl=realized,
             rsi=meta.get("rsi"),
             reason=meta.get("reason"),
         ))
+        # The trade log entry is what tells an open page that there is a new
+        # trade to load (last_trade_key), so it is made here, once the row it
+        # would load exists — not when the order was sent, or refused.
+        get_dashboard_state().add_trade_log(
+            symbol=order.symbol,
+            market=order.market.value.upper(),
+            action=trade_action(order.side.value, meta.get("reason")),
+            price=float(price),
+            quantity=quantity,
+            rsi=meta.get("rsi"),
+            trigger_rule=meta.get("reason") or "historical",
+            pnl=float(realized) if realized is not None else None,
+            pnl_pct=realized_pct(realized, price, quantity),
+            timestamp=filled_at,
+        )
 
         # The fill message reports what actually happened: realized PnL
         # from the fill price and quantity. The signal's pnl is an estimate
@@ -830,6 +982,7 @@ class OrderManager:
         """
         order: Order = event.data
         oid = order.order_id
+        self._touch(order.symbol)
         if oid in self._active_orders:
             del self._active_orders[oid]
         await self.storage.save_order(order)
@@ -848,6 +1001,8 @@ class OrderManager:
         portion is booked at the terminal event (full fill, or cancel
         with a non-zero filled quantity — see _on_order_closed)."""
         order: Order = event.data
+        self._touch(order.symbol)
+        self.last_fill_at[order.symbol] = datetime.now()
         await self.storage.save_order(order)
 
     async def _on_order_closed(self, event: Event) -> None:
@@ -857,6 +1012,7 @@ class OrderManager:
         """
         order: Order = event.data
         oid = order.order_id
+        self._touch(order.symbol)
         if oid in self._active_orders:
             del self._active_orders[oid]
         await self.storage.save_order(order)

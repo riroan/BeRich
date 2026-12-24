@@ -1,11 +1,15 @@
 """Data loading utilities for trading bot"""
 
+from datetime import datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 import logging
 
 from src.bot._utils import extract_symbols
 from src.bot.position_state import apply_position_record, reconcile_with_broker
-from src.core.types import trade_action
+from src.core import decisions
+from src.core.types import Market, realized_pct, trade_action
 
 if TYPE_CHECKING:
     from src.bot.core import TradingBot
@@ -14,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 # Equity snapshots kept in memory (dashboard_sync trims to the same)
 EQUITY_MEMORY_POINTS = 1000
+# How long the broker's share count has to differ from ours, unchanged and
+# with no order of ours open, before it is taken over. Long enough for a
+# balance that trails a fill, and for one odd answer to pass.
+OUTSIDE_TRADE_AFTER = timedelta(minutes=2)
 
 
 class DataLoaderMixin:
@@ -185,6 +193,78 @@ class DataLoaderMixin:
                     logger.warning(f"[{symbol}] Reconciled with broker: {what}")
         return changed
 
+    async def follow_outside_trades(
+        self: "TradingBot", rows: list[dict], asked_at: datetime,
+    ) -> None:
+        """Notice shares bought or sold outside the bot (in the KIS app).
+
+        The strategies count their own fills, and were compared with the
+        broker at startup only. Shares sold by hand stayed "held": exits for
+        them failed on every tick and the symbol was never bought again.
+        Shares bought by hand had no stop loss until the next restart.
+
+        ``rows`` is every US position the broker just listed, asked for at
+        ``asked_at``. A symbol of ours with an order open, unanswered or
+        just finished is left alone: there the difference is our own. A split
+        changes the count without a trade and is taken over the same way.
+        """
+        engine, orders = self.strategy_engine, self.order_manager
+        if not engine or not orders or getattr(orders, "_stopping", False):
+            return
+        broker = {row["symbol"]: row for row in rows}
+        lines: list[str] = []
+        for strategy in engine.get_strategies():
+            if not isinstance(getattr(strategy, "_positions", None), dict):
+                continue
+            for symbol in list(strategy.symbols):
+                if strategy.market_for(symbol) in (None, Market.KRX):
+                    continue
+                row = broker.get(symbol)
+                ours = int(strategy._positions.get(symbol, 0) or 0)
+                theirs = int(row["quantity"]) if row else 0
+                before, moved_at = self._broker_counts.get(symbol, (theirs, None))
+                if before != theirs:
+                    moved_at = asked_at
+                self._broker_counts[symbol] = (theirs, moved_at)
+                if ours == theirs:
+                    self._position_mismatch.pop(symbol, None)
+                    continue
+                seen = self._position_mismatch.get(symbol)
+                if seen is None or seen[:2] != (ours, theirs):
+                    self._position_mismatch[symbol] = (ours, theirs, asked_at)
+                    continue
+                if not orders.is_settled(symbol, seen[2]):
+                    # Ours after all: start watching over once it is done
+                    self._position_mismatch.pop(symbol, None)
+                    continue
+                if asked_at - seen[2] < OUTSIDE_TRADE_AFTER:
+                    continue
+                filled_at = orders.last_fill_at.get(symbol)
+                if filled_at and ours >= 0 and (moved_at is None or moved_at < filled_at):
+                    # The broker's count has not moved since our own fill: it
+                    # may just not show it yet. Taking it over would bring
+                    # shares back that we sold, or drop ones we bought.
+                    continue
+                self._position_mismatch.pop(symbol, None)
+                what = reconcile_with_broker(
+                    strategy, symbol, None if row is None else SimpleNamespace(
+                        quantity=theirs,
+                        avg_entry_price=Decimal(str(row["avg_price"])),
+                    ),
+                )
+                logger.warning(f"[{symbol}] Changed outside the bot: {what}")
+                decisions.record(
+                    symbol, decisions.BLOCKED, "sell" if theirs < ours else "buy",
+                    f"봇 밖에서 수량이 바뀜 — 보유 {ours}주 → {theirs}주로 맞춤",
+                )
+                lines.append(f"{symbol}: {ours}주 → {theirs}주")
+                await self._after_fill(strategy, symbol)
+        if lines and self.notifier:
+            await self.notifier.send(
+                "ℹ️ **봇 밖에서 보유 수량이 바뀐 종목을 증권사 잔고에 맞췄습니다**\n```\n"
+                + "\n".join(lines[:15]) + "\n```",
+            )
+
     async def load_fills(self: "TradingBot") -> None:
         """Load fills from database for performance calculation and trade logs"""
         assert self.storage is not None
@@ -212,11 +292,6 @@ class DataLoaderMixin:
                 side_val = f.side.value if f.side else "buy"
                 action = trade_action(side_val, f.reason)
                 pnl = float(f.pnl) if f.pnl is not None else None
-                cost = float(f.price) * f.quantity
-                pnl_pct = (
-                    pnl / cost * 100
-                    if pnl is not None and cost > 0 else None
-                )
                 self.dashboard.add_trade_log(
                     symbol=f.symbol,
                     market=f.market.value.upper() if f.market else "US",
@@ -227,7 +302,7 @@ class DataLoaderMixin:
                     trigger_rule=f.reason or "historical",
                     result="success",
                     pnl=pnl,
-                    pnl_pct=round(pnl_pct, 2) if pnl_pct is not None else None,
+                    pnl_pct=realized_pct(pnl, f.price, f.quantity),
                     timestamp=f.timestamp,
                 )
 

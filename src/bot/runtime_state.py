@@ -9,6 +9,8 @@ Kubernetes reschedule included):
   the loss ladder after cooldown_days);
 - the notifier's repeat-suppression for failure alerts;
 - the order manager's buy backoff after an insufficient-funds rejection;
+- the ladder state of symbols that are switched off while still held;
+- what the daily risk limits have counted so far today;
 - the dashboard's activity feed;
 - the trading pause (its own key, written the moment the button is pressed:
   a restart must never resume trading the owner had stopped).
@@ -26,6 +28,9 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
+from src.bot.position_state import (
+    apply_position_record, state_from_json, state_to_json,
+)
 from src.core import decisions
 
 logger = logging.getLogger(__name__)
@@ -75,6 +80,8 @@ class RuntimeStateMixin:
     strategy_engine: Any
     notifier: Any
     order_manager: Any
+    risk_manager: Any
+    _parked_symbol_state: dict
     _running: bool
 
     _runtime_state_saved: str | None = None
@@ -186,7 +193,46 @@ class RuntimeStateMixin:
             "alert_throttle": throttle,
             "buy_backoff": backoff,
             "decisions": decisions.export(),
+            "parked_positions": {
+                symbol: state_to_json(state)
+                for symbol, state in _dict_attr(self, "_parked_symbol_state").items()
+            },
+            **self._collect_risk_day(),
         }
+
+    def _collect_risk_day(self) -> dict:
+        export = getattr(getattr(self, "risk_manager", None), "export_day", None)
+        day = export() if callable(export) else None
+        return {"risk_day": day} if isinstance(day, dict) else {}
+
+    def _restore_parked_positions(self, saved: dict) -> None:
+        """Ladder state of symbols that were switched off before the restart.
+
+        A symbol switched on again while the bot was down is trading by now,
+        from a row the ticks had meanwhile written zeros into: it takes the
+        parked state, if the broker still shows the same number of shares.
+        """
+        parked = getattr(self, "_parked_symbol_state", None)
+        if not isinstance(parked, dict):
+            return
+        trading = {
+            symbol: strategy
+            for strategy in (
+                self.strategy_engine.get_strategies() if self.strategy_engine else []
+            )
+            for symbol in getattr(strategy, "symbols", [])
+        }
+        for symbol, fields in saved.items():
+            state = state_from_json(fields) if isinstance(fields, dict) else None
+            if state is None:
+                continue
+            strategy = trading.get(symbol)
+            if strategy is None:
+                parked.setdefault(symbol, state)
+            elif strategy.get_position(symbol) == state.quantity:
+                state.avg_price = None  # what the broker says stays
+                apply_position_record(strategy, symbol, state)
+                logger.info(f"[{symbol}] Ladder state from before it was switched off restored")
 
     def apply_runtime_state(self, state: dict) -> None:
         self.apply_strategy_timers(state.get("strategies") or {})
@@ -209,6 +255,10 @@ class RuntimeStateMixin:
                     backoff[sym] = when
 
         decisions.restore(state.get("decisions") or [])
+        self._restore_parked_positions(state.get("parked_positions") or {})
+        restore_day = getattr(getattr(self, "risk_manager", None), "restore_day", None)
+        if callable(restore_day) and state.get("risk_day"):
+            restore_day(state["risk_day"])
 
     def apply_strategy_timers(self, timers_by_name: dict) -> None:
         strategies = (

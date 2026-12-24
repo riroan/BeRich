@@ -501,49 +501,46 @@ def _make_order(
     )
 
 
-class TestTradeLogPnl:
-    """The Trades P&L column must populate for sells (partial_sell /
-    stop_loss) from the strategy's metadata pnl at submit time."""
+class TestTradeLogFollowsFills:
+    """The trade log lists trades. It used to get an entry for every order
+    sent — and every one refused — and none for the fill, so an open page was
+    told of a "new trade" that did not exist and never of the real one."""
 
     @pytest.mark.asyncio
-    async def test_partial_sell_logs_pnl(self, order_manager):
-        dashboard_mock = MagicMock()
-        order = _make_order(side=OrderSide.SELL)
-        meta = {"reason": "staged_sell_1", "pnl": 12.5, "pnl_pct": 4.2, "rsi": 72}
-
-        with patch(PATCH_DASHBOARD, return_value=dashboard_mock):
-            await order_manager._submit_order(order, signal_metadata=meta)
-
-        kwargs = dashboard_mock.add_trade_log.call_args.kwargs
-        assert kwargs["action"] == "partial_sell"
-        assert kwargs["pnl"] == 12.5
-        assert kwargs["pnl_pct"] == 4.2
+    async def test_an_order_is_not_a_trade_yet(self, order_manager):
+        dashboard = MagicMock()
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            await order_manager._submit_order(
+                _make_order(side=OrderSide.SELL), signal_metadata={"reason": "stop_loss"},
+            )
+        dashboard.add_trade_log.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_stop_loss_logs_pnl(self, order_manager):
-        dashboard_mock = MagicMock()
-        order = _make_order(side=OrderSide.SELL)
-        meta = {"reason": "stop_loss", "pnl": -30.0, "pnl_pct": -10.0, "rsi": 25}
-
-        with patch(PATCH_DASHBOARD, return_value=dashboard_mock):
-            await order_manager._submit_order(order, signal_metadata=meta)
-
-        kwargs = dashboard_mock.add_trade_log.call_args.kwargs
-        assert kwargs["action"] == "stop_loss"
-        assert kwargs["pnl"] == -30.0
+    async def test_a_refused_order_is_not_a_trade(self, order_manager, broker):
+        broker.submit_order.side_effect = RuntimeError("refused")
+        dashboard = MagicMock()
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            await order_manager._submit_order(_make_order(), signal_metadata={})
+        dashboard.add_trade_log.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_buy_logs_no_pnl(self, order_manager):
-        dashboard_mock = MagicMock()
-        order = _make_order(side=OrderSide.BUY)
-        meta = {"reason": "avg_down_stage_1", "rsi": 28}  # buys carry no pnl
-
-        with patch(PATCH_DASHBOARD, return_value=dashboard_mock):
-            await order_manager._submit_order(order, signal_metadata=meta)
-
-        kwargs = dashboard_mock.add_trade_log.call_args.kwargs
-        assert kwargs["action"] == "buy"
-        assert kwargs["pnl"] is None
+    async def test_the_fill_is_logged_with_what_it_made(self, order_manager, storage):
+        order = _make_order(side=OrderSide.SELL, order_id="f1")
+        order.filled_quantity, order.filled_avg_price = 10, Decimal("80")
+        order_manager._order_meta["f1"] = {"reason": "stop_loss", "avg_price": 100.0}
+        dashboard = MagicMock()
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            await order_manager._on_fill(Event(
+                event_type=EventType.ORDER_FILLED, data=order,
+                timestamp=datetime.now(), source="t",
+            ))
+        logged = dashboard.add_trade_log.call_args.kwargs
+        assert (logged["action"], logged["quantity"], logged["price"]) == ("stop_loss", 10, 80.0)
+        assert logged["pnl"] == -200.0
+        assert logged["pnl_pct"] == -20.0          # of the cost, not of the proceeds
+        # the page reads the row back from the DB: same second, or the key differs
+        assert logged["timestamp"] == storage.save_fill.await_args.args[0].timestamp
+        assert logged["timestamp"].microsecond == 0
 
 
 class TestInFlightGuard:
@@ -983,6 +980,25 @@ class TestCashBoundBuySizing:
             )
 
         assert quantity == 200
+
+    @pytest.mark.asyncio
+    async def test_a_weight_above_the_risk_limit_buys_up_to_the_limit(self, order_manager):
+        # Sent whole, the risk check refused the order every time: a symbol
+        # with a 60% weight never bought anything
+        from src.risk.limits import RiskLimits
+        from src.risk.manager import RiskManager
+        order_manager.risk_manager = RiskManager(
+            RiskLimits(max_position_pct=0.25), account_value=Decimal("100000"),
+        )
+        dashboard = self._dashboard(90000)
+        dashboard.storage.get_all_strategy_configs.return_value = [
+            {"symbols": [{"symbol": "AAPL", "max_weight": 60.0}]},
+        ]
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            quantity = await order_manager._calculate_buy_quantity(
+                "AAPL", Market.NASDAQ, Decimal("100"), 1.0,
+            )
+        assert quantity == 250
 
     @pytest.mark.asyncio
     async def test_broker_without_a_cost_factor_sizes_at_the_quote(self, order_manager):

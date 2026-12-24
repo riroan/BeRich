@@ -7,7 +7,9 @@ from pathlib import Path
 import logging
 
 from src.core.events import EventBus
-from src.bot.position_state import apply_position_record, mark_stage_used
+from src.bot.position_state import (
+    apply_position_record, known_states, mark_stage_used,
+)
 from src.core.events import EventType
 from src.core.types import Market, OrderStatus
 from src.broker.base import Broker
@@ -91,6 +93,11 @@ class TradingBot(
         # See TickHandlerMixin: state of symbols removed from a strategy,
         # retry bookkeeping for history loads and for failed reloads
         self._parked_symbol_state: dict = {}
+        # symbol -> (our count, the broker's, since when they differ)
+        self._position_mismatch: dict[str, tuple[int, int, datetime]] = {}
+        # symbol -> (the broker's count, when it last changed; None: not seen
+        # to change since the start)
+        self._broker_counts: dict[str, tuple[int, datetime | None]] = {}
         self._history_retry: dict = {}
         self._reload_retry_pending: bool = False
         self._reload_not_before: datetime = datetime.min
@@ -157,6 +164,7 @@ class TradingBot(
             limits=limits,
             account_value=account_value,
         )
+        self.dashboard.position_cap_pct = limits.max_position_pct * 100
         logger.info(f"Risk manager initialized with account value: {account_value:,}")
         real_broker = getattr(
             self.broker, "_real_broker", self.broker,
@@ -407,6 +415,9 @@ class TradingBot(
         # first from the instance of the same name, then symbol by symbol
         # (a renamed strategy, or one that was dropped and is back)
         previous = list(self.strategy_engine.get_strategies())
+        # What the running instances know right now, fills included. Taken
+        # after the last await: from here to the swap nothing else runs.
+        known = known_states(previous)
         self.carry_strategy_timers(previous, new_list)
         self.rehome_strategy_timers(previous, new_list)
 
@@ -416,8 +427,7 @@ class TradingBot(
         # Update dashboard
         self.dashboard.strategy_names = new_names
         self.dashboard.strategy_instances = new_list
-        self.restore_strategy_state_from_positions()
-        self._apply_parked_state(previous, new_list)
+        self._carry_positions(known, previous, new_list)
 
         logger.info(
             f"Strategies reloaded: {len(new_list)} active"
@@ -435,35 +445,44 @@ class TradingBot(
                 ),
             )
 
-    def _apply_parked_state(self, previous: list, current: list) -> None:
-        """Give a rebuilt instance the ladder state its symbols had when
-        they were last switched off.
+    def _carry_positions(self, known: dict, previous: list, current: list) -> None:
+        """Give rebuilt instances the position state of the ones they replace.
 
-        A strategy whose only symbol is switched off has no instance at
-        all, and the ticks in between write zeros into the saved row. When
-        the symbol came back the new instance read those zeros: spent sell
-        and stop rungs fired again. The parked state is used only while the
-        broker still shows the same quantity, like a symbol returning to a
-        running instance (see _state_for_added_symbol).
+        ``known`` is what the running instances held when they were swapped
+        out. This used to come from the dashboard's rows instead, which are
+        as old as the last balance query, and was written into every
+        instance, unchanged ones included. A fill in between was undone: a
+        first buy became zero shares (no stop loss, and the same rung bought
+        again), a finished exit became shares nobody holds, and a fill seen
+        in the balance before its order event was counted twice.
+
+        A symbol the running strategies are out of stays out. Only one that
+        no instance knew is read from what was parked or from the dashboard.
         """
-        parked_states = getattr(self, "_parked_symbol_state", None)
-        if not parked_states:
-            return
         was_running = {id(s) for s in previous}
+        carried = 0
         for strategy in current:
             if id(strategy) in was_running:
                 continue
             for symbol in list(strategy.symbols):
-                if symbol not in parked_states:
+                if (state := known.get(symbol)) is None and symbol in known:
+                    self._parked_symbol_state.pop(symbol, None)
                     continue
-                state = self._state_for_added_symbol(symbol, {})
-                if state is parked_states.get(symbol):
-                    if apply_position_record(strategy, symbol, state):
-                        logger.info(
-                            f"[{symbol}] Ladder state restored from before "
-                            f"it was switched off"
-                        )
-                parked_states.pop(symbol, None)
+                # Whoever held it a moment ago first, then what was parked
+                # when it was last switched off, then the dashboard's record
+                state = self._state_for_added_symbol(
+                    symbol, {} if state is None else {symbol: state},
+                )
+                self._parked_symbol_state.pop(symbol, None)
+                if apply_position_record(strategy, symbol, state):
+                    carried += 1
+        if carried:
+            logger.info(f"Position state carried into {carried} rebuilt symbols")
+        # Symbols that no instance trades any more: kept for their return
+        trading = {symbol for s in current for symbol in s.symbols}
+        for symbol, state in known.items():
+            if symbol not in trading and state is not None:
+                self._parked_symbol_state[symbol] = state
 
     def _strategy_unchanged(
         self, strategy, cfg: dict,
@@ -722,7 +741,8 @@ class TradingBot(
                 "ℹ️ **[시작] 저장된 보유 상태를 증권사 잔고에 맞췄습니다**\n```\n"
                 + "\n".join(adjusted[:15]) + "\n```",
             )
-        # Timers, alert suppression, buy backoff and the activity feed
+        # Timers, alert suppression, buy backoff, the activity feed, today's
+        # risk counters and the ladder state of symbols switched off earlier
         await self.load_runtime_state()
         await self.load_chart_history()
         await self.load_equity_history()
@@ -769,7 +789,13 @@ class TradingBot(
         await self.update_dashboard_status()
 
     async def stop(self) -> None:
-        """Stop the bot"""
+        """Stop the bot.
+
+        Every step runs whatever happened to the ones before it. One cancel
+        request that timed out used to end the whole shutdown there: fills
+        still in the queue were not booked, the ladder state was not saved,
+        and calling stop() again returned at once.
+        """
         if self._stopped:
             return
         self._stopped = True
@@ -777,86 +803,60 @@ class TradingBot(
         logger.info("Stopping Trading Bot...")
         self._running = False
 
+        async def step(what: str, make) -> None:
+            try:
+                await make()
+            except Exception as e:
+                logger.error(f"Shutdown: {what} failed: {e!r}")
+
         if self.notifier:
-            await self.notifier.notify_shutdown()
+            await step("shutdown notice", self.notifier.notify_shutdown)
 
-        if self._status_task:
-            self._status_task.cancel()
-            try:
-                await self._status_task
-            except asyncio.CancelledError:
-                pass
-
-        if self._confirm_poll_task:
-            self._confirm_poll_task.cancel()
-            try:
-                await self._confirm_poll_task
-            except asyncio.CancelledError:
-                pass
-
-        if self._config_sync_task:
-            self._config_sync_task.cancel()
-            try:
-                await self._config_sync_task
-            except asyncio.CancelledError:
-                pass
-
-        if self._briefing_task:
-            self._briefing_task.cancel()
-            try:
-                await self._briefing_task
-            except asyncio.CancelledError:
-                pass
-
-        if self._retention_task:
-            self._retention_task.cancel()
-            try:
-                await self._retention_task
-            except asyncio.CancelledError:
-                pass
-
-        if self._runtime_state_task:
-            self._runtime_state_task.cancel()
-            try:
-                await self._runtime_state_task
-            except asyncio.CancelledError:
-                pass
+        for name in (
+            "_status_task", "_confirm_poll_task", "_config_sync_task",
+            "_briefing_task", "_retention_task", "_runtime_state_task",
+        ):
+            if (task := getattr(self, name, None)) is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as e:
+                    logger.warning(f"Shutdown: {name} ended with {e!r}")
         await self.save_runtime_state()
 
         if self.scheduler:
-            await self.scheduler.stop()
+            await step("stopping the scheduler", self.scheduler.stop)
 
         if self.order_manager:
-            await self.order_manager.stop()
+            await step("cancelling open orders", self.order_manager.stop)
 
         if self.strategy_engine:
-            await self.strategy_engine.stop()
+            await step("stopping the strategies", self.strategy_engine.stop)
 
         # Finish what the cancels above produced before the bus goes away.
         # It used to be cut off mid-handler: an order partly filled when the
         # bot stopped was cancelled for the rest and its filled shares never
         # reached the trade history (no fill row, no realized P&L).
-        await self.event_bus.stop(drain={
+        await step("booking the last fills", lambda: self.event_bus.stop(drain={
             EventType.ORDER_FILLED, EventType.ORDER_PARTIAL_FILLED,
             EventType.ORDER_CANCELLED, EventType.ORDER_REJECTED,
-        })
+        }))
 
         # Orders cancelled or filled while stopping have been handled by
         # now: save the ladder stages and timers as they finally stand
-        try:
-            await self.persist_all_symbol_states()
-        except Exception as e:
-            logger.warning(f"Could not save ladder state on shutdown: {e}")
+        await step("saving the ladder state", self.persist_all_symbol_states)
         await self.save_runtime_state()
 
         if self.broker:
-            await self.broker.disconnect()
+            await step("disconnecting the broker", self.broker.disconnect)
 
         if self.storage:
-            await self.storage.close()
+            await step("closing the database", self.storage.close)
 
         if self.notifier:
-            await self.notifier.close()
+            await step("closing the notifier", self.notifier.close)
 
         logger.info("Trading Bot stopped")
 

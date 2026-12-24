@@ -1,0 +1,230 @@
+"""The strategies' share counts stay right while the bot runs: through a hot
+reload, and when shares are bought or sold outside the bot."""
+
+import json
+from datetime import datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.bot.core import TradingBot
+from src.bot.data_loader import OUTSIDE_TRADE_AFTER
+from src.bot.position_state import (
+    known_states, reconcile_with_broker, snapshot_symbol_state, state_from_json,
+    state_to_json,
+)
+from src.core.types import Market, Order, OrderSide, OrderType
+from src.execution.order_manager import OrderManager
+from src.strategy.builtin.rsi_mean_reversion import RSIMeanReversionStrategy
+
+
+def _rsi(name="a", symbols=("AAPL",), qty=0):
+    strategy = RSIMeanReversionStrategy(
+        symbols=list(symbols), market=Market.NASDAQ, params={}, config_name=name,
+    )
+    if qty:
+        strategy._positions["AAPL"] = qty
+        strategy._entry_prices["AAPL"] = Decimal("100")
+        strategy._buy_stages["AAPL"] = 2
+        strategy._sell_stages["AAPL"] = 1
+    return strategy
+
+
+def _record(qty):
+    return SimpleNamespace(
+        quantity=qty, avg_price=90.0, market="NASDAQ", buy_stage=1, sell_stage=0,
+    )
+
+
+def _bot(strategies, dashboard=None):
+    bot = TradingBot.__new__(TradingBot)
+    bot.strategy_engine = SimpleNamespace(get_strategies=lambda: strategies)
+    bot.dashboard = SimpleNamespace(positions=dashboard or {})
+    bot.notifier = SimpleNamespace(send=AsyncMock())
+    bot.risk_manager = None
+    bot._parked_symbol_state = {}
+    bot._position_mismatch = {}
+    bot._broker_counts = {}
+    bot._after_fill = AsyncMock()
+    bot.order_manager = OrderManager(
+        event_bus=MagicMock(), broker=MagicMock(), risk_manager=MagicMock(),
+        storage=AsyncMock(),
+    )
+    return bot
+
+
+# ---------- hot reload ----------
+
+
+@pytest.mark.parametrize("held, on_dashboard", [
+    (9, None),     # first buy filled after the last balance query
+    (9, 5),        # so did an averaging-down buy
+    (0, 9),        # sold out since: the rows still show the shares
+])
+def test_a_reload_keeps_what_the_running_instance_knows(held, on_dashboard):
+    old, new = _rsi(qty=held), _rsi()
+    bot = _bot([old], {"AAPL": _record(on_dashboard)} if on_dashboard else {})
+
+    bot._carry_positions(known_states([old]), [old], [new])
+
+    assert new.get_position("AAPL") == held
+    if held:
+        assert (new._buy_stages["AAPL"], new._sell_stages["AAPL"]) == (2, 1)
+        assert new._entry_prices["AAPL"] == Decimal("100")
+
+
+def test_a_reload_leaves_unchanged_instances_alone():
+    """Saving one strategy used to rewrite the share counts of all of them."""
+    same = _rsi(qty=9)
+    bot = _bot([same], {"AAPL": _record(4)})
+    bot._carry_positions(known_states([same]), [same], [same])
+    assert same.get_position("AAPL") == 9
+
+
+def test_a_symbol_no_instance_knew_comes_from_the_dashboard():
+    new = _rsi()
+    _bot([], {"AAPL": _record(4)})._carry_positions({}, [], [new])
+    assert new.get_position("AAPL") == 4
+
+
+def test_a_symbol_dropped_by_a_reload_is_kept_for_its_return():
+    old = _rsi(qty=9)
+    bot = _bot([old])
+    bot._carry_positions(known_states([old]), [old], [])
+    assert bot._parked_symbol_state["AAPL"].sell_stage == 1
+
+
+# ---------- switched off, restarted, switched on ----------
+
+
+def test_parked_state_survives_a_restart():
+    """The ladder state of a switched-off symbol was in memory only; after a
+    deploy the used rungs fired again when it was switched back on."""
+    old = _rsi(qty=9)
+    old._last_exit_time["AAPL"] = datetime(2026, 12, 1, 9, 0)
+    before = _bot([])
+    before._parked_symbol_state = {"AAPL": snapshot_symbol_state(old, "AAPL")}
+    saved = json.loads(json.dumps(before.collect_runtime_state()))
+
+    # still off after the restart
+    after = _bot([])
+    after.apply_runtime_state(saved)
+    assert after._parked_symbol_state["AAPL"] == before._parked_symbol_state["AAPL"]
+
+    # switched on while the bot was down
+    running = _rsi(qty=9)
+    running._sell_stages["AAPL"] = 0
+    bot = _bot([running])
+    bot.apply_runtime_state(saved)
+    assert running._sell_stages["AAPL"] == 1 and bot._parked_symbol_state == {}
+
+    # ... and traded in between
+    other = _rsi(qty=5)
+    other._sell_stages["AAPL"] = 0
+    _bot([other]).apply_runtime_state(saved)
+    assert other._sell_stages["AAPL"] == 0
+
+
+@pytest.mark.parametrize("junk", [{}, {"quantity": "x"}, {"quantity": 0}, {"quantity": 3, "timers": 5}])
+def test_an_unreadable_snapshot_is_dropped(junk):
+    assert state_from_json(junk) is None
+
+
+def test_a_snapshot_without_a_cost_basis_round_trips():
+    state = snapshot_symbol_state(_rsi(qty=9), "AAPL")
+    state.avg_price = None
+    assert state_from_json(json.loads(json.dumps(state_to_json(state)))) == state
+
+
+# ---------- trades made outside the bot ----------
+
+
+def _rows(qty):
+    return [{"symbol": "AAPL", "quantity": qty, "avg_price": 95.0}] if qty else []
+
+
+async def _watch(bot, qty, start=None, ticks=(0, 60, 121)):
+    start = start or datetime.now()
+    for seconds in ticks:
+        await bot.follow_outside_trades(_rows(qty), start + timedelta(seconds=seconds))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ours, theirs", [(20, 0), (20, 12), (0, 30), (-5, 0)])
+async def test_shares_traded_by_hand_are_taken_over(ours, theirs):
+    strategy = _rsi(qty=max(ours, 0))
+    strategy._positions["AAPL"] = ours
+    bot = _bot([strategy])
+
+    await _watch(bot, theirs, ticks=(0, 60))
+    assert strategy.get_position("AAPL") == ours             # not on the first sight of it
+
+    await bot.follow_outside_trades(
+        _rows(theirs), datetime.now() + OUTSIDE_TRADE_AFTER + timedelta(seconds=1),
+    )
+    assert strategy.get_position("AAPL") == theirs
+    if theirs and not ours:
+        assert strategy._entry_prices["AAPL"] == Decimal("95.0")   # the stop has a basis
+    bot.notifier.send.assert_awaited_once()
+    bot._after_fill.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_difference_that_goes_away_is_not_a_trade():
+    strategy = _rsi(qty=20)
+    bot = _bot([strategy])
+    now = datetime.now()
+    for seconds, qty in ((0, 0), (60, 20), (125, 0), (180, 20), (250, 0)):
+        await bot.follow_outside_trades(_rows(qty), now + timedelta(seconds=seconds))
+    assert strategy.get_position("AAPL") == 20
+
+
+@pytest.mark.asyncio
+async def test_our_own_open_order_is_not_an_outside_trade():
+    """Its fill shows in the balance before the order poll reports it; taking
+    the count over first would have the fill counted twice."""
+    strategy = _rsi()
+    bot = _bot([strategy])
+    order = Order(
+        symbol="AAPL", market=Market.NASDAQ, side=OrderSide.BUY,
+        order_type=OrderType.MARKET, quantity=9, price=Decimal("100"), order_id="1",
+    )
+    bot.order_manager._active_orders["1"] = order
+    await _watch(bot, 9, ticks=(0, 60, 121, 300))
+    assert strategy.get_position("AAPL") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_fill_seen_a_moment_ago_starts_the_wait_over():
+    strategy = _rsi(qty=9)
+    bot = _bot([strategy])
+    start = datetime.now() - timedelta(seconds=30)
+    await bot.follow_outside_trades([], start)
+    bot.order_manager._touch("AAPL")                 # filled after that query
+    await bot.follow_outside_trades([], start + timedelta(seconds=121))
+    assert strategy.get_position("AAPL") == 9
+
+
+@pytest.mark.asyncio
+async def test_a_balance_that_has_not_caught_up_with_our_sale_is_not_believed():
+    """Should KIS keep listing sold shares for a while, they must not come
+    back as "bought by hand" — the bot would try to sell them again."""
+    strategy = _rsi(qty=0)
+    bot = _bot([strategy])
+    start = datetime.now()
+    await bot.follow_outside_trades(_rows(20), start - timedelta(seconds=60))
+    bot.order_manager.last_fill_at["AAPL"] = start - timedelta(seconds=30)
+    await _watch(bot, 20, start, ticks=(0, 60, 121, 600))
+    assert strategy.get_position("AAPL") == 0
+
+    # a count that moves afterwards is news again
+    await _watch(bot, 35, start, ticks=(700, 760, 821))
+    assert strategy.get_position("AAPL") == 35
+
+
+def test_a_symbol_sold_by_hand_is_not_bought_straight_back():
+    strategy = _rsi(qty=20)
+    reconcile_with_broker(strategy, "AAPL", None)
+    assert strategy._last_stop_exit_time["AAPL"] and strategy._last_exit_time["AAPL"]

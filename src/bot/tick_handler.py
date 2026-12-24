@@ -40,13 +40,15 @@ class TickHandlerMixin:
         await self.update_dashboard_status()
         await self.update_dashboard_positions()
         # Orders whose submission got no answer: look for them again, whether
-        # or not the signal that caused them is still there
-        resolve = getattr(self.order_manager, "resolve_unconfirmed", None)
-        if resolve is not None:
-            try:
-                await resolve()
-            except Exception as e:
-                logger.warning(f"Unconfirmed order check failed: {e!r}")
+        # or not the signal that caused them is still there. And cancels
+        # that did not go through at the session change.
+        for name in ("resolve_unconfirmed", "retry_failed_cancels"):
+            follow_up = getattr(self.order_manager, name, None)
+            if follow_up is not None:
+                try:
+                    await follow_up()
+                except Exception as e:
+                    logger.warning(f"Order follow-up {name} failed: {e!r}")
         # Symbol reconciliation runs in _config_sync_loop (market-independent),
         # not here — on_tick is gated behind is_market_open().
 
@@ -106,12 +108,14 @@ class TickHandlerMixin:
                     if (state := snapshot_symbol_state(strategy, symbol)) is not None:
                         held[symbol] = state
 
+            changed = False
             for strategy in strategies:
                 name = strategy.name_with_market
                 enabled = symbols_by_strategy.get(name, set())
                 current = set(strategy.symbols)
 
                 if enabled != current:
+                    changed = True
                     added = enabled - current
                     removed = current - enabled
                     strategy.symbols = list(enabled)
@@ -151,6 +155,10 @@ class TickHandlerMixin:
                         f"{sorted(enabled)}"
                     )
 
+            if changed:
+                # A symbol switched off has its ladder state only in memory
+                # and in this document; it must not wait for the next save
+                await self.save_runtime_state()
             await self._load_missing_history()
             await self._reload_if_out_of_step(configs)
         except Exception as e:

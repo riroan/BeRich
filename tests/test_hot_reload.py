@@ -21,9 +21,9 @@ def _bot_with_running_strategy(old_strategy, cfg):
     )
     bot.broker = SimpleNamespace(get_historical_bars=AsyncMock(return_value=[]))
     bot.dashboard = SimpleNamespace(
-        strategy_names=[], strategy_instances=[],
+        strategy_names=[], strategy_instances=[], positions={},
     )
-    bot.restore_strategy_state_from_positions = MagicMock()
+    bot._parked_symbol_state = {}
     bot._reload_lock = asyncio.Lock()
     bot._reload_retry_pending = False
     bot.notifier = None

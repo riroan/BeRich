@@ -127,6 +127,19 @@ def _canon_odno(odno: str | None) -> str:
     return (odno or "").lstrip("0") or "0"
 
 
+def _fill_numbers(row: dict) -> tuple[int, int, Decimal]:
+    """(filled quantity, open quantity, average fill price) of an order row.
+
+    _first_num falls through "0"/empty to the next key — a bare
+    `a or b or "0"` chain stops on the truthy string "0".
+    """
+    return (
+        int(row.get("ft_ccld_qty", "0") or "0"),
+        int(row.get("nccs_qty", "0") or "0"),
+        Decimal(_first_num(row, "ft_ccld_unpr3", "avg_prvs")),
+    )
+
+
 class KISBroker:
     """Korea Investment & Securities API Client"""
 
@@ -165,6 +178,9 @@ class KISBroker:
         # Orders whose state is being re-read after an execution notice
         self._notice_checks: dict[str, asyncio.Task] = {}
         self._notice_again: dict[str, bool] = {}
+        # Orders whose cancel KIS accepted but whose final filled quantity
+        # could not be read yet
+        self._cancel_accepted: set[str] = set()
 
         self._hts_id = hts_id
         self._exec_listener_task: asyncio.Task | None = None
@@ -924,6 +940,9 @@ class KISBroker:
         """
         if not (order := self._orders.get(order_id)):
             return False
+        if order_id in self._cancel_accepted:
+            # Asked for and granted earlier; only its final count is missing
+            return await self._finish_cancel(order)
 
         if self.paper_trading:
             routes = ["regular"]  # 모의투자 has no 주간거래
@@ -939,10 +958,7 @@ class KISBroker:
         for route in routes:
             ok, message = await self._send_overseas_cancel(order, market, route)
             if ok:
-                order.status = OrderStatus.CANCELLED
-                self._daytime_order_ids.discard(order_id)
-                await self._emit_order_event(order)
-                return True
+                return await self._finish_cancel(order)
             logger.warning(
                 f"Cancel of {order_id} ({order.symbol}) via the {route} "
                 f"endpoint refused: {message}"
@@ -956,6 +972,75 @@ class KISBroker:
         except Exception as e:
             logger.warning(f"Status check after failed cancel of {order_id}: {e!r}")
         return order.status == OrderStatus.CANCELLED
+
+    # The order query can trail an accepted cancel by a moment
+    CANCEL_CHECK_DELAYS = (0.0, 1.0, 2.0)
+
+    async def _finish_cancel(self, order: Order) -> bool:
+        """Close an order whose cancel was accepted, with what it had filled.
+
+        The cancel only stops the rest. Shares that filled before it may not
+        have been noticed yet (the poll runs every five minutes), and closing
+        the order without asking lost them: no fill row, no P&L, and a
+        strategy that never learned it holds them — so no stop loss either.
+
+        Returns True when the order ended cancelled, False when it turns out
+        to have filled in full or KIS could not be asked. In the last case
+        the order stays open here and a check keeps running in the background.
+        """
+        oid = order.order_id or ""
+        before = order.filled_quantity or 0
+        answered = False
+        for delay in self.CANCEL_CHECK_DELAYS:
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                row = await self._overseas_order_row(order)
+            except Exception as e:
+                logger.warning(f"Fill check after cancelling {oid} failed: {e!r}")
+                continue
+            answered = True
+            if row is None:
+                continue
+            filled, still_open, price = _fill_numbers(row)
+            if filled > (order.filled_quantity or 0):
+                order.filled_quantity = filled
+                if price > 0:
+                    order.filled_avg_price = price
+            if still_open == 0 or filled >= order.quantity:
+                break
+
+        if not answered:
+            self._cancel_accepted.add(oid)
+            self._check_after_notice(order, closing=True)
+            return False
+
+        self._cancel_accepted.discard(oid)
+        self._daytime_order_ids.discard(oid)
+        if order.status not in (OrderStatus.SUBMITTED, OrderStatus.PARTIAL_FILLED):
+            # The poll or a notice got there while we were asking
+            return order.status == OrderStatus.CANCELLED
+        filled = order.filled_quantity or 0
+        if filled >= order.quantity:
+            order.status = OrderStatus.FILLED
+            await self._emit_order_event(order)
+            return False
+        if filled > before:
+            # The strategy takes shares from fill events, not from a cancel
+            order.status = OrderStatus.PARTIAL_FILLED
+            await self._emit_order_event(order)
+        order.status = OrderStatus.CANCELLED
+        await self._emit_order_event(order)
+        return True
+
+    def order_limit_price(self, order: Order) -> Decimal | None:
+        """The limit a US order was sent with. ``order.price`` is the quote
+        it was priced from, not the limit itself."""
+        if not order.price or order.market == Market.KRX:
+            return order.price
+        return _marketable_limit_price(
+            order.price, order.side, self._slippage_buffer,
+        )
 
     async def _send_overseas_cancel(
         self, order: Order, market: Market, route: str,
@@ -1419,6 +1504,8 @@ class KISBroker:
         raw_open = row.get("nccs_qty")
         if raw_open is None or str(raw_open).strip() == "":
             return False
+        if order.order_id in self._cancel_accepted:
+            notified_closed = True
         try:
             if int(str(raw_open).strip()) != 0:
                 return False
@@ -1429,7 +1516,10 @@ class KISBroker:
         now = datetime.now()
         status_text = str(row.get("prcs_stat_name") or "")
         reject_code = str(row.get("rjct_rson") or "").strip().strip("0")
-        refused = bool(reject_code) or "거부" in status_text or "취소" in status_text
+        refused = (
+            bool(reject_code) or "거부" in status_text or "취소" in status_text
+            or order.order_id in self._cancel_accepted
+        )
         if notified_closed and refused:
             # KIS said so twice: a notice that the order was rejected or
             # cancelled, and this row. No need to wait out the minimum age.
@@ -1538,13 +1628,45 @@ class KISBroker:
     async def _query_overseas_fill(
         self, order: Order, notified_closed: bool = False,
     ) -> bool:
-        """Query KIS overseas inquire-ccnl for one order.
+        """Read one order's state at KIS and apply it.
 
         Mutates ``order`` (filled_quantity / filled_avg_price / status)
         in place and returns True iff the order advanced. Pure query —
         emits no event, so it is safe to call during startup
         reconciliation as well as from the live poller.
         """
+        try:
+            row = await self._overseas_order_row(order)
+        except BrokerError as e:
+            logger.warning(str(e))
+            return False
+        if row is None:
+            logger.debug(
+                f"Order {order.order_id} not in inquire-ccnl response",
+            )
+            return False
+
+        filled, still_open, price = _fill_numbers(row)
+        if filled <= (order.filled_quantity or 0):
+            if self._dead_at_broker(order, row, notified_closed):
+                order.status = OrderStatus.CANCELLED
+                self._daytime_order_ids.discard(order.order_id or "")
+                self._cancel_accepted.discard(order.order_id or "")
+                return True
+            return False  # nothing new
+
+        order.filled_quantity = filled
+        if price > 0:
+            order.filled_avg_price = price
+        if still_open == 0 and filled >= order.quantity:
+            order.status = OrderStatus.FILLED
+        else:
+            order.status = OrderStatus.PARTIAL_FILLED
+        return True
+
+    async def _overseas_order_row(self, order: Order) -> dict | None:
+        """KIS's row for one order (overseas inquire-ccnl), None when the
+        answer does not list it. Raises BrokerError when KIS refuses."""
         tr_id = "VTTS3035R" if self.paper_trading else "TTTS3035R"
         endpoint = "/uapi/overseas-stock/v1/trading/inquire-ccnl"
         headers = self._auth.get_headers(tr_id)
@@ -1588,42 +1710,11 @@ class KISBroker:
             data = await resp.json()
 
         if data.get("rt_cd") != "0":
-            logger.warning(
+            raise BrokerError(
                 f"inquire-ccnl rt_cd={data.get('rt_cd')} "
-                f"msg={data.get('msg1')}",
+                f"msg={data.get('msg1')}"
             )
-            return False
-
         for row in data.get("output", []) or []:
-            if _canon_odno(row.get("odno")) != _canon_odno(order.order_id):
-                continue
-
-            ft_ccld_qty = int(row.get("ft_ccld_qty", "0") or "0")
-            nccs_qty = int(row.get("nccs_qty", "0") or "0")
-            # _first_num falls through "0"/empty to the next key — a bare
-            # `a or b or "0"` chain stops on the truthy string "0".
-            ft_ccld_unpr = Decimal(
-                _first_num(row, "ft_ccld_unpr3", "avg_prvs")
-            )
-
-            prev_filled = order.filled_quantity or 0
-            if ft_ccld_qty <= prev_filled:
-                if self._dead_at_broker(order, row, notified_closed):
-                    order.status = OrderStatus.CANCELLED
-                    self._daytime_order_ids.discard(order.order_id or "")
-                    return True
-                return False  # nothing new
-
-            order.filled_quantity = ft_ccld_qty
-            if ft_ccld_unpr > 0:
-                order.filled_avg_price = ft_ccld_unpr
-            if nccs_qty == 0 and ft_ccld_qty >= order.quantity:
-                order.status = OrderStatus.FILLED
-            else:
-                order.status = OrderStatus.PARTIAL_FILLED
-            return True
-
-        logger.debug(
-            f"Order {order.order_id} not in inquire-ccnl response",
-        )
-        return False
+            if _canon_odno(row.get("odno")) == _canon_odno(order.order_id):
+                return row
+        return None

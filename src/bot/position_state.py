@@ -10,10 +10,14 @@ These helpers are the single place that knows which attributes are involved.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # {symbol: datetime} attributes that travel with a held symbol
 _TIME_ATTRS = ("_last_buy_time", "_last_sell_time")
@@ -127,6 +131,56 @@ def apply_position_record(strategy: Any, symbol: str, record: Any) -> bool:
     return True
 
 
+def state_to_json(state: Any) -> dict:
+    """A snapshot as plain JSON values, for the saved runtime state."""
+    fields = dict(vars(state))
+    fields["avg_price"] = str(state.avg_price) if state.avg_price is not None else None
+    fields["timers"] = {
+        attr: _iso(when) for attr, when in (state.timers or {}).items()
+    }
+    return fields
+
+
+def state_from_json(fields: dict) -> SimpleNamespace | None:
+    """state_to_json undone. None when it is not a usable snapshot."""
+    try:
+        quantity = int(fields["quantity"])
+        basis = fields.get("avg_price")
+        stages = {
+            name: int(fields.get(name) or 0)
+            for name in ("buy_stage", "sell_stage", "tp_stage", "sl_stage")
+        }
+        state = SimpleNamespace(
+            quantity=quantity,
+            avg_price=Decimal(str(basis)) if _positive(basis) else None,
+            market=str(fields.get("market") or ""),
+            last_buy_date=fields.get("last_buy_date"),
+            last_sell_date=fields.get("last_sell_date"),
+            timers={
+                attr: when for attr, raw in (fields.get("timers") or {}).items()
+                if attr in _TIMER_ATTRS and (when := _parse(raw)) is not None
+            },
+            **stages,
+        )
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+        return None
+    return state if quantity > 0 else None
+
+
+def known_states(strategies: Iterable[Any]) -> dict[str, SimpleNamespace | None]:
+    """{symbol: snapshot, or None when flat} for every symbol the strategies
+    keep a position for. A symbol that is missing is one nobody knows."""
+    known: dict[str, SimpleNamespace | None] = {}
+    for strategy in strategies:
+        if not hasattr(strategy, "_positions"):
+            continue
+        for symbol in list(getattr(strategy, "symbols", [])):
+            state = snapshot_symbol_state(strategy, symbol)
+            if state is not None or symbol not in known:
+                known[symbol] = state
+    return known
+
+
 def clear_symbol_state(strategy: Any, symbol: str) -> None:
     """Forget a symbol the strategy no longer trades, so stale counters
     cannot resurface if it is added back later.
@@ -177,14 +231,25 @@ def reconcile_with_broker(
     broker_qty = int(getattr(broker_position, "quantity", 0) or 0)
 
     if broker_qty <= 0:
-        if held <= 0:
+        if held == 0:
             return None
         # Sold while we were not looking (a resting order filled during a
         # restart, or a manual sale). Keeping the phantom shares makes every
-        # tick try to exit them and never reach the buy logic.
+        # tick try to exit them and never reach the buy logic. Below zero is
+        # the same trade seen from the other side: our own sell filled for
+        # shares the strategy did not know it had.
         if hasattr(strategy, "_reset_position"):
             strategy._reset_position(symbol)
         strategy._positions[symbol] = 0
+        if held > 0:
+            # Whoever sold did not mean for the bot to buy it back on the
+            # next tick: the waits after an exit apply, the longer one of a
+            # stop included. A missed fill of our own sets them itself
+            # afterwards (mark_stage_used).
+            now = datetime.now()
+            for attr in ("_last_exit_time", "_last_stop_exit_time"):
+                if isinstance(getattr(strategy, attr, None), dict):
+                    getattr(strategy, attr)[symbol] = now
         return f"held {held} in the saved state, none at the broker: cleared"
 
     avg = getattr(broker_position, "avg_entry_price", None)

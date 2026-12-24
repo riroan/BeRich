@@ -801,6 +801,10 @@ class TestOverseasCancelRouting:
             return _FakeResp(responses[len(calls) - 1])
 
         broker._session.post = MagicMock(side_effect=post)
+        broker._session.get = MagicMock(side_effect=lambda *a, **k: _FakeResp({
+            "rt_cd": "0",
+            "output": [{"odno": "123", "ft_ccld_qty": "0", "nccs_qty": "0"}],
+        }))
         broker._poll_overseas_order = AsyncMock()
         return broker, calls
 

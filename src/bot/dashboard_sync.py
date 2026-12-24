@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import logging
 
 from src.bot.position_state import stage_fields
-from src.core.types import Market
+from src.core.types import Market, Position
 from src.strategy.rsi_rules import as_levels
 from src.web.app import broadcast_update
 
@@ -40,12 +40,15 @@ class DashboardSyncMixin:
 
             stored_positions = False
             storage_failed = False
+            asked_at = datetime.now()
+            answers: dict[Market, list[dict]] = {}
             for market in markets:
                 positions = await self._update_market_positions(
                     market,
                     strategy_states,
                 )
                 if positions is not None:
+                    answers[market] = positions
                     self.dashboard.replace_positions_from_records(
                         positions,
                         market=market.value.upper(),
@@ -75,6 +78,29 @@ class DashboardSyncMixin:
                 await self.load_current_positions()
 
             await self._update_balances(us_only)
+
+            us_rows = [
+                row for market, rows in answers.items()
+                if market != Market.KRX for row in rows
+            ]
+            if len(answers) == len(markets):
+                # The risk limits are in USD; a symbol missing because its
+                # market did not answer would look sold
+                if self.risk_manager:
+                    self.risk_manager.update_positions([
+                        Position(
+                            symbol=row["symbol"], market=Market(row["market"].lower()),
+                            quantity=row["quantity"],
+                            avg_entry_price=Decimal(str(row["avg_price"])),
+                            current_price=Decimal(str(row["current_price"])),
+                            unrealized_pnl=Decimal(str(row["pnl"])),
+                        )
+                        for row in us_rows
+                    ])
+                try:
+                    await self.follow_outside_trades(us_rows, asked_at)
+                except Exception as e:
+                    logger.warning(f"Position comparison failed: {e!r}")
 
         except Exception as e:
             logger.debug(f"Error updating dashboard positions: {e}")

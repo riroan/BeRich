@@ -2,10 +2,11 @@
 
 import pytest
 from decimal import Decimal
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
-from src.risk.manager import RiskManager
+from src.risk.manager import RiskManager, trading_day
 from src.risk.limits import RiskLimits
 from src.core.types import Order, Position, Market, OrderSide, OrderType
 
@@ -120,7 +121,7 @@ class TestValidateOrder:
 
     def test_market_order_without_price_skips_value_checks(self, manager):
         o = Order(symbol="AAPL", market=Market.NASDAQ, side=OrderSide.BUY,
-                  order_type=OrderType.MARKET, quantity=99999, price=None)
+                  order_type=OrderType.MARKET, quantity=90, price=None)
         ok, _ = manager.validate_order(o)
         assert ok is True
 
@@ -207,8 +208,7 @@ class TestRecordTradeAndStats:
 
     def test_daily_reset_clears(self, manager):
         manager.record_trade(Decimal("-999"))
-        with patch("src.risk.manager.date") as md:
-            md.today.return_value = date(2099, 1, 1)
+        with patch("src.risk.manager.trading_day", return_value=date(2099, 1, 1)):
             ok, _ = manager.validate_order(
                 _order(quantity=1, price=Decimal("1"))
             )
@@ -246,3 +246,72 @@ class TestUpdateMethods:
         assert m._pct(0.25) == Decimal("250.00")
         m.update_account_value(Decimal("4000"))
         assert m._pct(0.25) == Decimal("1000.00")
+
+
+class TestLimitsCountWhatIsHeld:
+    """The per-stock and total limits saw each order on its own: with
+    nothing ever reported as held, 96% of the account went into one stock."""
+
+    @pytest.fixture
+    def manager(self):
+        return RiskManager(RiskLimits(), account_value=Decimal("10000"))
+
+    def _hold(self, manager, **quantities):
+        manager.update_positions([Position(
+            symbol=symbol, market=Market.NASDAQ, quantity=quantity,
+            avg_entry_price=Decimal("100"), current_price=Decimal("100"),
+            unrealized_pnl=Decimal("0"),
+        ) for symbol, quantity in quantities.items()])
+
+    def test_held_shares_count_towards_the_stock_limit(self, manager):
+        self._hold(manager, AAPL=20)
+        assert manager.validate_order(_order(quantity=5))[0] is True       # 25%
+        ok, reason = manager.validate_order(_order(quantity=6))
+        assert ok is False and "Position value too large" in reason
+
+    def test_other_stocks_count_towards_the_total(self, manager):
+        self._hold(manager, MSFT=90)
+        ok, reason = manager.validate_order(_order(quantity=11))
+        assert ok is False and "Total exposure" in reason
+
+    @pytest.mark.parametrize("held, allowed", [
+        ({}, 25), ({"AAPL": 20}, 5), ({"AAPL": 30}, 0), ({"MSFT": 90}, 10),
+    ])
+    def test_the_most_a_buy_may_add_is_what_validation_accepts(self, manager, held, allowed):
+        self._hold(manager, **held)
+        assert manager.max_buy_quantity("AAPL", Decimal("100")) == allowed
+        if allowed:
+            assert manager.validate_order(_order(quantity=allowed))[0] is True
+        assert manager.validate_order(_order(quantity=allowed + 1))[0] is False
+
+    def test_unknown_equity_allows_nothing(self):
+        manager = RiskManager(RiskLimits(), account_value=Decimal("0"))
+        assert manager.max_buy_quantity("AAPL", Decimal("100")) == 0
+
+
+class TestTradingDay:
+    def _kst(self, *args):
+        return datetime(*args, tzinfo=ZoneInfo("Asia/Seoul"))
+
+    @pytest.mark.parametrize("year_month", [(2026, 12), (2026, 7)])
+    def test_korean_midnight_is_the_middle_of_a_us_day(self, year_month):
+        before = self._kst(*year_month, 15, 23, 59)
+        after = self._kst(*year_month, 16, 0, 1)
+        close = self._kst(*year_month, 16, 6, 59)
+        assert trading_day(before) == trading_day(after) == trading_day(close)
+        assert trading_day(self._kst(*year_month, 16, 11, 0)) == date(*year_month, 16)
+
+    def test_a_losing_day_stays_closed_across_a_restart(self):
+        manager = RiskManager(RiskLimits(), account_value=Decimal("10000"))
+        manager.record_trade(Decimal("-301"))
+        saved = manager.export_day()
+
+        restarted = RiskManager(RiskLimits(), account_value=Decimal("10000"))
+        restarted.record_trade(Decimal("-10"))       # filled while it was down
+        restarted.restore_day(saved)
+        assert restarted.get_daily_stats()["daily_pnl"] == Decimal("-311")
+        assert restarted.validate_order(_order(quantity=1))[0] is False
+
+        next_day = RiskManager(RiskLimits(), account_value=Decimal("10000"))
+        next_day.restore_day({**saved, "day": "2020-01-02"})
+        assert next_day.get_daily_stats()["daily_trades"] == 0

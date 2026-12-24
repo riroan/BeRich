@@ -342,9 +342,8 @@ def test_a_rebuilt_instance_gets_the_parked_ladder_state():
         quantity=10, avg_price=100.0, market="NASDAQ", buy_stage=0, sell_stage=0,
     )})
     new = _rsi("solo")
-    apply_position_record(new, "AAPL", bot.dashboard.positions["AAPL"])   # the zeros
 
-    bot._apply_parked_state([], [new])
+    bot._carry_positions({}, [], [new])
 
     assert (new._buy_stages["AAPL"], new._sell_stages["AAPL"], new._sl_stages["AAPL"]) == (3, 1, 1)
     assert new._last_buy_time["AAPL"] == datetime(2026, 12, 1, 10, 0, 0)
@@ -361,9 +360,8 @@ def test_parked_ladder_state_is_dropped_when_the_holding_changed():
     record = SimpleNamespace(quantity=4, avg_price=100.0, market="NASDAQ", buy_stage=0, sell_stage=0)
     bot.dashboard = SimpleNamespace(positions={"AAPL": record})
     new = _rsi("solo")
-    apply_position_record(new, "AAPL", record)
 
-    bot._apply_parked_state([], [new])
+    bot._carry_positions({}, [], [new])
 
     assert new._positions["AAPL"] == 4 and new._buy_stages["AAPL"] == 1
     assert bot._parked_symbol_state == {}
