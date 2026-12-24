@@ -4782,3 +4782,12 @@ td[data-label="RSI"], td[data-label="Price"] {
     .sym-filter { max-width: none; margin-bottom: 12px; }
     .sym-filter input { min-height: 44px; border-radius: 12px; }
 }
+
+/* ===================== Sheets keep the page still =====================
+   Dragging on the dimmed backdrop, or past the end of a sheet's own
+   scroll, moved the page underneath it. */
+@media (max-width: 768px) {
+    .sheet-backdrop.show { touch-action: none; }
+    .add-symbol-card,
+    .sym-row.editing .sym-fields { overscroll-behavior: contain; }
+}
