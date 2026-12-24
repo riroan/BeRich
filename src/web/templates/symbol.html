@@ -81,7 +81,7 @@
             <div class="symbol-mobile-stat-grid">
                 <div class="symbol-stat-card">
                     <div class="symbol-label">RSI</div>
-                    <div class="symbol-stat-value {% if rsi is not none %}{% if rsi <= 24 or rsi >= 76 %}rsi-danger{% elif rsi <= 35 or rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}{% endif %}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
+                    <div class="symbol-stat-value {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
                     <div class="symbol-stat-sub">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
                 </div>
                 {% if not position %}
@@ -132,7 +132,7 @@
             </div>
             <div class="card">
                 <div class="label">RSI</div>
-                <div class="value small {% if rsi is not none %}{% if rsi <= 24 or rsi >= 76 %}rsi-danger{% elif rsi <= 35 or rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}{% endif %}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
+                <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
                 <div class="delta dim">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
             </div>
             <div class="card">
@@ -174,7 +174,7 @@
             </div>
             <div class="card">
                 <div class="label">RSI</div>
-                <div class="value small {% if rsi is not none %}{% if rsi <= 24 or rsi >= 76 %}rsi-danger{% elif rsi <= 35 or rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}{% endif %}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
+                <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
                 <div class="delta dim">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
             </div>
             <div class="card">
@@ -245,7 +245,7 @@
                         <span class="signal-tag {{ action_class }}">{{ action_text }}</span>
                         <span class="trm-main">
                             <span class="sym-badge trm-when" title="{{ log.timestamp }}">{{ trade_mobile_time }}</span>
-                            <span class="trm-sub"><span>{{ log.quantity }} × {% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
+                            <span class="trm-sub"><span>{{ "{:,}".format(log.quantity) }} × {% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span>{% if log.rsi is not none %}<span>RSI {{ "{:.0f}".format(log.rsi) }}</span>{% endif %}</span>
                         </span>
                         {% if log.action != 'buy' and log.pnl is not none %}
                         <span class="trm-right {{ log.pnl|tone }}">
@@ -279,7 +279,7 @@
                             <td class="time full-width" data-label="Time">{{ log.timestamp }}</td>
                             <td data-label="Action" class="tl"><span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span></td>
                             <td class="number" data-label="Price">{% if is_krx %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</td>
-                            <td class="number" data-label="Qty">{{ log.quantity }}</td>
+                            <td class="number" data-label="Qty">{{ "{:,}".format(log.quantity) }}</td>
                             <td class="number" data-label="RSI">{{ "{:.1f}".format(log.rsi) if log.rsi is not none else '-' }}</td>
                             <td class="number {{ 'positive' if log.pnl_pct is not none and log.pnl_pct >= 0 else ('negative' if log.pnl_pct is not none else '') }}" data-label="P&L">
                                 {{ "{:+.1f}%".format(log.pnl_pct) if log.pnl_pct is not none else '-' }}
@@ -310,12 +310,11 @@
             bg: '#0f172a',
             text: '#eaeaea',
             grid: '#1e293b',
-            up: '#10b981',
-            down: '#ef4444',
+            line: '#3b82f6',
             // Candles follow the Korean convention: red up, blue down
             candleUp: '#ef4444',
             candleDown: '#3b82f6',
-            rsi: '#3b82f6',
+            rsi: '#a78bfa',
             // Buys / the oversold (buy) zone red, sells / overbought blue —
             // the same Korean convention as the candles and P&L
             oversold: '#ef4444',
@@ -391,7 +390,7 @@
 
         (window.__charts = window.__charts || []).push(priceChart);
         const priceSeries = priceChart.addLineSeries({
-            color: colors.up,
+            color: colors.line,
             lineWidth: 2,
         });
 

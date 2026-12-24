@@ -173,7 +173,7 @@
                 <td data-label="Market" class="tl"><span class="market-badge market-${esc(String(t.market).toLowerCase())}">${esc(t.market)}</span></td>
                 <td data-label="Action" class="tl"><span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span></td>
                 <td data-label="Price">${priceText(t, t.price)}</td>
-                <td data-label="Qty">${esc(t.qty)}</td>
+                <td data-label="Qty">${num(t.qty, 0)}</td>
                 <td data-label="Amount">${priceText(t, t.qty * t.price)}</td>
                 <td data-label="RSI">${t.rsi !== null ? Number(t.rsi).toFixed(1) : '-'}</td>
                 <td data-label="P&L" class="${tone(t.pnl)}">${t.pnl !== null ? pnlText(t) : '-'}</td>
@@ -190,7 +190,7 @@
                 <span class="signal-tag ${tagClass(t.action)}">${esc(label(t.action))}</span>
                 <span class="trm-main">
                     <span class="sym-badge">${esc(t.symbol)}</span>
-                    <span class="trm-sub" title="${esc(t.ts)}"><span>${esc(raw.slice(11, 16))}</span><span>${esc(t.qty)} × ${priceText(t, t.price)}</span>${t.rsi !== null ? `<span>RSI ${Number(t.rsi).toFixed(0)}</span>` : ''}</span>
+                    <span class="trm-sub" title="${esc(t.ts)}"><span>${esc(raw.slice(11, 16))}</span><span>${num(t.qty, 0)} × ${priceText(t, t.price)}</span>${t.rsi !== null ? `<span>RSI ${Number(t.rsi).toFixed(0)}</span>` : ''}</span>
                 </span>
                 ${right}
             </a>`;
@@ -327,15 +327,15 @@
             if (pages <= 1) { container.innerHTML = ''; return; }
 
             let html = '';
-            html += `<button class="page-btn ${currentPage === 1 ? 'disabled' : ''}" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''} aria-label="Previous page">&lt;</button>`;
+            html += `<button class="page-btn ${currentPage === 1 ? 'disabled' : ''}" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''} aria-label="Previous page"><span class="chev back" aria-hidden="true"></span></button>`;
             for (let i = 1; i <= pages; i++) {
                 if (i === 1 || i === pages || (i >= currentPage - 2 && i <= currentPage + 2)) {
                     html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" data-page="${i}" ${i === currentPage ? 'aria-current="page"' : ''}>${i}</button>`;
                 } else if (i === currentPage - 3 || i === currentPage + 3) {
-                    html += '<span class="page-dots">...</span>';
+                    html += '<span class="page-dots">…</span>';
                 }
             }
-            html += `<button class="page-btn ${currentPage === pages ? 'disabled' : ''}" data-page="${currentPage + 1}" ${currentPage === pages ? 'disabled' : ''} aria-label="Next page">&gt;</button>`;
+            html += `<button class="page-btn ${currentPage === pages ? 'disabled' : ''}" data-page="${currentPage + 1}" ${currentPage === pages ? 'disabled' : ''} aria-label="Next page"><span class="chev" aria-hidden="true"></span></button>`;
             container.innerHTML = html;
         }
 

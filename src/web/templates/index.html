@@ -261,7 +261,7 @@
                     <span class="signal-tag {{ 'buy' if log.action == 'buy' else ('stop' if log.action == 'stop_loss' else 'sell') }}">{{ action_label(log.action) }}</span>
                     <span class="trm-main">
                         <span class="sym-badge">{{ log.symbol }}</span>
-                        <span class="trm-sub"><span>{{ t_raw[5:16] }}</span><span>{{ log.quantity }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span></span>
+                        <span class="trm-sub"><span>{{ t_raw[5:16] }}</span><span>{{ "{:,}".format(log.quantity) }} × {% if log.market == 'KRX' %}{{ "{:,.0f}".format(log.price) }}{% else %}${{ "{:,.2f}".format(log.price) }}{% endif %}</span></span>
                     </span>
                     {% if log.action != 'buy' and log.pnl is not none %}
                     <span class="trm-right {{ log.pnl|tone }}">

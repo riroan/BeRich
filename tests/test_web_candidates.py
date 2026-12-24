@@ -110,7 +110,7 @@ class TestConfiguredRSILadder:
         listed = {c.symbol for c in state.signal_candidates
                   if c.signal_type != "stop_loss_alert"}
         coloured = {s for s, r in rsi_values.items()
-                    if _rsi_class(s, r) in ("rsi-warning", "rsi-danger")}
+                    if _rsi_class(s, r) != "rsi-neutral"}
         assert listed == coloured
         # Sanity: the bands are the configured ones, not the old constants.
         assert "S40" in listed and "S41" not in listed   # buy_1 + 5

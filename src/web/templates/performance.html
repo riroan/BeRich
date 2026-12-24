@@ -46,7 +46,8 @@
         {% set return_class = 'positive' if performance.total_return_pct > 0 else ('negative' if performance.total_return_pct < 0 else '') %}
         {% set pnl_class = 'positive' if performance.total_pnl > 0 else ('negative' if performance.total_pnl < 0 else '') %}
         {% set cagr_class = 'positive' if performance.cagr > 0 else ('negative' if performance.cagr < 0 else '') %}
-        {% set mdd_class = 'negative' if performance.mdd > 3 else ('rsi-warning' if performance.mdd > 1 else 'positive') %}
+        {# A drawdown is a loss or nothing: no drawdown is not a gain #}
+        {% set mdd_class = 'negative' if performance.mdd >= 0.005 else '' %}
         {% set sharpe_class = 'positive' if performance.sharpe_ratio >= 3 else ('negative' if performance.sharpe_ratio < 1 else '') %}
         {% set win_pct = (performance.winning_trades / performance.total_trades * 100) if performance.total_trades > 0 else 0 %}
         {% set loss_pct = (100 - win_pct) if performance.total_trades > 0 else 0 %}
@@ -144,8 +145,8 @@
                 </div>
                 {% endfor %}
                 <a class="perf-stat-card perf-link-card" href="/analytics">
-                    <div class="label">Trade Analytics</div>
-                    <div class="value small">Win rate →</div>
+                    <div class="label">Win Rate <span class="go" aria-hidden="true"></span></div>
+                    <div class="value small">{{ "{:.0f}%".format(performance.win_rate) if performance.total_trades else '—' }}</div>
                     <div class="delta dim">{{ performance.total_trades|plural('closed trade') }}</div>
                 </a>
             </div>

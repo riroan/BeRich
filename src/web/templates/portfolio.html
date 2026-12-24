@@ -36,7 +36,7 @@
             </div>
             <div class="card">
                 <div class="label">Cash</div>
-                <div class="value small">${{ "{:,.2f}".format(cash_total) }}</div>
+                <div class="value small">{{ "-" if cash_total < 0 }}${{ "{:,.2f}".format(cash_total|abs) }}</div>
                 <div class="delta dim">{{ "{:.1f}".format(cash_weight) }}% of portfolio</div>
             </div>
             <div class="card">
@@ -281,7 +281,10 @@
                 ctx.fillText('INVESTED', cx, cy - 20);
                 ctx.fillStyle = light ? '#0f172a' : '#f8fafc';
                 ctx.font = 'bold 18px Inter, sans-serif';
-                ctx.fillText('$' + investedValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), cx, cy + 2);
+                // Eight digits and more do not fit inside the ring
+                ctx.fillText('$' + investedValue.toLocaleString('en-US', Math.abs(investedValue) >= 1e7
+                    ? { notation: 'compact', maximumFractionDigits: 2 }
+                    : { minimumFractionDigits: 2, maximumFractionDigits: 2 }), cx, cy + 2);
                 ctx.fillStyle = quiet;
                 ctx.font = '11px Inter, sans-serif';
                 ctx.fillText(investedPct.toFixed(1) + '%', cx, cy + 20);

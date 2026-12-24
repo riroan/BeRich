@@ -3,7 +3,7 @@
         <div class="header-right" aria-live="polite">
             {% set portfolio_rsi = avg_rsi() %}
             {% if portfolio_rsi is not none %}
-            <a href="/portfolio/rsi-trend" class="rsi-header-badge {% if portfolio_rsi <= 24 or portfolio_rsi >= 76 %}rsi-danger{% elif portfolio_rsi <= 35 or portfolio_rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}"
+            <a href="/portfolio/rsi-trend" class="rsi-header-badge {{ rsi_class('', portfolio_rsi) }}"
                aria-label="RSI {{ '%.0f'|format(portfolio_rsi) }}, portfolio blended"
                title="Portfolio RSI {{ '%.0f'|format(portfolio_rsi) }}">
                 RSI {{ "{:.0f}".format(portfolio_rsi) }}

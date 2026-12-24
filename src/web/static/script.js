@@ -155,6 +155,7 @@ class DashboardWebSocket {
     }
 
     updateDashboard(data) {
+        if (data.rsi_thresholds) this.rsiThresholds = data.rsi_thresholds;
         if (!data) return;
         if (data.symbol_names) this.symbolNames = data.symbol_names;
 
@@ -331,7 +332,7 @@ class DashboardWebSocket {
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
                     <td data-label="Value"><span class="pos-main">${krx ? fitNumber(Math.round(value).toLocaleString('en-US'), value, 7) : fitNumber(this.formatUSD(value, false, 0), value, 7, '$')}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
                     <td data-label="P&L" class="${pnlTone(pos.pnl_pct)}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? fitNumber((pnl > 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US'), pnl, 10, '', true) : fitNumber(this.formatUSD(pnl, true), pnl, 10, '$', true)}</span></td>
-                    <td data-label="RSI" class="${this.getRSIClass(pos.rsi)}">
+                    <td data-label="RSI" class="${this.getRSIClass(pos.rsi, pos.symbol)}">
                         ${rsiText(pos.rsi)}
                     </td>
                     <td data-label="Stage" class="tl">${this.renderStageCell(pos)}</td>
@@ -482,7 +483,7 @@ class DashboardWebSocket {
                         ${this.nameTag(symbol, 'div')}
                         <div class="rsi-price">${price ? this.formatPrice(price, market) : ''}</div>
                     </div>
-                    <span class="rsi-value ${this.getRSIClass(rsi)}">${rsi != null ? Number(rsi).toFixed(1) : '-'}</span>
+                    <span class="rsi-value ${this.getRSIClass(rsi, symbol)}">${rsi != null ? Number(rsi).toFixed(1) : '-'}</span>
                 </a>
             `;
         }).join('');
@@ -737,11 +738,14 @@ class DashboardWebSocket {
         });
     }
 
-    getRSIClass(rsi) {
+    // Same bands and classes as the server's rsi_class(), from the symbol's
+    // own ladder. Fixed numbers here recoloured the table on the first update.
+    getRSIClass(rsi, symbol) {
         const value = Number(rsi);
-        if (rsi === null || rsi === undefined || Number.isNaN(value)) return 'rsi-neutral';
-        if (value <= 24 || value >= 76) return 'rsi-danger';
-        if (value <= 35 || value >= 65) return 'rsi-warning';
+        if (rsi === null || rsi === undefined || Number.isNaN(value)) return '';
+        const { buy_1, buy_2, sell_1, sell_2 } = (this.rsiThresholds || {})[symbol] || {};
+        if (value <= (buy_1 ?? 30) + 5) return value <= (buy_2 ?? 25) ? 'rsi-low rsi-deep' : 'rsi-low';
+        if (value >= (sell_1 ?? 70) - 5) return value >= (sell_2 ?? 75) ? 'rsi-high rsi-deep' : 'rsi-high';
         return 'rsi-neutral';
     }
 

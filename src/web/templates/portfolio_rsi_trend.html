@@ -17,7 +17,7 @@
                 {% elif not trend %}
                 <p style="color:var(--dim);">Not enough RSI data yet.</p>
                 {% else %}
-                <div class="symbol-stat-value {% if latest_rsi <= 24 or latest_rsi >= 76 %}rsi-danger{% elif latest_rsi <= 35 or latest_rsi >= 65 %}rsi-warning{% else %}rsi-neutral{% endif %}" style="font-size:32px; margin-bottom:14px;">
+                <div class="symbol-stat-value {{ rsi_class('', latest_rsi) }}" style="font-size:32px; margin-bottom:14px;">
                     {{ "{:.1f}".format(latest_rsi) }}
                 </div>
 
@@ -41,7 +41,7 @@
         <script>
             const trend = {{ trend | tojson | safe }};
             if (trend.length) {
-                const colors = { bg: '#0f172a', grid: '#1e293b', rsi: '#3b82f6', oversold: '#ef4444', overbought: '#3b82f6' };
+                const colors = { bg: '#0f172a', grid: '#1e293b', rsi: '#a78bfa', oversold: '#ef4444', overbought: '#3b82f6' };
                 const container = document.getElementById('rsi-trend-chart');
 
                 function isMobile() { return window.innerWidth <= 768; }

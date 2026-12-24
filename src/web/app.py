@@ -1716,17 +1716,18 @@ templates.env.globals["avg_rsi"] = _avg_rsi
 def _rsi_class(symbol: str, rsi: float | None) -> str:
     """CSS class for an RSI readout, on the same bands as the candidate lists.
 
-    warning = the symbol is a buy/sell candidate; danger = it is already past
-    the first rung and heading for the second. Registered as a Jinja global
-    for the same reason as avg_rsi().
+    Which side it is nearing decides the colour, as everywhere else: buying
+    red, selling blue. "deep" is past the first rung and at the second. An
+    unknown symbol (the portfolio's average) gets the default ladder.
+    Registered as a Jinja global for the same reason as avg_rsi().
     """
     if rsi is None:
         return ""
     buy_1, buy_2, sell_1, sell_2 = dashboard_state.rsi_levels(symbol)
-    if rsi <= buy_2 or rsi >= sell_2:
-        return "rsi-danger"
-    if rsi <= buy_1 + 5 or rsi >= sell_1 - 5:
-        return "rsi-warning"
+    if rsi <= buy_1 + 5:
+        return "rsi-low rsi-deep" if rsi <= buy_2 else "rsi-low"
+    if rsi >= sell_1 - 5:
+        return "rsi-high rsi-deep" if rsi >= sell_2 else "rsi-high"
     return "rsi-neutral"
 
 
