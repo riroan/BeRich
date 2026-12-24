@@ -43,3 +43,11 @@ def test_password_login_is_gone():
 
 def test_healthz_needs_no_login():
     assert _client().get("/healthz").status_code == 200
+
+
+def test_the_page_behind_a_missing_sign_in_offers_the_way_back():
+    """It used to be one bare line of text with nothing to press."""
+    resp = _client().get("/login")
+    assert resp.status_code == 401
+    assert resp.headers["content-type"].startswith("text/html")
+    assert 'href="/oauth2/start?rd=/"' in resp.text

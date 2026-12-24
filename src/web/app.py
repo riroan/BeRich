@@ -12,7 +12,7 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -1907,6 +1907,44 @@ def symbol_neighbours(
     return ring[i - 1], ring[(i + 1) % len(ring)]
 
 
+# Shown when a request arrives without the Google gate's identity (an expired
+# sign-in that the gate did not catch, or an address that is not allowed).
+# Self-contained: it must render even when nothing else can be fetched.
+_SIGN_IN_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Sign in - BeRich</title>
+<style>
+  :root { color-scheme: dark light; --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --dim: #a6b3c6; --blue: #60a5fa; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --dim: #56657a; --blue: #1d4ed8; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+         padding: 24px; background: var(--bg); color: var(--text);
+         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: center; }
+  main { max-width: 360px; width: 100%; background: var(--card); border-radius: 12px; padding: 32px 24px; }
+  h1 { font-size: 28px; margin-bottom: 12px; }
+  h1 span { color: var(--blue); }
+  p { color: var(--dim); line-height: 1.5; margin-bottom: 20px; }
+  a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px;
+      border-radius: 8px; background: #2563eb; color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Be<span>Rich</span></h1>
+  <p>Sign in with the Google account that has access to this dashboard.</p>
+  <a href="/oauth2/start?rd=/">Sign in</a>
+</main>
+</body>
+</html>
+"""
+
+
 def _ticker_or_404(symbol: str) -> str:
     """A ticker from a URL, upper-cased; anything that is not shaped like
     one is simply not found (it also ends up in page scripts and queries)."""
@@ -2049,7 +2087,7 @@ def create_app() -> FastAPI:
     @app.get("/login")
     async def login_page():
         """Only reached by requests that skipped the Google gate (pages redirect here)"""
-        return PlainTextResponse("Google 로그인이 필요합니다", status_code=401)
+        return HTMLResponse(_SIGN_IN_PAGE, status_code=401)
 
     @app.get("/logout")
     async def logout():
