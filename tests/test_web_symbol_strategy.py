@@ -381,3 +381,35 @@ def test_a_slow_ticker_check_does_not_hold_up_other_edits(client, monkeypatch):
     # and a broker that does not answer is a clear refusal, not a 500
     assert results["add"].status_code == 400
     assert "did not answer" in results["add"].json()["detail"]
+
+
+def _symbols_of(client, name):
+    return {
+        s["name"]: s for s in client.get("/api/strategies").json()["strategies"]
+    }[name]
+
+
+def test_switching_a_symbol_to_a_wanted_state_is_not_a_flip(client):
+    """The page says which state it wants, so a repeat (a retry after a
+    lost reply, or a second device) cannot turn the symbol back on."""
+    rsi = _symbols_of(client, "rsi")   # AAPL starts disabled
+    url = f"/api/symbols/{rsi['id']}/toggle?symbol=AAPL"
+
+    for _ in range(2):
+        resp = client.post(url + "&enabled=false")
+        assert resp.status_code == 200
+        assert resp.json() == {"symbol": "AAPL", "enabled": False}
+    assert _symbols_of(client, "rsi")["symbols"][0]["enabled"] is False
+
+    for _ in range(2):
+        resp = client.post(url + "&enabled=true")
+        assert resp.json() == {"symbol": "AAPL", "enabled": True}
+    assert _symbols_of(client, "rsi")["symbols"][0]["enabled"] is True
+
+
+def test_toggle_without_a_wanted_state_still_flips(client):
+    rsi = _symbols_of(client, "rsi")
+    url = f"/api/symbols/{rsi['id']}/toggle?symbol=AAPL"
+
+    assert client.post(url).json()["enabled"] is True
+    assert client.post(url).json()["enabled"] is False

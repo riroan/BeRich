@@ -248,11 +248,26 @@
             }
         }
 
+        // The switch shows what is stored, not what was tapped: a symbol that
+        // looks off while the bot still trades it is the worst outcome here.
         async function toggleSymbol(id, symbol, el) {
             const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
-            if (row && el) row.classList.toggle('is-off', !el.checked);
-            try { await fetch(`/api/symbols/${id}/toggle?symbol=${encodeURIComponent(symbol)}`, {method: 'POST'}); }
-            catch (e) { setSymbolStatus('Failed: ' + e.message, 'error'); location.reload(); }
+            const wanted = el.checked;
+            const show = on => { el.checked = on; if (row) row.classList.toggle('is-off', !on); };
+            show(wanted);
+            el.disabled = true;
+            try {
+                const resp = await fetch(`/api/symbols/${id}/toggle?symbol=${encodeURIComponent(symbol)}&enabled=${wanted}`, {method: 'POST'});
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+                show(data.enabled !== false);
+                setSymbolStatus(`${symbol} ${data.enabled !== false ? 'on' : 'off'}.`, 'success');
+            } catch (e) {
+                show(!wanted);
+                setSymbolStatus(`${symbol} is still ${wanted ? 'off' : 'on'} — the change did not go through.`, 'error');
+            } finally {
+                el.disabled = false;
+            }
         }
 
         async function stepWeight(id, symbol, dir) {
@@ -401,8 +416,21 @@
             }
         }
 
+        // A select goes back to its stored option when the save fails
+        function savedOption(select) {
+            return [...select.options].find(o => o.defaultSelected) || select.options[0];
+        }
+        function restoreSelect(select) { select.value = savedOption(select).value; }
+        function rememberSelect(select) {
+            [...select.options].forEach(o => { o.defaultSelected = o.selected; });
+        }
+
         async function updateSector(id, symbol, sector) {
             const el = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"] .sym-sector`);
+            const failed = message => {
+                if (el) { restoreSelect(el); el.classList.toggle('is-unset', !el.value); refreshSummary(el.closest('.sym-row')); }
+                setSymbolStatus(message, 'error');
+            };
             if (el) el.classList.toggle('is-unset', !sector);
             try {
                 const resp = await fetch(`/api/symbols/${id}/sector?symbol=${encodeURIComponent(symbol)}`, {
@@ -410,9 +438,10 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({sector}),
                 });
-                if (!resp.ok) setSymbolStatus('Failed to update sector.', 'error');
-                else setSymbolStatus(`${symbol} sector updated.`, 'success');
-            } catch (e) { setSymbolStatus('Error: ' + e.message, 'error'); }
+                if (!resp.ok) { failed(`${symbol} sector was not saved.`); return; }
+                if (el) { rememberSelect(el); refreshSummary(el.closest('.sym-row')); }
+                setSymbolStatus(`${symbol} sector updated.`, 'success');
+            } catch (e) { failed(`${symbol} sector was not saved — the change did not go through.`); }
         }
 
         async function moveSymbol(id, symbol, el) {
@@ -427,6 +456,7 @@
                 const data = await resp.json();
                 if (!resp.ok) {
                     setSymbolStatus(data.detail || `Failed to move ${symbol}.`, 'error');
+                    restoreSelect(el);
                     el.disabled = false;
                     return;
                 }
@@ -434,6 +464,7 @@
                 location.reload();
             } catch (e) {
                 setSymbolStatus('Error: ' + e.message, 'error');
+                restoreSelect(el);
                 el.disabled = false;
             }
         }

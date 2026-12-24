@@ -591,6 +591,7 @@
 {% endblock %}
 
 {% block content %}
+        <div class="page-toast" id="settings-toast" role="status" aria-live="polite"></div>
         <div class="settings-page">
         <div class="settings-mobile-header">
             <h1>Settings</h1>
@@ -602,7 +603,7 @@
             <!-- Desktop: tabs -->
             <div class="strategy-tabs">
                 {% for cfg in strategy_configs %}
-                <button class="{{ 'active' if cfg.name == open_name else '' }}{{ '' if cfg.enabled else ' disabled' }}" onclick="switchStrategy({{ cfg.name|tojson|forceescape }}, this)">
+                <button class="{{ 'active' if cfg.name == open_name else '' }}{{ '' if cfg.enabled else ' disabled' }}" data-strategy="{{ cfg.name }}" onclick="switchStrategy({{ cfg.name|tojson|forceescape }}, this)">
                     <span class="strategy-tab-name">{{ cfg.name.split('_')|join('_<wbr>'|safe) }}</span>{% if not cfg.enabled %}<span class="strategy-tab-off">OFF</span>{% endif %}
                 </button>
                 {% endfor %}
@@ -671,7 +672,7 @@
                     </div>
                     <label class="toggle-switch" title="Enabled/Disabled" aria-label="{{ cfg.name }} enabled">
                         <input type="checkbox" {{ 'checked' if cfg.enabled else '' }}
-                            onchange="toggleStrategy({{ cfg.name|tojson|forceescape }}, this.checked)">
+                            onchange="toggleStrategy({{ cfg.name|tojson|forceescape }}, this)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
@@ -1116,8 +1117,43 @@
             }
         }
 
-        async function toggleStrategy(name, enabled) {
+        // The switch is at the top of the page and the status line at its
+        // end, so the outcome of a switch is said where it can be seen.
+        let settingsToastTimer = null;
+        function settingsToast(message, type = '') {
+            const toast = document.getElementById('settings-toast');
+            toast.textContent = message;
+            toast.className = `page-toast show ${type}`;
+            clearTimeout(settingsToastTimer);
+            settingsToastTimer = setTimeout(() => toast.classList.remove('show'), type === 'error' ? 6000 : 2500);
+        }
+
+        // The tab of a strategy that is off says OFF
+        function markStrategyTab(name, enabled) {
+            const tab = document.querySelector(`.strategy-tabs button[data-strategy="${CSS.escape(name)}"]`);
+            if (!tab) return;
+            tab.classList.toggle('disabled', !enabled);
+            const tag = tab.querySelector('.strategy-tab-off');
+            if (enabled && tag) tag.remove();
+            if (!enabled && !tag) {
+                const off = document.createElement('span');
+                off.className = 'strategy-tab-off';
+                off.textContent = 'OFF';
+                tab.appendChild(off);
+            }
+        }
+
+        // The switch must not show a state the save did not reach: a
+        // strategy that looks off while it still trades is the worst case.
+        async function toggleStrategy(name, box) {
+            const enabled = box.checked;
+            const stillWas = why => {
+                box.checked = !enabled;
+                setStrategyStatus(name, `Still ${enabled ? 'disabled' : 'enabled'} — ${why}`, 'error');
+                settingsToast(`${name} is still ${enabled ? 'disabled' : 'enabled'} — ${why}`, 'error');
+            };
             setStrategyStatus(name, 'Updating...');
+            box.disabled = true;
             try {
                 const resp = await fetch('/api/strategies/' + encodeURIComponent(name), {
                     method: 'PUT',
@@ -1125,13 +1161,17 @@
                     body: JSON.stringify({enabled}),
                 });
                 if (!resp.ok) {
-                    const data = await resp.json();
-                    setStrategyStatus(name, data.detail || 'Toggle failed', 'error');
+                    const data = await resp.json().catch(() => ({}));
+                    stillWas(data.detail || 'the change was refused.');
                 } else {
                     setStrategyStatus(name, enabled ? 'Enabled.' : 'Disabled.', 'success');
+                    settingsToast(`${name} ${enabled ? 'enabled' : 'disabled'}.`, 'success');
+                    markStrategyTab(name, enabled);
                 }
             } catch (e) {
-                setStrategyStatus(name, 'Error: ' + e.message, 'error');
+                stillWas('the change did not go through.');
+            } finally {
+                box.disabled = false;
             }
         }
 

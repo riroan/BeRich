@@ -3783,8 +3783,16 @@ def create_app() -> FastAPI:
 
     @app.post("/api/symbols/{config_id}/toggle")
     @_one_config_write_at_a_time
-    async def toggle_symbol(config_id: int, symbol: str):
-        """Toggle a symbol's enabled flag within a strategy config"""
+    async def toggle_symbol(
+        config_id: int, symbol: str, enabled: bool | None = None,
+    ):
+        """Switch a symbol on or off within a strategy config.
+
+        `enabled` is the state the page wants. Without it the flag is
+        flipped, which goes wrong the moment the page and the stored value
+        disagree (a second device, or a retry after a lost reply): the tap
+        meant to stop a symbol would start it.
+        """
         storage = await _get_web_storage()
         if not storage:
             raise HTTPException(
@@ -3806,7 +3814,10 @@ def create_app() -> FastAPI:
                 if sym == symbol_upper:
                     found = True
                     entry = s if isinstance(s, dict) else {"symbol": sym}
-                    entry["enabled"] = not entry.get("enabled", True)
+                    entry["enabled"] = (
+                        enabled if enabled is not None
+                        else not entry.get("enabled", True)
+                    )
                     new_symbols.append(entry)
                 else:
                     new_symbols.append(s)
