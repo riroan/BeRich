@@ -1792,6 +1792,22 @@ select option { background: var(--surface); color: var(--text); }
 .symbol-rsi-chart {
     border-top: 1px solid var(--border);
 }
+/* Why the chart is empty: loading, nothing recorded, or the request failed */
+.chart-note {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: 0 16px;
+    color: var(--dim); font-size: 13px; text-align: center;
+    pointer-events: none;
+}
+.chart-note[hidden] { display: none; }
+.chart-note button {
+    pointer-events: auto;
+    min-height: 36px; padding: 0 14px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--blue);
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
 .symbol-chart-label {
     position: absolute;
     top: 8px;

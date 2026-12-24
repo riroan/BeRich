@@ -210,13 +210,14 @@
                     <div class="chart-tf-toggle" role="group" aria-label="Chart mode">
                         <button type="button" class="chart-tf-btn active" data-tf="tick" aria-pressed="true">Intraday</button>
                         <button type="button" class="chart-tf-btn" data-tf="daily" aria-pressed="false">Daily</button>
-                        <button type="button" class="chart-tf-btn" data-tf="ha" aria-pressed="false" title="Heikin-Ashi (daily)" aria-label="Heikin-Ashi">HA</button>
+                        <button type="button" class="chart-tf-btn" data-tf="ha" aria-pressed="false" title="Heikin-Ashi (daily)" aria-label="HA, Heikin-Ashi">HA</button>
                     </div>
                 </div>
                 <div class="symbol-chart-stack">
                     <div class="symbol-chart-block symbol-price-chart">
                         <div class="symbol-chart-label">Price</div>
                         <div id="price-chart" class="chart-container-small" role="group" aria-label="{{ symbol }} price chart with trade markers" tabindex="0"></div>
+                        <div class="chart-note" id="chart-note" role="status" hidden><span id="chart-note-text"></span><button type="button" id="chart-note-retry" hidden>Try again</button></div>
                     </div>
                     <div class="symbol-chart-block symbol-rsi-chart">
                         <div class="symbol-chart-label">RSI</div>
@@ -518,6 +519,7 @@
         let tickMarkers = [];      // trade markers for the tick (분봉) series
         let oldestCursor = null;   // "YYYY-MM-DD HH:MM" of oldest loaded point
         let isLoading = false;
+        let tickLoaded = false;   // the intraday request has answered at least once
         let reachedEnd = false;
 
         // Active chart mode: 'tick' (분봉, per-tick line), 'daily' (일봉, daily
@@ -614,13 +616,39 @@
             let url = `/api/symbol/${symbol}/history?limit=${PAGE_SIZE}`;
             if (before) url += `&before=${encodeURIComponent(before)}`;
             const response = await fetch(url);
+            if (!response.ok) throw new Error('HTTP ' + response.status);
             return await response.json();
         }
 
+        // What the price chart says when it has nothing to draw: still
+        // loading, nothing recorded yet, or the request failed. An empty
+        // grid looked the same in all three cases.
+        const chartNoteEl = document.getElementById('chart-note');
+        let chartNoteTimer = null;
+        function chartNote(state, retry) {
+            clearTimeout(chartNoteTimer);
+            const text = document.getElementById('chart-note-text');
+            const button = document.getElementById('chart-note-retry');
+            if (!state) { chartNoteEl.hidden = true; return; }
+            const show = () => {
+                text.textContent = state === 'loading' ? 'Loading…'
+                    : state === 'empty' ? 'No price history yet'
+                    : 'Could not load the chart';
+                button.hidden = state !== 'failed';
+                button.onclick = retry || null;
+                chartNoteEl.hidden = false;
+            };
+            // a fast answer should not flash "Loading…"
+            if (state === 'loading') chartNoteTimer = setTimeout(show, 400); else show();
+        }
+
         async function loadInitial() {
+            chartNote('loading');
             try {
                 const data = await fetchPage();
+                tickLoaded = true;
                 resizeCharts();
+                if (timeframe === 'tick') chartNote(data.prices && data.prices.length ? null : 'empty');
 
                 if (data.prices && data.prices.length > 0) {
                     oldestCursor = data.prices[0].time;
@@ -659,6 +687,7 @@
                 stabilizeCharts(true);
             } catch (error) {
                 console.error('Error loading chart data:', error);
+                if (timeframe === 'tick') chartNote('failed', loadInitial);
             }
         }
 
@@ -711,6 +740,7 @@
                 }));
                 resizeCharts();
                 priceData = mergeSorted(priceData, newPricePoints);
+                if (timeframe === 'tick') chartNote(null);   // first ticks of a new symbol
                 priceSeries.setData(priceData);
 
                 if (data.trade_points && data.trade_points.length > 0) {
@@ -799,10 +829,14 @@
         // Load daily OHLC candles into the price/RSI charts. Times are
         // "YYYY-MM-DD" business days (no intraday timezone math needed).
         async function loadDaily(fit = true) {
+            // the 60 s refresh passes fit=false and must not blank a drawn chart
+            if (fit) chartNote('loading');
             try {
                 const response = await fetch(`/api/symbol/${symbol}/daily?limit=250`);
+                if (!response.ok) throw new Error('HTTP ' + response.status);
                 const data = await response.json();
                 resizeCharts();
+                if (timeframe !== 'tick') chartNote((data.prices || []).length ? null : 'empty');
 
                 dailyCandles = (data.prices || []).map(p => ({
                     time: p.time,
@@ -840,6 +874,7 @@
                 if (fit) showRecentDaily(dailyCandles.length);
             } catch (error) {
                 console.error('Error loading daily chart data:', error);
+                if (fit && timeframe !== 'tick') chartNote('failed', () => loadDaily(true));
             }
         }
 
@@ -878,6 +913,8 @@
                 rsiSeries.setData(rsiData);
                 applyRsiReferenceLines();
                 stabilizeCharts(true);
+                // intraday failed earlier and was never drawn: ask again
+                if (tickLoaded) chartNote(priceData.length ? null : 'empty'); else loadInitial();
             }
         }
 
