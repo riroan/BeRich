@@ -3,6 +3,7 @@ import asyncio
 from typing import AsyncIterator
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_EVEN
+from zoneinfo import ZoneInfo
 import logging
 
 from src.core.types import (
@@ -15,7 +16,7 @@ from src.core.types import (
     OrderSide,
 )
 from src.core.events import EventBus, Event, EventType
-from src.core.exceptions import BrokerError, OrderError
+from src.core.exceptions import BrokerError, OrderError, OrderOutcomeUnknown
 from src.utils.scheduler import Session, get_current_session
 from .auth import KISAuth
 from .mapper import KISMapper, _first_num
@@ -40,6 +41,44 @@ _KIS_REGULAR_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/order-rvsecncl"
 # An order has to be this old before "no open quantity" is believed
 _DEAD_ORDER_MIN_AGE = timedelta(seconds=60)
 _HTTP_TIMEOUT = aiohttp.ClientTimeout(total=20, connect=8)
+# Failures that happen before a request leaves: the broker never saw it
+_NEVER_SENT = tuple(
+    cls for cls in (
+        aiohttp.ClientConnectorError,
+        getattr(aiohttp, "ConnectionTimeoutError", None),
+    ) if cls is not None
+)
+# How recent an order has to be to be the one that just went unanswered
+_UNANSWERED_ORDER_WINDOW = timedelta(minutes=10)
+
+
+def _placed_just_now(row: dict, now: datetime | None = None) -> bool:
+    """Whether an order row's time of day is within the last few minutes.
+
+    KIS gives the time as HHMMSS without saying in which zone on every
+    account type, so both Korean and New York time are accepted. A row
+    with no readable time is not ruled out by this check.
+    """
+    raw = str(row.get("thco_ord_tmd") or row.get("ord_tmd") or "").strip()
+    digits = "".join(ch for ch in raw if ch.isdigit())[:6]
+    if len(digits) < 6:
+        return True
+    try:
+        placed = int(digits[:2]) * 3600 + int(digits[2:4]) * 60 + int(digits[4:6])
+    except ValueError:
+        return True
+    now = now or datetime.now()
+    window = _UNANSWERED_ORDER_WINDOW.total_seconds()
+    # The bot's clock is Korean time (TZ=Asia/Seoul), as everywhere else
+    new_york = now.replace(tzinfo=ZoneInfo("Asia/Seoul")).astimezone(
+        ZoneInfo("America/New_York"),
+    )
+    for clock in (now, new_york):
+        seconds = clock.hour * 3600 + clock.minute * 60 + clock.second
+        gap = abs(seconds - placed)
+        if min(gap, 86400 - gap) <= window:
+            return True
+    return False
 
 
 def _format_overseas_price(price: Decimal | None) -> str:
@@ -123,6 +162,9 @@ class KISBroker:
         self._orders: dict[str, Order] = {}
         # Orders this process placed through the daytime (주간거래) endpoint
         self._daytime_order_ids: set[str] = set()
+        # Orders whose state is being re-read after an execution notice
+        self._notice_checks: dict[str, asyncio.Task] = {}
+        self._notice_again: dict[str, bool] = {}
 
         self._hts_id = hts_id
         self._exec_listener_task: asyncio.Task | None = None
@@ -194,6 +236,9 @@ class KISBroker:
                     pass
         self._exec_listener_task = None
         self._exec_poll_task = None
+        for task in list(self._notice_checks.values()):
+            task.cancel()
+        self._notice_checks.clear()
 
         if self._websocket:
             await self._websocket.disconnect()
@@ -526,13 +571,113 @@ class KISBroker:
         # dedicated TR/endpoint; pre/regular/after all go through the
         # regular overseas endpoint with ORD_DVSN 00 (KIS routes by time).
         session = get_current_session(datetime.now())
-        if session == Session.DAY_MARKET:
-            return await self._retry_on_token_expiry(
-                self._submit_overseas_day_order, order,
-            )
-        return await self._retry_on_token_expiry(
-            self._submit_overseas_order, order,
+        submit = (
+            self._submit_overseas_day_order if session == Session.DAY_MARKET
+            else self._submit_overseas_order
         )
+        try:
+            return await self._retry_on_token_expiry(submit, order)
+        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+            if isinstance(e, _NEVER_SENT):
+                raise  # no connection was made: KIS has not seen the order
+            # Sent, but the answer did not arrive. KIS may well have taken
+            # the order; treating this as a failure had the same order sent
+            # again a minute later. Look for it before saying anything.
+            logger.warning(
+                f"No answer from KIS for {order.side.value} {order.symbol} "
+                f"x{order.quantity} ({e!r}); looking for the order"
+            )
+            try:
+                if (order_id := await self.find_submitted_order(order)):
+                    return order_id
+            except Exception as lookup_error:
+                logger.warning(f"Order lookup failed: {lookup_error!r}")
+            raise OrderOutcomeUnknown(
+                f"KIS did not answer the {order.side.value} order for "
+                f"{order.symbol}; it may have been placed"
+            ) from e
+
+    async def find_submitted_order(
+        self, order: Order, known_ids: tuple = (),
+    ) -> str | None:
+        """Find, at KIS, the order whose submission got no answer.
+
+        A match is an order this process does not know yet, for the same
+        symbol, side, quantity and limit price, placed within the last few
+        minutes. When found it is taken over — given its number, tracked,
+        announced as submitted — and the number is returned.
+        """
+        if order.market == Market.KRX or not order.price or self._session is None:
+            return None
+        limit = Decimal(_format_overseas_price(_marketable_limit_price(
+            order.price, order.side, self._slippage_buffer,
+        )))
+        known = {_canon_odno(k) for k in [*self._orders, *known_ids]}
+        side_code = "02" if order.side == OrderSide.BUY else "01"
+
+        for row in await self._recent_order_rows(order.symbol, order.market):
+            odno = str(row.get("odno") or "").strip()
+            if not odno or _canon_odno(odno) in known:
+                continue
+            if str(row.get("pdno") or "").strip().upper() != order.symbol.upper():
+                continue
+            if str(row.get("sll_buy_dvsn_cd") or "").strip() != side_code:
+                continue
+            try:
+                quantity = int(Decimal(str(row.get("ft_ord_qty") or "0")))
+                price = Decimal(_first_num(row, "ft_ord_unpr3"))
+            except ArithmeticError:
+                continue
+            if quantity != order.quantity or (price and price != limit):
+                continue
+            if not _placed_just_now(row):
+                continue
+            order.order_id = odno
+            order.status = OrderStatus.SUBMITTED
+            self._orders[odno] = order
+            logger.warning(
+                f"Found the unanswered order at KIS: {odno} "
+                f"({order.side.value} {order.symbol} x{order.quantity})"
+            )
+            await self._emit_order_event(order)
+            return odno
+        return None
+
+    async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
+        """Yesterday's and today's orders for one symbol (inquire-ccnl)."""
+        assert self._session is not None
+        tr_id = "VTTS3035R" if self.paper_trading else "TTTS3035R"
+        exchange_map = {
+            Market.NYSE: "NYSE",
+            Market.NASDAQ: "NASD",
+            Market.AMEX: "AMEX",
+        }
+        now = datetime.now()
+        params = {
+            "CANO": self._auth.account_no[:8],
+            "ACNT_PRDT_CD": self._auth.account_no[9:],
+            "PDNO": symbol,
+            # The order date is the exchange's, which can be a day behind
+            "ORD_STRT_DT": (now - timedelta(days=1)).strftime("%Y%m%d"),
+            "ORD_END_DT": now.strftime("%Y%m%d"),
+            "SLL_BUY_DVSN": "00",
+            "CCLD_NCCS_DVSN": "00",
+            "OVRS_EXCG_CD": exchange_map.get(market, "NASD"),
+            "SORT_SQN": "DS",
+            "ORD_DT": "",
+            "ORD_GNO_BRNO": "",
+            "ODNO": "",
+            "CTX_AREA_FK200": "",
+            "CTX_AREA_NK200": "",
+        }
+        async with self._session.get(
+            f"{self.base_url}/uapi/overseas-stock/v1/trading/inquire-ccnl",
+            headers=self._auth.get_headers(tr_id), params=params,
+        ) as resp:
+            data = await resp.json()
+        if data.get("rt_cd") != "0":
+            raise BrokerError(f"inquire-ccnl failed: {data.get('msg1')}")
+        return [row for row in (data.get("output") or []) if isinstance(row, dict)]
 
     async def _submit_domestic_order(self, order: Order) -> str:
         """Submit domestic stock order"""
@@ -1123,6 +1268,17 @@ class KISBroker:
             )
             return
 
+        if order.market != Market.KRX:
+            # Overseas: the notice is a prompt to look, not the fact itself.
+            # The socket is plain ws:// (KIS has no TLS endpoint), so what a
+            # frame says is not applied to a live order; the order's state
+            # is read from the HTTPS API, which is also where quantity and
+            # average price come from on the polling path.
+            self._check_after_notice(
+                order, closing=notice.is_rejected or notice.revise_cancel == "2",
+            )
+            return
+
         if notice.is_rejected:
             order.status = OrderStatus.REJECTED
         elif notice.revise_cancel == "2":
@@ -1151,6 +1307,57 @@ class KISBroker:
             f"{order.status.value} (qty={notice.qty}, price={notice.price})",
         )
         await self._emit_order_event(order)
+
+    # The order-status query can trail the notice by a moment
+    NOTICE_CHECK_DELAYS = (0.0, 2.0, 5.0, 15.0)
+
+    def _check_after_notice(self, order: Order, closing: bool) -> None:
+        """Start (or extend) the status check a notice asked for. One check
+        per order at a time; a notice arriving meanwhile makes it go round
+        again instead of starting a second one."""
+        oid = order.order_id or ""
+        running = self._notice_checks.get(oid)
+        if running is not None and not running.done():
+            self._notice_again[oid] = self._notice_again.get(oid, False) or closing
+            return
+        self._notice_checks[oid] = asyncio.create_task(
+            self._confirm_notice(order, closing),
+        )
+
+    async def _confirm_notice(self, order: Order, closing: bool) -> None:
+        oid = order.order_id or ""
+        open_states = (OrderStatus.SUBMITTED, OrderStatus.PARTIAL_FILLED)
+        try:
+            while True:
+                for delay in self.NOTICE_CHECK_DELAYS:
+                    if delay:
+                        await asyncio.sleep(delay)
+                    if order.status not in open_states:
+                        return
+                    try:
+                        changed = await self._query_overseas_fill(
+                            order, notified_closed=closing,
+                        )
+                    except Exception as e:
+                        logger.warning(f"Status check for {oid} failed: {e!r}")
+                        continue
+                    if changed:
+                        logger.info(
+                            f"Order {oid} {order.symbol} → {order.status.value} "
+                            f"(filled {order.filled_quantity}/{order.quantity} "
+                            f"@ {order.filled_avg_price}) after a notice",
+                        )
+                        await self._emit_order_event(order)
+                        break
+                if oid not in self._notice_again:
+                    return
+                closing = self._notice_again.pop(oid)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self._notice_again.pop(oid, None)
+            if self._notice_checks.get(oid) is asyncio.current_task():
+                self._notice_checks.pop(oid, None)
 
     async def _open_orders_poller(self) -> None:
         """Periodic REST fallback for orders the WS listener may have missed.
@@ -1196,7 +1403,9 @@ class KISBroker:
     # cancel/expiry notice ever reached us (KIS sends none for expiry).
     ORDER_EXPIRY = timedelta(hours=24)
 
-    def _dead_at_broker(self, order: Order, row: dict) -> bool:
+    def _dead_at_broker(
+        self, order: Order, row: dict, notified_closed: bool = False,
+    ) -> bool:
         """True when KIS shows the order with nothing left open and not
         fully filled — rejected, cancelled, or dropped with its session.
 
@@ -1218,12 +1427,19 @@ class KISBroker:
         if (order.filled_quantity or 0) >= (order.quantity or 0):
             return False
         now = datetime.now()
-        if order.created_at is None or now - order.created_at < _DEAD_ORDER_MIN_AGE:
-            return False
-
         status_text = str(row.get("prcs_stat_name") or "")
         reject_code = str(row.get("rjct_rson") or "").strip().strip("0")
         refused = bool(reject_code) or "거부" in status_text or "취소" in status_text
+        if notified_closed and refused:
+            # KIS said so twice: a notice that the order was rejected or
+            # cancelled, and this row. No need to wait out the minimum age.
+            logger.info(
+                f"Order {order.order_id} ({order.symbol}) rejected or cancelled "
+                f"at KIS (status '{status_text}', reject '{reject_code}')"
+            )
+            return True
+        if order.created_at is None or now - order.created_at < _DEAD_ORDER_MIN_AGE:
+            return False
         session_over = (
             order.created_at.date() != now.date()
             or get_current_session(order.created_at) != get_current_session(now)
@@ -1319,7 +1535,9 @@ class KISBroker:
             )
         return changed
 
-    async def _query_overseas_fill(self, order: Order) -> bool:
+    async def _query_overseas_fill(
+        self, order: Order, notified_closed: bool = False,
+    ) -> bool:
         """Query KIS overseas inquire-ccnl for one order.
 
         Mutates ``order`` (filled_quantity / filled_avg_price / status)
@@ -1390,7 +1608,7 @@ class KISBroker:
 
             prev_filled = order.filled_quantity or 0
             if ft_ccld_qty <= prev_filled:
-                if self._dead_at_broker(order, row):
+                if self._dead_at_broker(order, row, notified_closed):
                     order.status = OrderStatus.CANCELLED
                     self._daytime_order_ids.discard(order.order_id or "")
                     return True

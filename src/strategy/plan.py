@@ -26,8 +26,11 @@ def position_plan(
     A ladder that is spent reports None for its rung; it re-arms after the
     strategy's cooldown, which the stage-reset countdown already shows.
     """
-    buy_levels = params.get("avg_down_levels") or _DEFAULT_BUY_LEVELS
-    sell_levels = params.get("sell_levels") or _DEFAULT_SELL_LEVELS
+    # A ladder saved empty is switched off, as the strategy treats it; only
+    # a missing key means "the defaults". Showing the default rungs for an
+    # emptied ladder promised buys and sells that would never happen.
+    buy_levels = params.get("avg_down_levels", _DEFAULT_BUY_LEVELS) or []
+    sell_levels = params.get("sell_levels", _DEFAULT_SELL_LEVELS) or []
     if "stop_loss_levels" in params:
         sl_levels = params["stop_loss_levels"] or []
     else:

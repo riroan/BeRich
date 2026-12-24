@@ -62,7 +62,13 @@ def _resolve_stage(
     descending ladder (buy: fires on value <= threshold), operator.ge for
     an ascending ladder (sell: fires on value >= threshold).
     Returns (stage_idx or None, next actionable threshold or None).
+    An empty ladder is switched off: nothing fires.
     """
+    if not levels:
+        # All rows removed in Settings. This used to reach levels[0] below
+        # once the stage counter was past zero and raise on every tick —
+        # each one an alert, and no other signal for the symbol.
+        return None, None
     stage_idx = None
     next_threshold = (
         levels[current_stage][0] if current_stage < len(levels) else None

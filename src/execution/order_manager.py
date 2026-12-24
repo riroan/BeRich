@@ -14,6 +14,7 @@ from src.core.types import (
     trade_action,
 )
 from src.core.events import EventBus, Event, EventType
+from src.core.exceptions import OrderOutcomeUnknown
 from src.broker.base import Broker
 from src.risk.manager import RiskManager
 from src.data.storage import Storage
@@ -24,6 +25,10 @@ from src.core import decisions
 
 # After the broker rejects a buy for lack of funds, that symbol's buys pause
 BUY_BACKOFF = timedelta(minutes=30)
+# An order whose submission got no answer is looked for at the broker this
+# often, and for this long, before the bot is allowed to send it again
+UNCONFIRMED_RECHECK = timedelta(seconds=15)
+UNCONFIRMED_HOLD = timedelta(minutes=2)
 # Phrases KIS uses when an order exceeds what the account can pay for
 _INSUFFICIENT_FUNDS = ("주문가능", "매수가능", "증거금", "잔고")
 
@@ -85,6 +90,8 @@ class OrderManager:
         # dedup window) and was rejected again each time.
         self._buy_backoff: dict[str, datetime] = {}
         self._stopping = False
+        # (symbol, side) -> the order whose submission got no answer
+        self._unconfirmed: dict[tuple[str, str], dict] = {}
 
     async def start(self) -> None:
         """Start order manager"""
@@ -197,6 +204,15 @@ class OrderManager:
                 )
                 return
             del self._buy_backoff[signal.symbol]
+
+        # An order for this side went out and KIS never answered: find out
+        # whether it exists before anything else is sent
+        if await self._awaiting_confirmation(dedup_key):
+            note(
+                decisions.BLOCKED, "주문 응답이 없어 접수 여부 확인 중",
+                repeat_after=decisions.FUNDS_REPEAT_AFTER,
+            )
+            return
 
         # In-flight guard: with stage counters now advancing on FILL (not at
         # signal time), an unfilled order would otherwise have its stage
@@ -442,6 +458,38 @@ class OrderManager:
 
             # FIX-003: Register in active_orders BEFORE submit to prevent lost fills
             order_id = await self.broker.submit_order(order)
+            await self._after_submit(order, order_id, signal_metadata)
+        except OrderOutcomeUnknown as e:
+            # Not a failure: nobody knows yet. Sending it again now is how
+            # one signal became two orders.
+            side_key = "buy" if order.side == OrderSide.BUY else "sell"
+            now = datetime.now()
+            self._unconfirmed[(order.symbol, side_key)] = {
+                "order": order, "meta": signal_metadata or {},
+                "since": now, "checked": now,
+            }
+            logger.warning(f"Order outcome unknown: {e}")
+            decisions.record(
+                order.symbol, decisions.BLOCKED, side_key,
+                "주문 응답 없음 — 접수 여부 확인 중",
+            )
+            if self.notifier:
+                await self.notifier.notify_account_error(
+                    error=(
+                        f"{order.symbol} {'매수' if side_key == 'buy' else '매도'} "
+                        f"{order.quantity}주 주문에 증권사 응답이 없습니다. "
+                        f"접수됐는지 확인하고, 접수되지 않은 것이 확인된 "
+                        f"뒤에만 다시 주문합니다."
+                    ),
+                )
+        except Exception as e:
+            await self._on_submit_failed(order, signal_metadata, e)
+
+    async def _after_submit(
+        self, order: Order, order_id: str, signal_metadata: dict | None,
+    ) -> None:
+        """Everything that follows a submission the broker accepted."""
+        try:
             self._active_orders[order_id] = order
             self._order_meta[order_id] = signal_metadata or {}
             # It went through, so the next failure for it is news again
@@ -502,47 +550,97 @@ class OrderManager:
                 submitted=True,
             )
         except Exception as e:
-            logger.error(f"Failed to submit order: {e}")
+            # The order is at the broker and tracked; what failed is the
+            # bookkeeping around it. Calling this a failed order was wrong
+            # and invited a second one.
+            logger.error(
+                f"Order {order_id} was submitted, but recording it failed: {e!r}"
+            )
 
-            # Add failed trade to dashboard
-            dashboard = get_dashboard_state()
-            dashboard.add_trade_log(
+    async def _on_submit_failed(
+        self, order: Order, signal_metadata: dict | None, e: Exception,
+    ) -> None:
+        logger.error(f"Failed to submit order: {e}")
+
+        # Add failed trade to dashboard
+        dashboard = get_dashboard_state()
+        dashboard.add_trade_log(
+            symbol=order.symbol,
+            market=order.market.value.upper(),
+            action="buy" if order.side == OrderSide.BUY else "sell",
+            price=float(order.price),
+            quantity=order.quantity,
+            trigger_rule="failed",
+            result="failed",
+        )
+
+        if order.side == OrderSide.BUY and _is_insufficient_funds(e):
+            self._buy_backoff[order.symbol] = datetime.now() + BUY_BACKOFF
+            decisions.record(
+                order.symbol, decisions.REJECTED, "buy",
+                "주문가능금액 부족 — 30분 뒤 다시 시도",
+                repeat_after=decisions.FUNDS_REPEAT_AFTER,
+            )
+
+        # Send order failed notification (HIGH PRIORITY). Repeats of the
+        # same failure are held back by the notifier.
+        if self.notifier:
+            await self.notifier.notify_order_failed(
                 symbol=order.symbol,
-                market=order.market.value.upper(),
-                action="buy" if order.side == OrderSide.BUY else "sell",
-                price=float(order.price),
-                quantity=order.quantity,
-                trigger_rule="failed",
-                result="failed",
+                side=order.side.value,
+                reason=str(e),
+                code=getattr(e, "code", None),
+                stop_loss=(signal_metadata or {}).get("reason") == "stop_loss",
             )
 
-            if order.side == OrderSide.BUY and _is_insufficient_funds(e):
-                self._buy_backoff[order.symbol] = datetime.now() + BUY_BACKOFF
-                decisions.record(
-                    order.symbol, decisions.REJECTED, "buy",
-                    "주문가능금액 부족 — 30분 뒤 다시 시도",
-                    repeat_after=decisions.FUNDS_REPEAT_AFTER,
-                )
-
-            # Send order failed notification (HIGH PRIORITY). Repeats of the
-            # same failure are held back by the notifier.
-            if self.notifier:
-                await self.notifier.notify_order_failed(
-                    symbol=order.symbol,
-                    side=order.side.value,
-                    reason=str(e),
-                    code=getattr(e, "code", None),
-                    stop_loss=(signal_metadata or {}).get("reason") == "stop_loss",
-                )
-
-            await self.event_bus.publish(
-                Event(
-                    event_type=EventType.ERROR,
-                    data={"error": str(e), "order": order},
-                    timestamp=datetime.now(),
-                    source="OrderManager",
-                )
+        await self.event_bus.publish(
+            Event(
+                event_type=EventType.ERROR,
+                data={"error": str(e), "order": order},
+                timestamp=datetime.now(),
+                source="OrderManager",
             )
+        )
+
+    async def _awaiting_confirmation(self, key: tuple[str, str]) -> bool:
+        """Whether an unanswered order still blocks this (symbol, side)."""
+        if key not in self._unconfirmed:
+            return False
+        await self.resolve_unconfirmed()
+        return key in self._unconfirmed
+
+    async def resolve_unconfirmed(self) -> None:
+        """Look again for orders whose submission got no answer.
+
+        Found: it is taken over like any accepted order. Still not at the
+        broker when the hold runs out: it never arrived, and the signal may
+        produce a new order. Called on every tick, so this does not depend
+        on the signal that caused the order still being there.
+        """
+        now = datetime.now()
+        finder = getattr(self.broker, "find_submitted_order", None)
+        for key, pending in list(self._unconfirmed.items()):
+            order = pending["order"]
+            if callable(finder) and now - pending["checked"] >= UNCONFIRMED_RECHECK:
+                pending["checked"] = now
+                try:
+                    order_id = await finder(order)
+                except Exception as e:
+                    logger.warning(f"[{order.symbol}] Order lookup failed: {e!r}")
+                    # Not knowing is not "absent": the hold starts over
+                    pending["since"] = now
+                    continue
+                if order_id:
+                    self._unconfirmed.pop(key, None)
+                    await self._after_submit(order, order_id, pending["meta"])
+                    continue
+            if now - pending["since"] >= UNCONFIRMED_HOLD:
+                self._unconfirmed.pop(key, None)
+                logger.warning(
+                    f"[{order.symbol}] The unanswered {key[1]} order is not at "
+                    f"the broker after {UNCONFIRMED_HOLD.total_seconds():.0f}s: "
+                    f"it never arrived"
+                )
 
     async def _send_trade_notification(
         self,

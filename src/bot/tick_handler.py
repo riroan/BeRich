@@ -39,6 +39,14 @@ class TickHandlerMixin:
         await self._handle_session_transition()
         await self.update_dashboard_status()
         await self.update_dashboard_positions()
+        # Orders whose submission got no answer: look for them again, whether
+        # or not the signal that caused them is still there
+        resolve = getattr(self.order_manager, "resolve_unconfirmed", None)
+        if resolve is not None:
+            try:
+                await resolve()
+            except Exception as e:
+                logger.warning(f"Unconfirmed order check failed: {e!r}")
         # Symbol reconciliation runs in _config_sync_loop (market-independent),
         # not here — on_tick is gated behind is_market_open().
 

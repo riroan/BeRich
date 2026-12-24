@@ -558,7 +558,12 @@ class DiscordNotifier:
             f"오류: {error}\n"
             f"```"
         )
-        return await self.send(message, color=COLOR_RED)
+        # A strategy that fails does so again on the next tick, ten seconds
+        # later: one alert per error, then a count
+        return await self.send_throttled(
+            ("strategy_error", strategy_name, str(error)[:120]),
+            message, color=COLOR_RED,
+        )
 
     async def notify_auth_expired(self) -> bool:
         """Notify API authentication expired - HIGH PRIORITY"""

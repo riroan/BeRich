@@ -33,9 +33,9 @@ class ExecutionNotice:
     qty: int                # CNTG_QTY — 체결수량 (0 if not filled yet)
     price: Decimal          # CNTG_UNPR
     exec_time: str          # STCK_CNTG_HOUR (HHMMSS)
-    is_filled: bool         # CNTG_YN == "Y"
-    is_rejected: bool       # RFUS_YN == "Y"
-    is_accepted: bool       # ACPT_YN == "Y" (domestic only; overseas absent)
+    is_filled: bool         # CNTG_YN == "2" (1 = order/revise/cancel/reject)
+    is_rejected: bool       # RFUS_YN == "1" (0 = accepted)
+    is_accepted: bool       # ACPT_YN == "1" (2 = confirmed, 3 = cancelled)
     revise_cancel: str      # RCTF_CLS: "0"=정상 "1"=정정 "2"=취소
 
     @classmethod
@@ -70,7 +70,7 @@ class ExecutionNotice:
                 exec_time = fields[10]
                 rfus_yn = fields[11]
                 cntg_yn = fields[12]
-                acpt_yn = "N"
+                acpt_yn = fields[13] if len(fields) > 13 else ""
 
             side = "sell" if fields[4] in ("01", "1") else "buy"
             return cls(
@@ -82,9 +82,13 @@ class ExecutionNotice:
                 qty=int(qty_str) if qty_str.strip() else 0,
                 price=Decimal(price_str) if price_str.strip() else Decimal("0"),
                 exec_time=exec_time,
-                is_filled=cntg_yn == "Y",
-                is_rejected=rfus_yn == "Y",
-                is_accepted=acpt_yn == "Y",
+                # KIS sends digits here, not Y/N (official samples: RFUS_YN
+                # 0 승인 / 1 거부, CNTG_YN 1 주문·정정·취소·거부 / 2 체결,
+                # ACPT_YN 1 주문접수 / 2 확인 / 3 취소). Compared with "Y",
+                # no notice was ever a fill or a rejection.
+                is_filled=cntg_yn.strip() == "2",
+                is_rejected=rfus_yn.strip() == "1",
+                is_accepted=acpt_yn.strip() == "1",
                 revise_cancel=fields[5],
             )
         except (ValueError, IndexError) as e:
