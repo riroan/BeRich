@@ -232,7 +232,7 @@
         {% if symbol_trades %}
         <section class="trades-section">
             <div class="panel">
-                <h2>Trade History</h2>
+                <h2>Trade History <a class="section-link" href="/trades?symbol={{ symbol|urlencode }}">All trades &rarr;</a></h2>
                 <div class="symbol-trades-list-m">
                     {% for log in symbol_trades %}
                     {% set action_text = action_label(log.action) %}

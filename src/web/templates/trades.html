@@ -13,28 +13,28 @@
         <header class="page-mobile-title"><h1>Trades</h1></header>
         <!-- Summary — mobile strip (6a, ≤768px) -->
         <div class="trade-summary-strip">
-            <div class="tss-label">Realized P&amp;L</div>
-            <div class="tss-num {{ 'positive' if total_pnl > 0 else ('negative' if total_pnl < 0 else '') }}">{{ total_pnl|usd_signed }}</div>
-            <div class="tss-sub">{{ (trade_logs|length)|plural('trade') }} · {{ buy_count|plural('buy') }} · {{ sell_count|plural('sell') }}{% if closed %} · win {{ "{:.0f}".format(win_count / closed|length * 100) }}%{% endif %}</div>
+            <div class="tss-label" id="tss-label">Realized P&amp;L</div>
+            <div class="tss-num {{ 'positive' if total_pnl > 0 else ('negative' if total_pnl < 0 else '') }}" id="tss-num">{{ total_pnl|usd_signed }}</div>
+            <div class="tss-sub" id="tss-sub">{{ (trade_logs|length)|plural('trade') }} · {{ buy_count|plural('buy') }} · {{ sell_count|plural('sell') }}{% if closed %} · win {{ "{:.0f}".format(win_count / closed|length * 100) }}%{% endif %}</div>
         </div>
 
         <!-- Summary Cards — desktop (>768px) -->
         <div class="cards-row summary-desktop">
             <div class="card">
                 <div class="label">Total Trades</div>
-                <div class="value small">{{ trade_logs|length }}</div>
+                <div class="value small" id="sum-trades">{{ trade_logs|length }}</div>
             </div>
             <div class="card">
                 <div class="label">Buy Orders</div>
-                <div class="value small">{{ buy_count }}</div>
+                <div class="value small" id="sum-buys">{{ buy_count }}</div>
             </div>
             <div class="card">
                 <div class="label">Sell Orders</div>
-                <div class="value small">{{ sell_count }}</div>
+                <div class="value small" id="sum-sells">{{ sell_count }}</div>
             </div>
             <div class="card">
                 <div class="label">Realized P&amp;L</div>
-                <div class="value small {{ total_pnl|tone }}">{{ total_pnl|usd_signed }}</div>
+                <div class="value small {{ total_pnl|tone }}" id="sum-pnl">{{ total_pnl|usd_signed }}</div>
             </div>
         </div>
 
@@ -206,6 +206,88 @@
             return `<div class="trade-day-m"><span>${esc(text)}</span>${sum}</div>`;
         }
 
+        // The summary answers for what the filters keep: "how did NVDA do",
+        // "what did this month make". Unfiltered, it is the server's own figures.
+        const SUMMARY_IDS = ['tss-label', 'tss-num', 'tss-sub', 'sum-trades', 'sum-buys', 'sum-sells', 'sum-pnl'];
+        const summaryAtLoad = {};
+        SUMMARY_IDS.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) summaryAtLoad[id] = { html: el.innerHTML, cls: el.className };
+        });
+        const plural = (n, noun) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;
+        function updateSummary(visible) {
+            const filtered = currentFilter !== 'all' || !!currentSymbol || !!periodStart;
+            if (!filtered) {
+                SUMMARY_IDS.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el && summaryAtLoad[id]) { el.innerHTML = summaryAtLoad[id].html; el.className = summaryAtLoad[id].cls; }
+                });
+                return;
+            }
+            const buys = visible.filter(t => t.action === 'buy').length;
+            const sells = visible.length - buys;
+            const closed = visible.filter(t => t.pnl !== null && !isKrx(t));
+            const pnl = closed.reduce((sum, t) => sum + t.pnl, 0);
+            const wins = closed.filter(t => t.pnl > 0).length;
+            const pnlStr = (pnl > 0.005 ? '+$' : (pnl < -0.005 ? '-$' : '$')) + num(Math.abs(pnl), 2);
+            const what = [
+                currentSymbol,
+                periodFilter.value !== '' ? periodFilter.selectedOptions[0].textContent : '',
+                currentFilter !== 'all' ? actionFilter.selectedOptions[0].textContent : '',
+            ].filter(Boolean).join(' · ');
+            const set = (id, text, cls) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.textContent = text;
+                if (cls !== undefined) el.className = cls;
+            };
+            set('tss-label', 'Realized P&L · ' + what);
+            set('tss-num', pnlStr, 'tss-num ' + tone(pnl));
+            set('tss-sub', [plural(visible.length, 'trade'), plural(buys, 'buy'), plural(sells, 'sell')].join(' · ')
+                + (closed.length ? ` · win ${Math.round(wins / closed.length * 100)}%` : ''));
+            set('sum-trades', visible.length.toLocaleString('en-US'));
+            set('sum-buys', buys.toLocaleString('en-US'));
+            set('sum-sells', sells.toLocaleString('en-US'));
+            set('sum-pnl', pnlStr, 'value small ' + tone(pnl));
+        }
+
+        // Filters and page survive a visit to a symbol and back
+        const STATE_KEY = 'berich.trades';
+        function rememberState() {
+            try {
+                sessionStorage.setItem(STATE_KEY, JSON.stringify({
+                    period: periodFilter.value, action: actionFilter.value, symbol: symbolFilter.value, page: currentPage,
+                }));
+            } catch (e) { /* private mode */ }
+        }
+        function restoreState() {
+            // Coming back (or reloading) returns to the same view; opening
+            // Trades afresh from the tab bar starts with everything.
+            const nav = (performance.getEntriesByType('navigation')[0] || {}).type;
+            let saved = {};
+            if (nav === 'back_forward' || nav === 'reload') {
+                try { saved = JSON.parse(sessionStorage.getItem(STATE_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+            }
+            // /trades?symbol=NVDA (the link on a symbol's page) opens on that
+            // symbol alone. The address is then cleaned, so a reload keeps
+            // whatever the filters have been changed to since.
+            const asked = new URLSearchParams(location.search).get('symbol');
+            if (asked) {
+                if (nav !== 'back_forward' && nav !== 'reload') saved = { symbol: asked.toUpperCase() };
+                history.replaceState(null, '', location.pathname);
+            }
+            const pick = (select, value) => {
+                if (value !== undefined && [...select.options].some(o => o.value === String(value))) select.value = String(value);
+            };
+            pick(periodFilter, saved.period);
+            pick(actionFilter, saved.action);
+            pick(symbolFilter, saved.symbol);
+            periodStart = startOfPeriod(periodFilter.value);
+            currentFilter = actionFilter.value;
+            currentSymbol = symbolFilter.value;
+            return Number(saved.page) || 1;
+        }
+
         function showPage(page) {
             const visible = visibleTrades();
             const pages = Math.max(1, Math.ceil(visible.length / ROWS_PER_PAGE));
@@ -233,6 +315,8 @@
             if (visibleCount) visibleCount.textContent = visible.length;
 
             renderPagination(visible.length);
+            updateSummary(visible);
+            rememberState();
         }
 
         function renderPagination(visibleTotal) {
@@ -271,9 +355,12 @@
             const btn = event.target.closest('.page-btn[data-page]');
             if (!btn || btn.disabled) return;
             showPage(Number(btn.dataset.page));
+            // the buttons are at the foot of the list: start the new page at its top
+            const top = document.querySelector('.trades-card').getBoundingClientRect().top;
+            if (top < 0) window.scrollTo({ top: window.scrollY + top - 8 });
         });
 
         // Init
-        if (TRADES.length > 0) showPage(1);
+        if (TRADES.length > 0) showPage(restoreState());
     </script>
 {% endblock %}

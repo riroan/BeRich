@@ -3718,6 +3718,10 @@ select option { background: var(--surface); color: var(--text); }
     display: flex; align-items: center; gap: 12px; margin-left: auto;
 }
 .alloc-head-link { font-size: 13px; font-weight: 500; color: var(--dim); }
+/* A quiet link at the end of a card title ("All trades →") */
+.section-link { position: relative; font-size: 13px; font-weight: 500; color: var(--dim); white-space: nowrap; }
+.section-link::after { content: ""; position: absolute; inset: -12px -8px; }
+.section-link:hover { color: var(--text); }
 .alloc-toggle {
     display: inline-flex; background: var(--bg);
     border: 1px solid var(--border); border-radius: 8px; padding: 2px;
