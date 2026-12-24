@@ -120,11 +120,11 @@
                         </div>
                         <div class="pb-field">
                             <label for="pb-commission" title="Charged on every fill, as a percent of its value">Fee %</label>
-                            <input type="number" id="pb-commission" class="pb-num" value="0" min="0" max="5" step="0.01">
+                            <input type="number" inputmode="decimal" id="pb-commission" class="pb-num" value="0" min="0" max="5" step="0.01">
                         </div>
                         <div class="pb-field">
                             <label for="pb-slippage" title="Each fill is this much worse than the price it triggered at">Slippage %</label>
-                            <input type="number" id="pb-slippage" class="pb-num" value="0" min="0" max="5" step="0.01">
+                            <input type="number" inputmode="decimal" id="pb-slippage" class="pb-num" value="0" min="0" max="5" step="0.01">
                         </div>
                     </div>
 
@@ -236,7 +236,7 @@
                         ${['nasdaq', 'nyse', 'amex', 'krx'].map(m =>
                             `<option value="${m}"${m === market ? ' selected' : ''}>${m.toUpperCase()}</option>`).join('')}
                     </select>
-                    <input type="number" class="pb-weight pb-num" aria-label="Max weight percent" min="0.1" max="100" step="0.5" value="${item.weight ?? 20}">
+                    <input type="number" inputmode="decimal" class="pb-weight pb-num" aria-label="Max weight percent" min="0.1" max="100" step="0.5" value="${item.weight ?? 20}">
                     <select class="pb-strategy" aria-label="Strategy">${strategyOptions(item.strategy)}</select>
                     <button type="button" class="pb-remove" aria-label="Remove symbol">×</button>`;
                 row.querySelector('.pb-remove').addEventListener('click', () => { row.remove(); updateCount(); });
