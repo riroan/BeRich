@@ -763,6 +763,7 @@
                             <div id="bt-rsi-chart" class="chart-container-small" role="group" aria-label="Backtest RSI chart" tabindex="0"></div>
                         </div>
                     </div>
+                    {% include "_chart_credit.html" %}
                     <p class="sr-only">Backtest price and RSI charts. Run a backtest to populate price movement, trade markers, RSI values, and reference levels.</p>
                 </div>
             </div>
@@ -990,7 +991,7 @@
                 priceChart = LightweightCharts.createChart(priceContainer, {
                     // A vertical swipe on the chart scrolls the page on touch screens
                     handleScroll: { vertTouchDrag: false },
-                    layout: { background: { color: colors.bg }, textColor: '#94a3b8', fontSize: isMobile ? 10 : 12 },
+                    layout: { background: { color: colors.bg }, textColor: '#94a3b8', fontSize: isMobile ? 10 : 12, attributionLogo: false },
                     grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
                     rightPriceScale: { borderColor: colors.grid, minimumWidth: isMobile ? 50 : 80 },
                     width: chartWidth(priceContainer),

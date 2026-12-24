@@ -202,6 +202,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                     </div>
                 </div>
                 <div id="equity-chart" class="chart-container-small" role="group" aria-label="Portfolio equity curve chart" tabindex="0"></div>
+                {% include "_chart_credit.html" %}
                 <p class="sr-only">Interactive equity curve chart. Monthly returns are listed below.</p>
             </section>
 
@@ -260,6 +261,7 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                     background: { color: colors.bg },
                     textColor: colors.text,
                     fontSize: isMobile ? 10 : 12,
+                    attributionLogo: false,   // credited under the chart
                 },
                 grid: {
                     vertLines: { color: colors.grid },

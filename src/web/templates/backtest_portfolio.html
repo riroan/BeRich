@@ -194,6 +194,7 @@
                     <span><i style="background:#94a3b8"></i>Equal-weight buy &amp; hold</span>
                 </div>
                 <div class="pb-chart" id="pb-chart"></div>
+                {% include "_chart_credit.html" %}
             </div>
             <div class="panel">
                 <div class="section-title">By Symbol</div>
@@ -325,7 +326,7 @@
                 if (!chart) {
                     chart = LightweightCharts.createChart(container, {
                         width: container.clientWidth, height: container.clientHeight,
-                        layout: { background: { color: 'transparent' }, textColor: '#94a3b8' },
+                        layout: { background: { color: 'transparent' }, textColor: '#94a3b8', attributionLogo: false },
                         grid: { vertLines: { color: 'rgba(148,163,184,.12)' }, horzLines: { color: 'rgba(148,163,184,.12)' } },
                         rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
                         // a finger moving up or down the chart scrolls the page

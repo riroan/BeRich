@@ -4812,3 +4812,17 @@ td[data-label="RSI"], td[data-label="Price"] {
 .not-found h2 { font-size: 16px; font-weight: 600; color: var(--white); margin-bottom: 8px; }
 .not-found p { color: var(--dim); font-size: 14px; line-height: 1.5; margin-bottom: 16px; }
 .not-found .btn { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ===================== Chart credit =====================
+   The chart library's notice and link, under the chart rather than as a
+   logo inside it (see _chart_credit.html). */
+.chart-credit {
+    margin: 8px 2px 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.4;
+    text-align: right;
+}
+.chart-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.chart-credit a:hover { color: var(--text); }
+.chart-credit span { white-space: nowrap; }
