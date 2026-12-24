@@ -171,7 +171,7 @@
                         <div id="pb-rows" style="--n: {{ initial_portfolio['items']|length }}"></div>
                     </div>
                     <div class="pb-note">
-                        Each symbol trades by its saved strategy's current settings and is capped at its max weight of the account.
+                        Each symbol trades by its saved strategy's current settings and is capped at its max weight of the account{% if position_cap_pct() %}, and at {{ "%g"|format(position_cap_pct()) }}% (the bot's risk limit) where that is lower{% endif %}.
                         All symbols share one cash balance, so a buy can be cut short when the cash runs out, as in live trading.
                         Rows with a blue edge are positions you hold now.
                     </div>

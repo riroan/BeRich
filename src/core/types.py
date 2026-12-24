@@ -144,6 +144,18 @@ class Fill:
     complete: bool = True
 
 
+def realized_pct(pnl, price, quantity) -> float | None:
+    """A sale's realized P&L as a percent of what the shares had cost.
+
+    Fill rows keep the sale price and the P&L, not the cost; the two give it
+    back. Dividing by the proceeds instead showed a 20% loss as -25%.
+    """
+    if pnl is None or not price or not quantity:
+        return None
+    cost = float(price) * quantity - float(pnl)
+    return round(float(pnl) / cost * 100, 2) if cost > 0 else None
+
+
 def trade_action(side: str, reason: str | None) -> str:
     """Map an order side + signal reason to a dashboard trade-log action.
 

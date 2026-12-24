@@ -30,6 +30,7 @@ import logging
 import json
 import re
 
+from src.analytics.cash_flows import date_flows_by_equity, parse_time
 from src.analytics.tax import capital_gains_tax_by_year, usdkrw_rates
 from src.web import security
 
@@ -382,12 +383,7 @@ def _equity_usd_value(point: dict[str, Any]) -> float:
     return equity_usd_value(point)
 
 
-def _parse_flow_ts(value: Any) -> datetime | None:
-    try:
-        ts = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return ts.replace(tzinfo=None)
+_parse_flow_ts = parse_time
 
 
 # The dashboard's "today" starts at midnight KST: it shows the calendar
@@ -431,7 +427,7 @@ def day_start_equity(
     if base is None or base_ts is None or base <= 0:
         return None
 
-    for flow in flows:
+    for flow in date_flows_by_equity(history, flows):
         if flow.get("flow_type") == "initial":
             continue
         ts = _parse_flow_ts(flow.get("timestamp"))
@@ -453,6 +449,9 @@ def flow_adjusted_series(
     adjust returns. Each returned point gains ``deposit_adjusted_usd`` (USD
     value minus in-window net deposits) and ``twr_index`` (chained return
     index starting at 100). Also returns the list of interval returns.
+
+    A flow counts in the interval where the equity jumped by its amount, not
+    at the minute it was written down (see date_flows_by_equity).
     """
     series = []
     for point in points:
@@ -462,7 +461,7 @@ def flow_adjusted_series(
             series.append((ts, value, point))
 
     events = []
-    for flow in flows or []:
+    for flow in date_flows_by_equity(points, flows):
         if flow.get("flow_type") != "adjustment":
             continue
         ts = _parse_flow_ts(flow.get("timestamp"))
@@ -706,6 +705,9 @@ class DashboardState:
 
         # Trade logs (extended from recent_orders)
         self.trade_logs: list[TradeLog] = []
+        # The risk limit on one stock, as a percent of the account. Set by
+        # the bot; None when no bot runs in this process.
+        self.position_cap_pct: float | None = None
 
         # Signal candidates
         self.signal_candidates: list[SignalCandidate] = []
@@ -2938,6 +2940,7 @@ def create_app() -> FastAPI:
                 start=datetime.fromisoformat(body.start_date),
                 commission_pct=body.commission_pct,
                 slippage_pct=body.slippage_pct,
+                position_cap=(dashboard_state.position_cap_pct or 100.0) / 100,
             )
             result["skipped"] = sorted(set(result["skipped"]) | set(missing))
             for row in result["symbols"]:
@@ -3315,8 +3318,11 @@ def create_app() -> FastAPI:
         if _day_start_cache.get("key") == key:
             return _day_start_cache["value"]
         try:
-            # 4 days back covers a weekend with no snapshots
-            history = await storage.get_equity_history(days=4, slim=True)
+            # 4 days back covers a weekend with no snapshots; with deposits
+            # on record, far enough to see when their money arrived
+            history = await storage.get_equity_history(
+                days=9 if len(flows) > 1 else 4, slim=True,
+            )
             value = day_start_equity(history, flows)
             if value is not None:
                 _day_start_cache.update(key=key, value=value)
@@ -3435,7 +3441,7 @@ def create_app() -> FastAPI:
         finally:
             await storage.close()
 
-        from src.core.types import trade_action
+        from src.core.types import realized_pct, trade_action
 
         def _enum_value(value) -> str:
             if hasattr(value, "value"):
@@ -3466,11 +3472,6 @@ def create_app() -> FastAPI:
         for fill in fills:
             side = _enum_value(fill.side)
             pnl = float(fill.pnl) if fill.pnl is not None else None
-            cost = float(fill.price) * fill.quantity
-            pnl_pct = (
-                pnl / cost * 100
-                if pnl is not None and cost > 0 else None
-            )
             dashboard_state.add_trade_log(
                 symbol=fill.symbol,
                 market=_enum_value(fill.market).upper(),
@@ -3481,7 +3482,7 @@ def create_app() -> FastAPI:
                 trigger_rule=fill.reason or "historical",
                 result="success",
                 pnl=pnl,
-                pnl_pct=pnl_pct,
+                pnl_pct=realized_pct(pnl, fill.price, fill.quantity),
                 timestamp=fill.timestamp,
             )
 
@@ -5193,6 +5194,11 @@ def _planned_positions() -> list[dict]:
     return [p.model_dump() for p in dashboard_state.positions.values()]
 
 
+def position_cap_pct() -> float | None:
+    """The most of the account one stock may take, whatever its weight."""
+    return dashboard_state.position_cap_pct
+
+
 def last_trade_key() -> str | None:
     """Names the newest trade, so an open dashboard can tell that its
     Recent Trades list is behind (see script.js) without being sent the
@@ -5205,6 +5211,7 @@ def last_trade_key() -> str | None:
 
 
 templates.env.globals["last_trade_key"] = last_trade_key
+templates.env.globals["position_cap_pct"] = position_cap_pct
 
 
 def get_dashboard_snapshot() -> dict:

@@ -290,3 +290,12 @@ def test_api_rejects_an_unknown_strategy(client):
 def test_page_renders(client):
     html = client.get("/backtest/portfolio").text
     assert "Load my portfolio" in html and 'id="pb-run"' in html
+
+
+def test_the_risk_limit_on_one_stock_holds_in_the_backtest_too():
+    """The bot trims a buy to risk.max_position_pct whatever the weight."""
+    df = _frame(_dip())
+    capped = _run({"A": df}, {"A": 0.8}, position_cap=0.25)
+    assert capped["avg_invested_pct"] < _run({"A": df}, {"A": 0.8})["avg_invested_pct"]
+    # below the limit it changes nothing
+    assert _run({"A": df}, {"A": 0.2}, position_cap=0.25)["equity"] == _run({"A": df}, {"A": 0.2})["equity"]

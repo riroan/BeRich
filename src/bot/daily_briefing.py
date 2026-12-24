@@ -21,6 +21,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
+from src.analytics.cash_flows import date_flows_by_equity
 from src.core import decisions
 from src.core.types import OrderSide
 
@@ -100,7 +101,8 @@ async def collect_briefing(
     if storage is not None:
         b.fills = await storage.get_fills(start, end)
 
-        history = await storage.get_equity_history(days=2)
+        # Further back than the window, to see when a deposit's money arrived
+        history = await storage.get_equity_history(days=9)
         window = [p for p in history if _in(start, end, p.get("timestamp"))]
         b.equity_snapshots = len(window)
         if window:
@@ -109,11 +111,14 @@ async def collect_briefing(
             first_ts = _parse_time(window[0]["timestamp"])
             last_ts = _parse_time(window[-1]["timestamp"])
             # Deposits/withdrawals between the two snapshots are not P&L
+            flows = date_flows_by_equity(history, await storage.get_cash_flows())
             b.net_flows = sum(
-                f["amount_usd"] for f in await storage.get_cash_flows()
+                f["amount_usd"] for f in flows
                 if f.get("flow_type") != "initial"
                 and first_ts is not None and last_ts is not None
                 and _in(first_ts, last_ts, f.get("timestamp"))
+                # one that landed with the first snapshot is in its value
+                and _parse_time(f.get("timestamp")) != first_ts
             )
 
     for entry in decisions.export():

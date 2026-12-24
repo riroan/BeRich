@@ -229,12 +229,13 @@ class _Book:
 
     def __init__(
         self, symbol: str, strategy: BacktestStrategy, df: pd.DataFrame,
-        max_weight: float = 1.0,
+        max_weight: float = 1.0, position_cap: float = 1.0,
     ):
         self.symbol = symbol
         self.strategy = strategy
         self.df = df
         self.max_weight = max_weight
+        self.position_cap = position_cap
         self.pos = Position()
         strategy.bind(self.pos)
         self.trades: list[Trade] = []
@@ -287,7 +288,11 @@ def _apply_bar(
             remaining_room = max(
                 account_value() * book.max_weight - current_value, 0,
             )
-            buy_amount = min(remaining_room * signal.portion, account.capital)
+            # The live risk limit on one stock trims a buy, whatever its weight
+            cap_room = max(account_value() * book.position_cap - current_value, 0)
+            buy_amount = min(
+                remaining_room * signal.portion, account.capital, cap_room,
+            )
             shares_to_buy = int(buy_amount / (fill_price * (1 + fee)))
             if shares_to_buy <= 0:
                 continue
@@ -504,6 +509,7 @@ def run_portfolio_simulation(
     start: datetime | None = None,
     commission_pct: float = 0.0,
     slippage_pct: float = 0.0,
+    position_cap: float = 1.0,
 ) -> dict:
     """Run several symbols against ONE account, as the live bot does.
 
@@ -511,7 +517,9 @@ def run_portfolio_simulation(
     ``weights[symbol]`` (a fraction of the account, the live max_weight).
     They share the cash: a buy is sized on the whole account's value and
     limited by what is left, so a crowded day runs out of money exactly as
-    the bot does. On each date the symbols are processed in the order
+    the bot does. ``position_cap`` is the live risk limit on any one stock
+    (risk.max_position_pct), which holds even where a weight is set higher.
+    On each date the symbols are processed in the order
     given, which is the order the live tick loop walks them.
 
     The benchmark is equal-weight buy & hold of the same symbols: the
@@ -533,7 +541,9 @@ def run_portfolio_simulation(
         if prepared.empty:
             skipped.append(symbol)
             continue
-        books.append(_Book(symbol, strategies[symbol], prepared, weights[symbol]))
+        books.append(_Book(
+            symbol, strategies[symbol], prepared, weights[symbol], position_cap,
+        ))
 
     if not books:
         return {
