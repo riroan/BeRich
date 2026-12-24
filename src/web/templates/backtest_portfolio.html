@@ -287,7 +287,7 @@
                     : '';
             }
 
-            const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); revealMessage(e); };
+            const showError = msg => { const e = $('pb-error'); e.textContent = msg; e.classList.add('shown'); if (window.revealMessage) window.revealMessage(e); };
             const clearError = () => $('pb-error').classList.remove('shown');
 
             function showPortfolio(data) {
@@ -383,7 +383,7 @@
 
                 $('pb-results').classList.add('shown');
                 renderChart(result);
-                revealBelow($('pb-results'));
+                if (window.revealBelow) window.revealBelow($('pb-results'));
             }
 
             const ERRORS = {

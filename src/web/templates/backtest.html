@@ -1136,7 +1136,7 @@
                 const e = document.getElementById('bt-error');
                 e.textContent = msg;
                 e.classList.add('shown');
-                revealMessage(e);
+                if (window.revealMessage) window.revealMessage(e);
             }
             function clearError() {
                 document.getElementById('bt-error').classList.remove('shown');
@@ -1311,7 +1311,7 @@
                 const resultsEl = document.getElementById('bt-results');
                 resultsEl.classList.add('shown');
                 updateCompare(result);
-                revealBelow(resultsEl);
+                if (window.revealBelow) window.revealBelow(resultsEl);
 
                 requestAnimationFrame(() => {
                     ensureCharts();
