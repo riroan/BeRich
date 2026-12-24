@@ -370,7 +370,7 @@ body {
     border-left: 1px solid var(--border);
 }
 .mobile-hero .hero-stat-label {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: .5px;
     text-transform: uppercase;
@@ -692,7 +692,7 @@ body {
 .holding-card:hover, .holding-card:focus-visible { background: var(--card); }
 .holding-sym-row { display: flex; align-items: center; gap: 7px; }
 .holding-sym-row .sym-badge { font-size: 15px; font-weight: 700; }
-.holding-sym-row .market-badge { font-size: 9px; padding: 2px 7px; }
+.holding-sym-row .market-badge { font-size: 10px; padding: 2px 7px; }
 .holding-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
 .holding-value { text-align: right; }
 .holding-val-amt { font-size: 14px; font-weight: 700; color: var(--white); font-variant-numeric: tabular-nums; }
@@ -1295,7 +1295,7 @@ select option { background: var(--surface); color: var(--text); }
 .trade-summary-strip .tss-num.positive { color: var(--gain); }
 .trade-summary-strip .tss-num.negative { color: var(--loss); }
 .trade-summary-strip .tss-num.warning { color: var(--amber); }
-.trade-summary-strip .tss-label { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); margin-top: 2px; }
+.trade-summary-strip .tss-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); margin-top: 2px; }
 
 /* ===================== Drawdown ===================== */
 .dd-metric {
@@ -2086,7 +2086,7 @@ select option { background: var(--surface); color: var(--text); }
     #positions-table thead th {
         padding: 0;
         border: none;
-        font-size: 9px;
+        font-size: 10px;
     }
     #positions-table thead th:nth-child(1) { grid-column: 1; text-align: left; }
     #positions-table thead th:nth-child(2) { display: none; }
@@ -2177,7 +2177,7 @@ select option { background: var(--surface); color: var(--text); }
     }
     .tcm-head .market-badge {
         flex-shrink: 0;
-        font-size: 9px;
+        font-size: 10px;
         padding: 2px 7px;
     }
     .tcm-head .signal-tag {
@@ -2213,7 +2213,7 @@ select option { background: var(--surface); color: var(--text); }
         min-width: 0;
         text-align: center;
     }
-    .tcm-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
+    .tcm-label { font-size: 10px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
     .tcm-val { font-size: 13px; font-weight: 600; color: var(--white); font-variant-numeric: tabular-nums; margin-top: 1px; }
     .tcm-pnl {
         flex-shrink: 0;
@@ -2356,7 +2356,7 @@ select option { background: var(--surface); color: var(--text); }
         gap: 6px;
     }
     .sys-cell { padding: 6px; }
-    .sys-cell .sys-label { font-size: 9px; }
+    .sys-cell .sys-label { font-size: 10px; }
     .sys-cell .sys-value, .sys-cell .sys-value-sm { font-size: 13px; }
 
     /* Monthly returns */
@@ -2432,10 +2432,10 @@ select option { background: var(--surface); color: var(--text); }
     /* opacity would also fade the edit sheet and trap it under the backdrop */
     .strategy-group .sym-row.is-off.editing { opacity: 1; }
     .strategy-group .sym-row .sym-badge { width: auto; font-size: 16px; font-weight: 700; }
-    .strategy-group .sym-row .market-badge { width: auto; font-size: 9px; padding: 2px 8px; }
+    .strategy-group .sym-row .market-badge { width: auto; font-size: 10px; padding: 2px 8px; }
     .sym-off-badge {
         display: inline-block;
-        font-size: 9px; font-weight: 600;
+        font-size: 10px; font-weight: 600;
         padding: 2px 7px; border-radius: 5px;
         background: var(--bg); color: var(--text-muted);
     }
@@ -2608,7 +2608,7 @@ select option { background: var(--surface); color: var(--text); }
     }
     .symbol-mobile-heading .market-badge {
         padding: 3px 8px;
-        font-size: 9px;
+        font-size: 10px;
         font-weight: 700;
         line-height: 1;
         border-radius: 6px;
@@ -2750,7 +2750,7 @@ select option { background: var(--surface); color: var(--text); }
     .symbol-chart-label {
         top: 7px;
         left: 9px;
-        font-size: 9px;
+        font-size: 10px;
     }
     .symbol-price-chart .chart-container-small {
         min-height: 248px;
@@ -2824,7 +2824,7 @@ select option { background: var(--surface); color: var(--text); }
     .pill { padding: 4px 8px; font-size: 10px; }
     .bot-status { gap: 4px; padding: 4px 8px; }
     .bot-status-dot { width: 6px; height: 6px; }
-    .bot-status-label { font-size: 9px; }
+    .bot-status-label { font-size: 10px; }
     .mode.paper, .mode.real { min-width: 24px; padding-left: 8px; padding-right: 8px; }
     .pause-btn { padding: 4px 8px; font-size: 10px; }
     .ws-status { width: 10px; height: 10px; flex-basis: 10px; padding: 0; }
@@ -3541,6 +3541,9 @@ select option { background: var(--surface); color: var(--text); }
 }
 .header-right .ws-status.connected { color: var(--emerald); border-color: rgba(16,185,129,.32); }
 .header-right .ws-status.disconnected { color: var(--red); border-color: rgba(239,68,68,.32); }
+/* Before the socket has answered: neither green nor red */
+.ws-status.connecting { background: var(--text-muted); }
+.header-right .ws-status.connecting { background: var(--surface); color: var(--text-muted); }
 /* BOT — hide the old pulsing dot, show a cpu glyph */
 .header-right .bot-status .bot-status-dot { display: none; }
 .header-right .bot-status .bot-status-label { font-size: 11px; font-weight: 700; letter-spacing: .3px; }
@@ -3726,6 +3729,7 @@ select option { background: var(--surface); color: var(--text); }
     /* Healthy states need no chip on a phone; a chip appears only when
        something is off (disconnected, bot stopped, paper mode) */
     .header-right .ws-status.connected,
+    .header-right .ws-status.connecting,
     .header-right .bot-status.running,
     .header-right .mode.real { display: none; }
     .header-right .rsi-header-badge,

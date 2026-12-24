@@ -162,6 +162,9 @@
         .strategy-content:not(.editing) .settings-form-grid select { display: none; }
         .strategy-content:not(.editing) .btn-save { display: none; }
         .strategy-content.editing .btn-edit { display: none; }
+        .strategy-content:not(.editing) .btn-cancel { display: none; }
+        .btn-cancel { background: var(--card); color: var(--text); }
+        .settings-edit-link { display: none; }
         /* the name swaps between the heading and an input with the edit mode */
         .strategy-content:not(.editing) .strategy-name-input { display: none; }
         .strategy-content.editing .strategy-meta-title h2 { display: none; }
@@ -560,6 +563,29 @@
             .strategy-content.editing .strategy-name-input { width: 100%; box-sizing: border-box; }
             .bt-long { display: none; }
             .bt-short { display: inline; }
+            /* Edit from the top of the form, not only from its far end */
+            .strategy-content:not(.editing) .settings-edit-link {
+                display: inline-flex; align-items: center; margin-left: auto;
+                min-height: 32px; padding: 0 12px; border-radius: 8px;
+                border: 1px solid var(--border); background: transparent; color: var(--blue);
+                font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+            }
+            .settings-edit-link:active { background: var(--card); }
+            /* While editing, Cancel / Backtest / Save stay in reach above the tab bar */
+            .strategy-content.editing .form-actions {
+                position: sticky;
+                bottom: calc(65px + env(safe-area-inset-bottom));
+                z-index: 60;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                margin: 0 -10px;
+                padding: 8px 10px;
+                background: var(--bg);
+                border-top: 1px solid var(--border);
+            }
+            .strategy-content.editing .form-actions .btn-cancel { order: 1; }
+            .strategy-content.editing .form-actions .btn-backtest { order: 2; }
+            .strategy-content.editing .form-actions .btn-save { grid-column: auto; order: 3; }
+            .strategy-content.editing .form-actions .settings-delete-btn { display: none; }
         }
     </style>
 {% endblock %}
@@ -664,7 +690,7 @@
             <form onsubmit="saveStrategy(event, {{ cfg.name|tojson|forceescape }})">
                 <!-- Parameters -->
                 <div class="card">
-                    <div class="section-title">Parameters</div>
+                    <div class="section-title">Parameters<button type="button" class="settings-edit-link" onclick="toggleEdit({{ cfg.name|tojson|forceescape }})">Edit</button></div>
                     <div class="settings-form-grid">
                         <div class="form-group">
                             <label for="cfg-{{ cfg_idx }}-rsi-period">RSI Period</label>
@@ -803,7 +829,8 @@
                 <div class="form-actions">
                     <span class="save-status" id="status-{{ cfg.name }}"></span>
                     <button type="button" class="btn btn-backtest" onclick="backtestWith({{ cfg.name|tojson|forceescape }})"><span class="bt-long">Backtest these settings</span><span class="bt-short">Backtest</span></button>
-                    <button type="submit" class="btn btn-save">Save & Apply</button>
+                    <button type="button" class="btn btn-cancel" onclick="cancelEdit({{ cfg.name|tojson|forceescape }})">Cancel</button>
+                    <button type="submit" class="btn btn-save"><span class="bt-long">Save & Apply</span><span class="bt-short">Save</span></button>
                     <button type="button" class="btn btn-edit" onclick="toggleEdit({{ cfg.name|tojson|forceescape }})">Edit</button>
                     <button type="button" class="btn settings-delete-btn" onclick="deleteStrategy({{ cfg.name|tojson|forceescape }})">Delete</button>
                 </div>
@@ -946,6 +973,31 @@
         function toggleEdit(strategyName) {
             const content = document.getElementById('strategy-' + strategyName);
             content.classList.toggle('editing');
+        }
+
+        // Leave edit mode and put every field back to what is saved
+        function cancelEdit(strategyName) {
+            const content = document.getElementById('strategy-' + strategyName);
+            content.querySelector('form').reset();
+            const nameInput = content.querySelector('.strategy-name-input');
+            if (nameInput) nameInput.value = nameInput.defaultValue;
+            content.classList.remove('editing');
+            const statusEl = document.getElementById('status-' + strategyName);
+            statusEl.textContent = '';
+            statusEl.className = 'save-status';
+        }
+
+        // What Cancel goes back to: after a save, the values just saved
+        function rememberSaved(form) {
+            form.querySelectorAll('input, select').forEach(el => {
+                if (el.tagName === 'SELECT') {
+                    Array.from(el.options).forEach(o => { o.defaultSelected = o.selected; });
+                } else if (el.type === 'checkbox' || el.type === 'radio') {
+                    el.defaultChecked = el.checked;
+                } else {
+                    el.defaultValue = el.value;
+                }
+            });
         }
 
         function switchStrategy(name, btn) {
@@ -1141,6 +1193,7 @@
                 statusEl.textContent = data.bot_reloaded ? 'Saved & applied' : 'Saved (bot not running)';
                 statusEl.className = 'save-status success';
                 content.classList.remove('editing');
+                rememberSaved(form);
 
                 form.querySelectorAll('.read-val').forEach(el => {
                     const input = el.nextElementSibling;

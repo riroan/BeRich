@@ -99,6 +99,14 @@ class DashboardWebSocket {
 
         console.log('Connecting to WebSocket:', wsUrl);
 
+        // The page is drawn as "connecting". A socket that has not opened
+        // after a few seconds is a lost connection, not a slow one.
+        if (!this.connectDeadline) {
+            this.connectDeadline = setTimeout(() => {
+                if (!this.isConnected) this.updateConnectionStatus(false);
+            }, 4000);
+        }
+
         try {
             this.ws = new WebSocket(wsUrl);
 
