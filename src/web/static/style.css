@@ -60,6 +60,10 @@ input,
 select {
     touch-action: manipulation;
 }
+/* Form controls do not inherit the page's typeface by default: seven buttons
+   (Run Backtest, + Add symbol, the principal's Edit...) were drawn in the
+   system's Arial or Helvetica beside Inter everywhere else. */
+button, input, select, textarea { font-family: inherit; }
 /* The app's own controls are not content: a long press should neither
    select their captions nor open a link preview over them */
 button,
@@ -1566,32 +1570,35 @@ select option { background: var(--surface); color: var(--text); }
     line-height: 1.2;
     text-transform: uppercase;
 }
+/* Daily / Weekly / Monthly is the same kind of switch as Intraday / Daily on
+   a chart, and looks like it: one segmented control, not three pills */
 .analytics-report-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 2px;
+    max-width: 360px;
+    padding: 3px;
     margin-bottom: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
 }
 .report-tab {
-    min-height: 44px;
-    padding: 7px 14px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
+    min-height: 38px;
+    padding: 6px 14px;
+    border: none;
+    border-radius: 7px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
     font-family: inherit;
     font-size: 13px;
-    font-weight: 700;
-    transition: background .2s, border-color .2s, color .2s;
+    font-weight: 600;
+    transition: background .2s, color .2s;
 }
-.report-tab:hover {
-    border-color: var(--blue);
-    color: var(--text);
-}
+.report-tab:hover { color: var(--text); }
 .report-tab.active {
     background: var(--blue-solid);
-    border-color: var(--blue-solid);
     color: #fff;
 }
 .analytics-report-grid {
@@ -3212,11 +3219,11 @@ select option { background: var(--surface); color: var(--text); }
         letter-spacing: 0;
     }
     .analytics-report-tabs {
-        gap: 7px;
+        max-width: none;
         margin-bottom: 12px;
     }
     .report-tab {
-        min-height: 44px;
+        min-height: 40px;
         padding: 6px 10px;
         font-size: 13px;
     }
@@ -4936,6 +4943,11 @@ td[data-label="RSI"], td[data-label="Price"] {
         color: var(--dim); font-size: 13px; font-weight: 500;
     }
     .alloc-foot-link:active { color: var(--text); }
+
+    /* one corner for a button that does something (they were 10, 11, 12,
+       18 and 20px from page to page) */
+    body .btn, body .pb-btn, body.page-backtest .bt-run-btn, body .sym-add-btn { border-radius: 10px; }
+    body .sym-filter input { border-radius: 10px; }
 
     /* headings above a list of cards */
     .portfolio-holdings-mobile > .section-title { padding-left: 4px; }
