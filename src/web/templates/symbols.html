@@ -424,7 +424,9 @@
                     body: JSON.stringify({max_weight: parseFloat(weight)}),
                     keepalive,
                 });
+                if (resp.status >= 500) throw new Error('HTTP ' + resp.status);
                 if (!resp.ok) {
+                    // refused: nothing was stored
                     const data = await resp.json().catch(() => ({}));
                     setSymbolStatus(typeof data.detail === 'string' ? data.detail : 'Weight must be between 1 and 100.', 'error');
                     revert();
@@ -434,8 +436,38 @@
                 if (input) input.defaultValue = String(weight);
                 setSymbolStatus(`${symbol} weight updated.`, 'success');
             } catch (e) {
-                setSymbolStatus('Error: ' + e.message, 'error');
-                revert();
+                // No answer does not mean nothing was stored (the reply may be
+                // what was lost), and the weight caps a position's size: read
+                // it back rather than assume.
+                const stored = await storedSymbolWeight(id, symbol);
+                const superseded = weightSaveSeq.get(key) !== seq || pendingWeightSaves.has(key);
+                if (stored === null) {
+                    setSymbolStatus(`Could not confirm ${symbol}'s weight. It is shown as it was — reload to check.`, 'error');
+                    revert();
+                    return;
+                }
+                // written the way the page writes weights ("7.0")
+                if (input) input.defaultValue = Number.isInteger(Math.round(stored * 1e6) / 1e5) ? stored.toFixed(1) : String(stored);
+                if (Math.abs(stored - parseFloat(weight)) < 0.0001) {
+                    setSymbolStatus(`${symbol} weight updated.`, 'success');
+                    return;
+                }
+                setSymbolStatus(`${symbol} weight is still ${stored}% — the change did not go through.`, 'error');
+                if (!superseded) revert();
+            }
+        }
+
+        // A symbol's stored max weight; null when it cannot be read
+        async function storedSymbolWeight(id, symbol) {
+            try {
+                const resp = await fetch('/api/strategies');
+                if (!resp.ok) return null;
+                const config = ((await resp.json()).strategies || []).find(c => String(c.id) === String(id));
+                const entry = config && (config.symbols || []).find(e => typeof e !== 'string' && e.symbol === symbol);
+                const value = entry ? Number(entry.max_weight) : NaN;
+                return Number.isFinite(value) ? value : null;
+            } catch (e) {
+                return null;
             }
         }
 
