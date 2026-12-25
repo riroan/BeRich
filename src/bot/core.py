@@ -198,6 +198,7 @@ class TradingBot(
         await self._load_strategies()
         # A fill's new ladder stage goes to the DB at once, not a tick later
         self.strategy_engine.on_position_changed = self._after_fill
+        self.strategy_engine.prepare_bars = self.split_adjusted
 
         # Share strategy instances for live param updates
         self.dashboard.strategy_instances = (
@@ -400,7 +401,9 @@ class TradingBot(
                                 days=strategy.history_window + 1,
                             )
                         )
-                        historical_bars[symbol] = settled_bars(bars)
+                        historical_bars[symbol] = self.split_adjusted(
+                            symbol, settled_bars(bars),
+                        )
                     strategy.initialize(historical_bars)
                 except Exception as e:
                     # An uninitialized strategy has no daily bars, so its RSI
@@ -569,6 +572,8 @@ class TradingBot(
                             mark_stage_used(
                                 strategy, order.symbol, order.side.value,
                                 order.metadata or {}, complete,
+                                mostly=(order.filled_quantity or 0) * 2
+                                >= (order.quantity or 0),
                             )
                             await self.persist_symbol_state(strategy, order.symbol)
                 if self.order_manager:
@@ -675,7 +680,7 @@ class TradingBot(
                         # where a split or another adjustment shows
                         days=getattr(strategy, "history_window", 4) + 1,
                     )
-                    bars = [b for b in bars if has_price(b)]
+                    bars = self.split_adjusted(symbol, [b for b in bars if has_price(b)])
                     if not bars:
                         continue
                     if self._replaced_adjusted_bars(strategy, symbol, bars):
@@ -686,7 +691,11 @@ class TradingBot(
                     for bar in sorted(bars, key=lambda b: b.timestamp)[-5:-1]:
                         if self._on_todays_scale(symbol, bar):
                             strategy.confirm_daily_bar(symbol, bar)
-                    if strategy.confirm_daily_bar(symbol, bars[-1]) == "appended":
+                    # A split still to be taken over: its first close does not
+                    # belong on top of bars that are on the old scale
+                    if not self.price_is_held(symbol) and (
+                        strategy.confirm_daily_bar(symbol, bars[-1]) == "appended"
+                    ):
                         done.add((strategy, symbol))
                 except Exception as e:
                     logger.warning(f"[{symbol}] confirm poll error: {e}")
@@ -707,7 +716,7 @@ class TradingBot(
 
     def _on_todays_scale(self, symbol: str, bar) -> bool:
         """Whether a bar's close is anywhere near the last price seen."""
-        last_tick = self._guard_state()[0].get(symbol)
+        last_tick = self.last_price_seen(symbol)
         close = getattr(bar, "close", None)
         if last_tick is None or not isinstance(close, Decimal):
             return True
@@ -775,6 +784,9 @@ class TradingBot(
         await self.strategy_engine.start()
         await self.order_manager.start()
 
+        # Before any bars are loaded or prices looked at
+        await self.load_price_guard()
+
         # Reconcile DB orders left open by a previous process before
         # sync_positions restores strategy state from the broker.
         await self.take_over_unanswered_orders()
@@ -801,8 +813,7 @@ class TradingBot(
             )
         # Timers, alert suppression, buy backoff, the activity feed, today's
         # risk counters and the ladder state of symbols switched off earlier
-        await self.load_runtime_state()
-        self._state_restored = True
+        self._state_restored = await self.load_runtime_state()
         await self.load_chart_history()
         await self.load_equity_history()
         await self.load_fills()

@@ -559,3 +559,20 @@ async def test_a_briefing_missed_by_a_restart_follows_once():
     assert not await bot._briefing_missed(at)               # it went out
 
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails, restored", [(1, True), (9, False)])
+async def test_a_saved_state_that_cannot_be_read_is_not_replaced(fails, restored, monkeypatch):
+    """One failed read used to count as "nothing saved": the next save wrote
+    empty timers and stop-loss pauses over the real ones."""
+    from src.bot import runtime_state
+
+    monkeypatch.setattr(runtime_state.asyncio, "sleep", AsyncMock())
+    bot = TradingBot.__new__(TradingBot)
+    bot.apply_runtime_state = lambda saved: setattr(bot, "applied", saved)
+    bot.storage = SimpleNamespace(get_bot_state=AsyncMock(
+        side_effect=[RuntimeError("gone away")] * fails + ['{"risk_day": {}}'],
+    ))
+    assert await bot._read_runtime_state() is restored
+    assert getattr(bot, "applied", None) == ({"risk_day": {}} if restored else None)

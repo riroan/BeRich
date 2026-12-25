@@ -271,6 +271,7 @@ def reconcile_with_broker(
 
 def mark_stage_used(
     strategy: Any, symbol: str, side: str, metadata: dict, complete: bool,
+    mostly: bool = False,
 ) -> bool:
     """Advance the ladder counter an order's fill used up, when the fill
     itself was never seen (it happened while the bot was down).
@@ -316,7 +317,7 @@ def mark_stage_used(
 
     if side == "buy":
         return advance("_buy_stages", "_last_buy_time")
-    if not complete:
+    if not (complete or (mostly and reason != "stop_loss")):
         return False  # a partly filled rung stays armed, as on a live fill
     if reason == "stop_loss":
         return advance("_sl_stages", "_last_sl_time")

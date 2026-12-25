@@ -255,9 +255,6 @@ class DataLoaderMixin:
                     ),
                 )
                 logger.warning(f"[{symbol}] Changed outside the bot: {what}")
-                if ours > 0 and theirs > 0:
-                    # In case it was a split whose price is still to follow
-                    self.note_count_change(symbol, ours, theirs, asked_at)
                 decisions.record(
                     symbol, decisions.BLOCKED, "sell" if theirs < ours else "buy",
                     f"봇 밖에서 수량이 바뀜 — 보유 {ours}주 → {theirs}주로 맞춤",

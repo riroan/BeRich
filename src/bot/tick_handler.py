@@ -184,6 +184,7 @@ class TickHandlerMixin:
                         self.dashboard.rsi_values.pop(symbol, None)
                         self.dashboard.rsi_prices.pop(symbol, None)
                         self.dashboard.rsi_bases.pop(symbol, None)
+                        self.forget_price(symbol)
 
                     for symbol in added:
                         if apply_position_record(
@@ -271,7 +272,7 @@ class TickHandlerMixin:
                         market=strategy.market_for(symbol),
                         days=strategy.history_window + 1,
                     )
-                    bars = settled_bars(bars)
+                    bars = self.split_adjusted(symbol, settled_bars(bars))
                     if not bars:
                         raise ValueError("no bars returned")
                     strategy.initialize({symbol: bars})

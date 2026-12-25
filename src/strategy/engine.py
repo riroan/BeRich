@@ -35,6 +35,8 @@ class StrategyEngine:
         # correct on both the WS and REST-poller paths.
         self._applied_fills: dict[str, int] = {}
         self._applied_avg: dict[str, Decimal] = {}
+        # (symbol, bars) -> bars, before a strategy gets them
+        self.prepare_bars: Callable[[str, list], list] | None = None
         # What sync_positions() last learned from the broker, and which
         # markets answered (None until it has run). The bot reconciles the
         # restored state against these.
@@ -75,7 +77,10 @@ class StrategyEngine:
                         # one more: today's may be dropped again
                         days=strategy.history_window + 1,
                     )
-                    historical_bars[symbol] = bars = settled_bars(bars)
+                    bars = settled_bars(bars)
+                    if self.prepare_bars is not None:
+                        bars = self.prepare_bars(symbol, bars)
+                    historical_bars[symbol] = bars
                     logger.info(f"Loaded {len(bars)} bars for {symbol}")
                 except Exception as e:
                     logger.error(f"Failed to load bars for {symbol}: {e}")
@@ -209,7 +214,7 @@ class StrategyEngine:
                         )
 
     # The balance can trail a fill by some seconds
-    BALANCE_PAUSES = (0, 3, 5, 8)
+    BALANCE_PAUSES = (0, 2, 4)
 
     async def _not_yet_counted(self, order, delta: int) -> int:
         """How much of a first fill the strategies do not hold yet.
@@ -254,6 +259,7 @@ class StrategyEngine:
                 mark_stage_used(
                     strategy, order.symbol, order.side.value,
                     getattr(order, "metadata", None) or {}, complete,
+                    mostly=(order.filled_quantity or 0) * 2 >= (order.quantity or 0),
                 )
                 if self.on_position_changed is not None:
                     try:

@@ -198,6 +198,7 @@ class RuntimeStateMixin:
             "buy_backoff": backoff,
             "decisions": decisions.export(),
             **self._collect_unanswered(),
+            **self._collect_price_guard(),
             "parked_positions": {
                 symbol: state_to_json(state)
                 for symbol, state in _dict_attr(self, "_parked_symbol_state").items()
@@ -211,6 +212,22 @@ class RuntimeStateMixin:
         export = getattr(getattr(self, "order_manager", None), "export_unanswered", None)
         orders = export() if callable(export) else None
         return {"unanswered_orders": orders} if isinstance(orders, list) and orders else {}
+
+    def _collect_price_guard(self) -> dict:
+        export = getattr(self, "export_price_guard", None)
+        guard = export() if callable(export) else None
+        return {"price_guard": guard} if guard and any(guard.values()) else {}
+
+    async def load_price_guard(self) -> None:
+        """The last prices seen and the splits under way, ahead of the rest
+        of the saved state: the daily bars are loaded before that."""
+        if not self.storage:
+            return
+        try:
+            saved = json.loads(await self.storage.get_bot_state(RUNTIME_STATE_KEY) or "{}")
+            self.restore_price_guard(saved.get("price_guard"))  # type: ignore[attr-defined]
+        except Exception as e:
+            logger.warning(f"Price guard state not read: {e!r}")
 
     async def take_over_unanswered_orders(self) -> None:
         """Look for the previous process's unanswered orders at the broker.
@@ -379,18 +396,34 @@ class RuntimeStateMixin:
 
     # ---------- persist ----------
 
-    async def load_runtime_state(self) -> None:
+    async def load_runtime_state(self) -> bool:
+        """False when the saved state could not be read. Then nothing is
+        saved over it either, until a later try succeeds."""
         if not self.storage:
-            return
+            return True
         await self.load_trading_pause()
+        return await self._read_runtime_state()
+
+    READ_PAUSES = (1, 3, 0)
+
+    async def _read_runtime_state(self) -> bool:
+        for pause in self.READ_PAUSES:
+            try:
+                raw = await self.storage.get_bot_state(RUNTIME_STATE_KEY)
+                break
+            except Exception as e:
+                logger.warning(f"Runtime state not read: {e!r}")
+                await asyncio.sleep(pause)
+        else:
+            return False
         try:
-            raw = await self.storage.get_bot_state(RUNTIME_STATE_KEY)
             if raw:
                 self.apply_runtime_state(json.loads(raw))
                 self._runtime_state_saved = raw
                 logger.info("Runtime state restored")
         except Exception as e:
             logger.warning(f"Failed to restore runtime state: {e}")
+        return True
 
     async def load_trading_pause(self) -> None:
         """Restore the pause before any signal can be processed.
@@ -437,6 +470,8 @@ class RuntimeStateMixin:
         while self._running:
             try:
                 await asyncio.sleep(SAVE_INTERVAL)
+                if not getattr(self, "_state_restored", True):
+                    self._state_restored = await self._read_runtime_state()
                 await self.save_runtime_state()
             except asyncio.CancelledError:
                 break
