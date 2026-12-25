@@ -25,6 +25,7 @@ import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Optional
 
@@ -326,7 +327,9 @@ def _apply_bar(
         fill_price = base_price * (1 - slip)
         avg_price = pos.avg_price
         pnl_pct = pos.pnl_pct(fill_price)
-        shares_to_sell = int(pos.shares * signal.portion)
+        # Exact, as the order manager does it: 90 x 0.7 in floats is 62.99...,
+        # one share short
+        shares_to_sell = int(pos.shares * Decimal(str(signal.portion)))
         if shares_to_sell == 0 and pos.shares > 0 and signal.portion > 0:
             shares_to_sell = 1
         if shares_to_sell <= 0 and not signal.record_empty_fill:

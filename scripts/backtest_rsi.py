@@ -137,37 +137,64 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         return [round(float(r), 2) for r in df["RSI"].tolist()]
 
     def decide(self, date, row) -> Iterator[BacktestSignal]:
-        rsi = row["RSI"]
-
         # Optional legacy gate: require RSI to recover once after a buy
         # before cooldown can repeat the current buy stage. Default matches
         # the live bot: cooldown_days alone unlocks stage repetition.
         if (
             self.reset_requires_recovery
             and self.last_buy_date is not None
-            and rsi >= self.recovery_rsi
+            and row["RSI"] >= self.recovery_rsi
         ):
             self.rsi_recovered = True
+        self._rearm_stop(date)
 
-        # 1) PnL ladders. A position sits on one side of its entry, so the
-        # two are mutually exclusive; losses are checked first to keep the
-        # ordering explicit. Either one ends the bar.
-        # Re-arm the loss ladder cooldown_days (at least 1) after its last
-        # rung filled — mirrors rsi_mean_reversion.
+        if self.pos.shares > 0 and self._has_range(row):
+            yield from self._intrabar_exits(row)
+
+        # The bot looks again every few seconds and acts on one rung at a
+        # time, so a day that ends three rungs down has bought all three. A
+        # bar used to give one rung only, and a crash that the bot buys in
+        # full was bought a third of. Ends when nothing is left to do, or
+        # nothing came of the last signal (no cash, or a buy held back).
+        # The limit is for ladders that undo each other (sell all at RSI 40,
+        # buy at 50), which would go round for ever.
+        rungs = sum(len(levels or []) for levels in (
+            self.stop_loss_levels, self.take_profit_levels,
+            self.sell_levels, self.avg_down_levels,
+        ))
+        for _ in range(rungs):
+            signal = self._next_signal(date, row)
+            if signal is None:
+                return
+            before = self._progress()
+            yield signal
+            if self._progress() == before:
+                return
+
+    def _progress(self) -> tuple:
+        return (
+            self.pos.shares, self.buy_stage, self.sell_stage,
+            self.tp_stage, self.sl_stage,
+        )
+
+    def _rearm_stop(self, date) -> None:
+        """Re-arm the loss ladder cooldown_days (at least 1) after its last
+        rung filled — mirrors rsi_mean_reversion."""
         if self.pos.shares > 0 and self.sl_stage > 0 and (
             self.last_sl_date is None
             or (date - self.last_sl_date).days >= max(self.cooldown_days, 1)
         ):
             self.sl_stage = 0
 
-        if self.pos.shares > 0 and self._has_range(row):
-            fired = False
-            for signal in self._intrabar_exits(row):
-                fired = True
-                yield signal
-            if fired:
-                return
-        elif self.pos.shares > 0:
+    def _next_signal(self, date, row) -> BacktestSignal | None:
+        """What the bot does at this bar's close, one look: the twin of
+        RSIMeanReversionStrategy.calculate_signal."""
+        rsi = row["RSI"]
+
+        # 1) PnL ladders. A position sits on one side of its entry, so the
+        # two are mutually exclusive; losses are checked first to keep the
+        # ordering explicit.
+        if self.pos.shares > 0:
             pnl_pct = self.pos.pnl_pct(row["Close"])
             for levels, stage, reason, resolve in (
                 (self.stop_loss_levels, self.sl_stage, "stop_loss",
@@ -179,14 +206,13 @@ class RSIMeanReversionBacktest(BacktestStrategy):
                     continue
                 stage_idx, _ = resolve(pnl_pct, stage, levels)
                 if stage_idx is not None:
-                    yield BacktestSignal(
+                    return BacktestSignal(
                         side="sell",
                         portion=levels[stage_idx][1],
                         reason=reason,
                         stage=stage_idx + 1,
                         record_empty_fill=True,
                     )
-                    return
 
         # 2) Staged RSI sells.
         if self.pos.shares > 0:
@@ -198,7 +224,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
                 rsi, self.sell_stage, self.sell_levels, sell_repeat_ready,
             )
             if sell_stage_idx is not None:
-                yield BacktestSignal(
+                return BacktestSignal(
                     side="sell",
                     portion=self.sell_levels[sell_stage_idx][1],
                     reason=f"sell_stage_{sell_stage_idx + 1}",
@@ -212,7 +238,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
             and self.last_exit_date is not None
             and (date - self.last_exit_date).days < self.reentry_cooldown_days
         ):
-            return
+            return None
         if (
             self.stop_loss_reentry_days
             and self.pos.shares == 0
@@ -220,7 +246,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
             and (date - self.last_stop_exit_date).days
             < self.stop_loss_reentry_days
         ):
-            return
+            return None
 
         buy_repeat_ready = (
             self.last_buy_date is not None
@@ -230,22 +256,22 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         buy_stage_idx, _ = resolve_buy_stage(
             rsi, self.buy_stage, self.avg_down_levels, buy_repeat_ready,
         )
+        if buy_stage_idx is None:
+            return None
         # No averaging down inside the stop-loss zone — mirrors
         # rsi_mean_reversion.
         if (
-            buy_stage_idx is not None
-            and self.pos.shares > 0
+            self.pos.shares > 0
             and self.stop_loss_levels
             and self.pos.pnl_pct(row["Close"]) <= self.stop_loss_levels[0][0]
         ):
-            return
-        if buy_stage_idx is not None:
-            yield BacktestSignal(
-                side="buy",
-                portion=self.avg_down_levels[buy_stage_idx][1],
-                reason=f"avg_down_stage_{buy_stage_idx + 1}",
-                stage=buy_stage_idx + 1,
-            )
+            return None
+        return BacktestSignal(
+            side="buy",
+            portion=self.avg_down_levels[buy_stage_idx][1],
+            reason=f"avg_down_stage_{buy_stage_idx + 1}",
+            stage=buy_stage_idx + 1,
+        )
 
     def _has_range(self, row) -> bool:
         if not self.intrabar_exits:
