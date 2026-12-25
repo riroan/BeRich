@@ -198,6 +198,49 @@ async def test_one_login_for_two_tasks(monkeypatch):
     assert len(logins) == 2 and auth.access_token == "t2"
 
 
+def test_the_login_works_from_two_event_loops():
+    """The web server checks symbols with the bot's login, on its own loop."""
+    auth = KISAuth("k", "s", "12345678-01", "http://kis")
+
+    async def authenticate(session):
+        await asyncio.sleep(0.01)
+        auth._access_token = "t"
+
+    auth.authenticate = authenticate
+
+    async def contended():
+        auth.invalidate()
+        await asyncio.gather(*(auth.ensure_authenticated(None) for _ in range(3)))
+
+    for _ in range(2):
+        asyncio.run(contended())
+    assert auth.access_token == "t"
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_logs_in_again():
+    broker = _broker({"rt_cd": "1", "msg_cd": "EGW00121", "msg1": "유효하지 않은 token 입니다."})
+    order = _order("1")
+    broker._orders["1"] = order
+    broker._finish_cancel = AsyncMock(return_value=True)
+
+    async def renew(session, refused):
+        broker._session.post = MagicMock(return_value=_Resp({"rt_cd": "0"}))
+
+    broker._auth.renew = renew
+    assert await broker.cancel_order("1", Market.NASDAQ) is True
+
+
+@pytest.mark.asyncio
+async def test_a_refused_order_is_not_unknown_because_the_login_failed(monkeypatch):
+    monkeypatch.setattr(kis_client, "get_current_session", lambda *_: kis_client.Session.REGULAR)
+    broker = _broker({"rt_cd": "1", "msg_cd": "EGW00121", "msg1": "유효하지 않은 token 입니다."})
+    broker._auth.renew = AsyncMock(side_effect=TimeoutError())
+    with pytest.raises(BrokerError) as e:
+        await broker.submit_order(_order())
+    assert not isinstance(e.value, OrderOutcomeUnknown)
+
+
 # ---------- fill notices ----------
 
 
@@ -214,6 +257,11 @@ def test_a_refused_overseas_subscription_ends_the_connection():
     with pytest.raises(ConnectionError):
         ack("H0STCNI0", "ALREADY IN USE appkey")
     ack("H0STCNI0", "invalid tr_key")       # domestic alone: overseas goes on
+    for msg in ("ALREADY IN USE appkey", "invalid approval : NOT FOUND"):
+        ws._auth.forget_websocket_key.reset_mock()
+        with pytest.raises(ConnectionError):
+            ack("(null)", msg)                  # names no channel
+        ws._auth.forget_websocket_key.assert_called_once()
 
 
 # ---------- an unanswered order and a restart ----------
@@ -274,6 +322,96 @@ async def test_one_not_found_still_holds_its_side(tmp_path):
     await storage.close()
 
 
+@pytest.mark.asyncio
+async def test_an_order_that_ended_while_down_is_not_polled_again():
+    """The takeover leaves the order in the client as open, under an object
+    of its own. Five minutes later the poller booked its fill again: 18
+    shares for 9, or a stop's shares taken off twice."""
+    broker = _broker()
+    found = _order("777")
+    broker._orders["777"] = found
+    saved = _order("777")
+
+    async def query(order):
+        order.status, order.filled_quantity = OrderStatus.FILLED, 9
+        return True
+
+    broker._query_overseas_fill = query
+    assert await broker.reconcile_open_orders([saved]) == [saved]
+    assert "777" not in broker._orders
+
+
+@pytest.mark.asyncio
+async def test_an_order_cut_off_by_the_shutdown_is_unanswered():
+    async def never(order):
+        await asyncio.sleep(60)
+
+    manager = _manager(SimpleNamespace(submit_order=never))
+    task = asyncio.create_task(manager._submit_order(_order(), {"stage": 1}))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert ("AAPL", "buy") in manager._unconfirmed
+    assert manager.export_unanswered()[0]["meta"] == {"stage": 1}
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_order_is_written_down_at_once():
+    manager = _manager(SimpleNamespace(
+        submit_order=AsyncMock(side_effect=OrderOutcomeUnknown("no answer")),
+    ))
+    manager.on_unanswered = AsyncMock()
+    await manager._submit_order(_order(), {})
+    manager.on_unanswered.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_stop_while_starting_leaves_the_saved_state_alone(tmp_path):
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 'bot.db'}")
+    await storage.initialize()
+    await storage.set_bot_state(RUNTIME_STATE_KEY, '{"unanswered_orders": [1]}')
+    bot = TradingBot.__new__(TradingBot)
+    bot.storage, bot.strategy_engine, bot.notifier = storage, None, None
+    bot.order_manager = _manager(MagicMock())
+    bot._state_restored = False
+    await bot.save_runtime_state()
+    assert await storage.get_bot_state(RUNTIME_STATE_KEY) == '{"unanswered_orders": [1]}'
+    bot._state_restored = True
+    await bot.save_runtime_state()
+    assert "unanswered_orders" not in await storage.get_bot_state(RUNTIME_STATE_KEY)
+    await storage.close()
+
+
+@pytest.mark.asyncio
+async def test_an_order_booked_before_a_crash_is_not_found_again(tmp_path):
+    bot, storage = await _restarted(tmp_path, found=True)
+    seen = []
+
+    async def find(order, known_ids=(), placed_at=None):
+        seen.append(known_ids)
+
+    [order] = await storage.get_open_orders()
+    order.status = OrderStatus.FILLED
+    await storage.save_order(order)
+    bot.broker.find_submitted_order = find
+    await bot.take_over_unanswered_orders()
+    assert seen == [("777",)]
+    await storage.close()
+
+
+@pytest.mark.asyncio
+async def test_a_found_order_that_cannot_be_saved_is_still_held(tmp_path):
+    bot, storage = await _restarted(tmp_path, found=True)
+    bot.storage = SimpleNamespace(
+        get_bot_state=storage.get_bot_state, get_order_ids_since=storage.get_order_ids_since,
+        save_order=AsyncMock(side_effect=OSError("database is locked")),
+    )
+    await bot.take_over_unanswered_orders()
+    assert ("AAPL", "buy") in bot.order_manager._unconfirmed
+    await storage.close()
+
+
 # ---------- a first fill that may be counted already ----------
 
 
@@ -287,6 +425,7 @@ async def _engine(held, at_broker, positions_fail=0):
         return [Position("AAPL", market, at_broker, Decimal("100"), Decimal("70"), Decimal("0"))]
 
     engine = StrategyEngine(EventBus(), SimpleNamespace(get_positions=get_positions))
+    engine.BALANCE_PAUSES = (0, 0, 0)
     strategy = RSIMeanReversionStrategy(symbols=["AAPL"], market=Market.NASDAQ, params={
         "stop_loss_levels": [[-10, 0.5], [-20, 1.0]],
     })
@@ -326,6 +465,40 @@ async def test_a_fill_after_the_start_counts():
 
     await engine._on_fill(_fill(order))             # delivered twice
     assert strategy.get_position("AAPL") == 18
+
+
+@pytest.mark.asyncio
+async def test_a_balance_behind_the_fill_is_waited_for():
+    engine, strategy = await _engine(held=0, at_broker=9)
+    answers = iter([0, 0, 9])
+    whole = engine.broker.get_positions
+
+    async def late(market):
+        [position] = await whole(market)
+        position.quantity = next(answers)
+        return [position]
+
+    engine.broker.get_positions = late
+    order = _order("1", OrderSide.BUY, 9, 9, metadata={"stage": 1})
+    order.filled_avg_price, order.baseline_unknown = Decimal("90"), True
+    await engine._on_fill(_fill(order))
+    assert strategy.get_position("AAPL") == 9
+
+
+@pytest.mark.asyncio
+async def test_the_start_does_not_wait_for_kis_for_ever():
+    broker = _broker()
+    broker.RECONCILE_SECONDS = 0.05
+
+    async def hangs(order):
+        await asyncio.sleep(60)
+
+    broker._query_overseas_fill = hangs
+    monkey = [_order(str(i)) for i in range(2)]
+    started = asyncio.get_running_loop().time()
+    await broker.reconcile_open_orders(monkey)
+    assert asyncio.get_running_loop().time() - started < 3
+    assert all(o.baseline_unknown and o.order_id in broker._orders for o in monkey)
 
 
 @pytest.mark.asyncio
@@ -379,6 +552,9 @@ async def test_a_briefing_missed_by_a_restart_follows_once():
     assert await bot._briefing_missed(at)
     assert not await bot._briefing_missed(at.replace(hour=5))   # not due yet
     assert not await bot._briefing_missed(at.replace(hour=15))  # too late
+    bot._briefed_on = "2026-12-24"                          # sent, not written down
+    assert not await bot._briefing_missed(at)
+    bot._briefed_on = None
     saved[core.BRIEFING_KEY] = "2026-12-24"
     assert not await bot._briefing_missed(at)               # it went out
 

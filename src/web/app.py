@@ -2324,6 +2324,12 @@ def create_app() -> FastAPI:
                     f"[AUDIT] {_signed_in_as(request)} {request.method} {path} "
                     f"-> {response.status_code}"
                 )
+                if (
+                    path.startswith(("/api/symbols", "/api/strategies"))
+                    and response.status_code < 400
+                ):
+                    # Open dashboards say what is traded without a reload
+                    await _refresh_symbol_configs()
         _with_security_headers(request, response)
         if path.startswith("/static/") and response.status_code == 200:
             # A URL carrying ?v= changes whenever the file does, so it can
@@ -3547,6 +3553,19 @@ def create_app() -> FastAPI:
             await storage.close()
         dashboard_state.apply_position_plans()
         return list(dashboard_state.positions.values())
+
+    async def _refresh_symbol_configs() -> None:
+        storage = await _get_web_storage()
+        if not storage:
+            return
+        try:
+            configs = await storage.get_all_strategy_configs()
+            dashboard_state.symbol_params = _params_by_symbol(configs)
+            dashboard_state.traded_symbols = _traded_symbols(configs)
+        except Exception as e:
+            logger.warning(f"Failed to re-read the strategies: {e!r}")
+        finally:
+            await storage.close()
 
     def _names_by_symbol(configs: list[dict]) -> dict[str, str]:
         return {

@@ -38,7 +38,7 @@ SPLIT_RATIOS = (2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50, 100)
 SMALL_SPLIT = 1.5
 ASK_AGAIN = timedelta(seconds=60)
 WAIT_SPLIT = timedelta(hours=24)
-WAIT_SMALL_SPLIT = timedelta(minutes=30)
+WAIT_SMALL_SPLIT = timedelta(minutes=5)
 CONFIRMING_TICKS = 2
 
 

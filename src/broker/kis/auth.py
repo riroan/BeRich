@@ -1,4 +1,6 @@
 import asyncio
+import weakref
+
 import aiohttp
 from datetime import datetime, timedelta
 import logging
@@ -35,8 +37,16 @@ class KISAuth:
         self._websocket_key_at: datetime | None = None
         # KIS gives out one token a minute: two tasks that both find it
         # expired must not both ask, the second would be refused
-        self._login_lock = asyncio.Lock()
+        # One for each event loop: the bot and the web server share this
+        # object from two threads, and a lock belongs to the loop it was
+        # first waited on in
+        self._login_locks: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Lock
+        ] = weakref.WeakKeyDictionary()
         self._login_at: datetime | None = None
+
+    def _login_lock(self) -> asyncio.Lock:
+        return self._login_locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
 
     @property
     def access_token(self) -> str | None:
@@ -74,6 +84,10 @@ class KISAuth:
 
             logger.info("KIS authentication successful")
 
+    def forget_websocket_key(self) -> None:
+        """Ask for a new one next time: the server turned this one down."""
+        self._websocket_key = None
+
     async def get_websocket_key(self, session: aiohttp.ClientSession) -> str:
         """Get WebSocket approval key"""
         if (
@@ -105,7 +119,7 @@ class KISAuth:
         """Ensure valid authentication, refresh if needed"""
         if self.is_authenticated:
             return
-        async with self._login_lock:
+        async with self._login_lock():
             if not self.is_authenticated:
                 await self.authenticate(session)
 
@@ -114,7 +128,7 @@ class KISAuth:
     ) -> None:
         """Replace a token KIS turned down, unless another task already has,
         or the last login is less than a minute old (KIS would refuse)."""
-        async with self._login_lock:
+        async with self._login_lock():
             if self._access_token is not None and self._access_token != refused:
                 return
             if (

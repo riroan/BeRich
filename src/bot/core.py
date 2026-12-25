@@ -69,6 +69,10 @@ class TradingBot(
         self._running = False
         self._stopped = False
         self._stop_task: asyncio.Task | None = None
+        # Whether the last process's state has been read. Until then there is
+        # nothing to save but blanks, on top of the real one
+        self._state_restored = False
+        self._briefed_on: str | None = None
         self._status_task: asyncio.Task | None = None
         self._bot_start_time: datetime | None = None
 
@@ -218,6 +222,7 @@ class TradingBot(
             is_trading_enabled=self._warmup.is_complete,
             notifier=self.notifier,
         )
+        self.order_manager.on_unanswered = self.save_runtime_state
 
         # Initialize scheduler
         self.scheduler = TradingScheduler(interval_seconds=10, us_only=True)
@@ -797,6 +802,7 @@ class TradingBot(
         # Timers, alert suppression, buy backoff, the activity feed, today's
         # risk counters and the ladder state of symbols switched off earlier
         await self.load_runtime_state()
+        self._state_restored = True
         await self.load_chart_history()
         await self.load_equity_history()
         await self.load_fills()
@@ -916,7 +922,8 @@ class TradingBot(
 
         # Orders cancelled or filled while stopping have been handled by
         # now: save the ladder stages and timers as they finally stand
-        await step("saving the ladder state", self.persist_all_symbol_states)
+        if getattr(self, "_state_restored", True):
+            await step("saving the ladder state", self.persist_all_symbol_states)
         await self.save_runtime_state()
 
         if self.broker:
@@ -943,6 +950,7 @@ class TradingBot(
                     await asyncio.sleep((run_at - now).total_seconds())
                     if not self._running:
                         break
+                self._briefed_on = datetime.now().date().isoformat()
                 await self.send_daily_briefing()
                 await self.storage.set_bot_state(
                     BRIEFING_KEY, datetime.now().date().isoformat(),
@@ -960,6 +968,8 @@ class TradingBot(
         due = datetime.combine(now.date(), daily_briefing.RUN_AT)
         if not due <= now < due + BRIEFING_CATCH_UP:
             return False
+        if getattr(self, "_briefed_on", None) == now.date().isoformat():
+            return False    # sent, whether or not that could be written down
         assert self.storage is not None
         last = await self.storage.get_bot_state(BRIEFING_KEY)
         return last is not None and last < now.date().isoformat()

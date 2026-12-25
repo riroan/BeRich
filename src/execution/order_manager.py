@@ -109,6 +109,8 @@ class OrderManager:
         self._stopping = False
         # (symbol, side) -> the order whose submission got no answer
         self._unconfirmed: dict[tuple[str, str], dict] = {}
+        # Called when one is added (the bot saves its state)
+        self.on_unanswered: Callable | None = None
         # order_id -> (failed attempts, when to cancel it again)
         self._cancel_retry: dict[str, tuple[int, datetime]] = {}
         # Symbols with a request on its way to the broker, and when anything
@@ -730,15 +732,22 @@ class OrderManager:
             if sent is not None:
                 sent[2] = datetime.now()
             await self._after_submit(order, order_id, signal_metadata)
+        except asyncio.CancelledError:
+            # The shutdown ran out of patience with KIS. The order may have
+            # arrived: the next process looks for it before sending another
+            self._note_unanswered(order, signal_metadata)
+            raise
         except OrderOutcomeUnknown as e:
             # Not a failure: nobody knows yet. Sending it again now is how
             # one signal became two orders.
-            side_key = "buy" if order.side == OrderSide.BUY else "sell"
-            now = datetime.now()
-            self._unconfirmed[(order.symbol, side_key)] = {
-                "order": order, "meta": signal_metadata or {},
-                "since": now, "checked": now,
-            }
+            side_key = self._note_unanswered(order, signal_metadata)
+            if self.on_unanswered is not None:
+                # Written down at once: a kill in the next half minute would
+                # otherwise forget it
+                try:
+                    await self.on_unanswered()
+                except Exception as error:
+                    logger.warning(f"Unanswered order not saved: {error!r}")
             logger.warning(f"Order outcome unknown: {e}")
             decisions.record(
                 order.symbol, decisions.BLOCKED, side_key,
@@ -764,6 +773,14 @@ class OrderManager:
             # taken over (see is_settled).
             if not refused:
                 self._touch(order.symbol)
+
+    def _note_unanswered(self, order: Order, meta: dict | None) -> str:
+        side_key = "buy" if order.side == OrderSide.BUY else "sell"
+        now = datetime.now()
+        self._unconfirmed[(order.symbol, side_key)] = {
+            "order": order, "meta": meta or {}, "since": now, "checked": now,
+        }
+        return side_key
 
     def _forget_buy(self, order: Order) -> None:
         """A buy the broker does not have: its cash is free again."""

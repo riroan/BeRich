@@ -208,6 +208,9 @@ class StrategyEngine:
                             f"after fill: {e}"
                         )
 
+    # The balance can trail a fill by some seconds
+    BALANCE_PAUSES = (0, 3, 5, 8)
+
     async def _not_yet_counted(self, order, delta: int) -> int:
         """How much of a first fill the strategies do not hold yet.
 
@@ -221,21 +224,25 @@ class StrategyEngine:
         if strategy is None:
             return delta
         held = strategy.get_position(order.symbol)
-        for pause in (1, 2, 0):
+        missing = None
+        for pause in self.BALANCE_PAUSES:
+            await asyncio.sleep(pause)
             try:
                 positions = await self.broker.get_positions(order.market)
-                break
             except Exception as e:
                 logger.warning(f"[{order.symbol}] Positions not read: {e!r}")
-                await asyncio.sleep(pause)
-        else:
+                continue
+            at_broker = sum(p.quantity for p in positions if p.symbol == order.symbol)
+            missing = at_broker - held if order.side.value == "buy" else held - at_broker
+            if missing >= delta:
+                return delta
+            # Less than the fill: counted already, or the balance is behind
+        if missing is None:
             logger.error(
                 f"[{order.symbol}] Cannot tell whether order {order.order_id} "
                 f"was counted at the start; applying its fill"
             )
             return delta
-        at_broker = sum(p.quantity for p in positions if p.symbol == order.symbol)
-        missing = at_broker - held if order.side.value == "buy" else held - at_broker
         return max(0, min(delta, missing))
 
     async def _stage_only(self, order, complete: bool) -> None:

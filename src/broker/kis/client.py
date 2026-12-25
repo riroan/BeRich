@@ -690,8 +690,8 @@ class KISBroker:
 
     async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
         """Yesterday's and today's orders for one symbol."""
-        return await self._order_rows(
-            symbol, market, datetime.now() - timedelta(days=1),
+        return await self._retry_on_token_expiry(
+            self._order_rows, symbol, market, datetime.now() - timedelta(days=1),
         )
 
     async def _order_rows(
@@ -1018,7 +1018,12 @@ class KISBroker:
             routes = ["regular", "daytime"]
 
         for route in routes:
-            ok, message = await self._send_overseas_cancel(order, market, route)
+            try:
+                ok, message = await self._retry_on_token_expiry(
+                    self._send_overseas_cancel, order, market, route,
+                )
+            except BrokerError as e:        # the login, twice
+                ok, message = False, str(e)
             if ok:
                 return await self._finish_cancel(order)
             logger.warning(
@@ -1140,7 +1145,13 @@ class KISBroker:
             headers=self._auth.get_headers(tr_id), json=body,
         ) as resp:
             data = await resp.json()
-        return data.get("rt_cd") == "0", str(data.get("msg1") or data.get("msg_cd") or "")
+        if data.get("rt_cd") == "0":
+            return True, str(data.get("msg1") or "")
+        message = str(data.get("msg1") or data.get("msg_cd") or "")
+        refused = OrderError(message, code=data.get("msg_cd"))
+        if _token_refused(refused):
+            raise refused       # says nothing about the order: log in again
+        return False, message
 
     # ==================== Market Data ====================
 
@@ -1153,7 +1164,11 @@ class KISBroker:
             if not _token_refused(e):
                 raise
             logger.info(f"Token refused, logging in again: {e}")
-            await self._auth.renew(self._session, token)
+            try:
+                await self._auth.renew(self._session, token)
+            except (asyncio.TimeoutError, aiohttp.ClientError) as login:
+                # The call itself was refused; only the login got no answer
+                raise BrokerError(f"Login failed: {login!r}") from login
             return await func(*args, **kwargs)
 
     async def get_current_price(self, symbol: str, market: Market = Market.KRX) -> Decimal:
@@ -1644,6 +1659,8 @@ class KISBroker:
             await self._emit_order_event(order)
 
     ASK_AGAIN_PAUSES = (1, 2, 4)
+    # For all orders together. No stop loss is watched while the start waits
+    RECONCILE_SECONDS = 30.0
 
     async def _ask_again(self, query, *args):
         """A query worth a few tries: one failed answer at the start must
@@ -1671,11 +1688,15 @@ class KISBroker:
         """
         changed: list[Order] = []
         still_open = (OrderStatus.SUBMITTED, OrderStatus.PARTIAL_FILLED)
+        deadline = time.monotonic() + self.RECONCILE_SECONDS
         for order in orders:
             if order.market == Market.KRX:
                 continue  # domestic polling not implemented
             try:
-                if await self._ask_again(self._query_overseas_fill, order):
+                if await asyncio.wait_for(
+                    self._ask_again(self._query_overseas_fill, order),
+                    max(deadline - time.monotonic(), 1.0),
+                ):
                     changed.append(order)
                 elif self._is_expired(order):
                     # Dead at KIS (day orders never survive 24h): mark
@@ -1698,6 +1719,10 @@ class KISBroker:
             # next restart.
             if order.order_id and order.status in still_open:
                 self._orders[order.order_id] = order
+            elif order.order_id:
+                # Found unanswered a moment ago, it is in here as open under
+                # an object of its own: the poller would book it once more
+                self._orders.pop(order.order_id, None)
         if changed:
             logger.info(
                 f"Reconciled {len(changed)} stale order(s) to terminal "
@@ -1733,6 +1758,8 @@ class KISBroker:
                 self._daytime_order_ids.discard(order.order_id or "")
                 self._cancel_accepted.discard(order.order_id or "")
                 return True
+            # Read now: whatever fills from here on is new
+            order.baseline_unknown = False
             return False  # nothing new
 
         order.filled_quantity = filled
@@ -1752,8 +1779,8 @@ class KISBroker:
         # the Korean date such an order was never found, and its fills never
         # reached the strategy unless a live notice brought them.
         since = (order.created_at or datetime.now()) - timedelta(days=1)
-        rows = await self._order_rows(
-            order.symbol, order.market, since, order.order_id or "",
+        rows = await self._retry_on_token_expiry(
+            self._order_rows, order.symbol, order.market, since, order.order_id or "",
         )
         same = [
             row for row in rows

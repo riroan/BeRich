@@ -226,7 +226,11 @@ class RuntimeStateMixin:
             saved = json.loads(
                 await self.storage.get_bot_state(RUNTIME_STATE_KEY) or "{}",
             ).get("unanswered_orders") or []
-            known = tuple(o.order_id for o in await self.storage.get_open_orders())
+            # Finished ones too: an order booked just before a crash is still
+            # on the saved list, and was found and booked a second time
+            known = tuple(await self.storage.get_order_ids_since(
+                datetime.now() - timedelta(days=2),
+            ))
         except Exception as e:
             logger.warning(f"Unanswered orders not read: {e!r}")
             return
@@ -248,12 +252,12 @@ class RuntimeStateMixin:
                 continue    # a day order: it is gone, whatever became of it
             try:
                 found = await finder(order, known, order.created_at)
+                if found:
+                    await self.storage.save_order(order)
             except Exception as e:
                 logger.warning(f"[{order.symbol}] Order lookup failed: {e!r}")
                 found = None
-            if found:
-                await self.storage.save_order(order)
-            else:
+            if not found:
                 # If it turns up later, the positions may already hold it
                 order.baseline_unknown = True
                 self.order_manager.hold_unanswered(order, entry.get("meta") or {})
@@ -413,6 +417,10 @@ class RuntimeStateMixin:
 
     async def save_runtime_state(self) -> None:
         if not self.storage:
+            return
+        if not getattr(self, "_state_restored", True):
+            # Told to stop (or a fill came in) while still starting: what is
+            # in memory is blank, and what is saved is still needed
             return
         try:
             raw = json.dumps(

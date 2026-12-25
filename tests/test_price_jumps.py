@@ -146,11 +146,11 @@ async def test_a_split_kis_never_shows_is_waited_for_a_day(make):
     assert not await _sees(bot, strategy, 25)
     assert not await _sees(bot, strategy, 25, minutes=23 * 60)
     assert await _sees(bot, strategy, 25, minutes=24 * 60)
-    # 3:2 is also a bad day of a leveraged ETF: half an hour
+    # 3:2 is also a bad day of a leveraged ETF: five minutes
     bot, strategy = make()
     assert not await _sees(bot, strategy, 66.7)
-    assert not await _sees(bot, strategy, 66.7, minutes=29)
-    assert await _sees(bot, strategy, 66.7, minutes=30)
+    assert not await _sees(bot, strategy, 66.7, minutes=4)
+    assert await _sees(bot, strategy, 66.7, minutes=5)
 
 
 @pytest.mark.asyncio

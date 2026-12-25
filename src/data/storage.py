@@ -429,6 +429,15 @@ class Storage:
                 for row in rows
             ]
 
+    async def get_order_ids_since(self, since: datetime) -> list[str]:
+        """The numbers of all orders placed since then, whatever became of
+        them."""
+        async with self.async_session() as session:
+            rows = await session.execute(
+                select(OrderModel.order_id).where(OrderModel.created_at >= since)
+            )
+            return [row[0] for row in rows if row[0]]
+
     # ==================== Fills ====================
 
     async def save_fill(self, fill: Fill) -> None:

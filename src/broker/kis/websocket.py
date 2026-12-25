@@ -324,6 +324,13 @@ class KISWebSocket:
                 asyncio.create_task(self._ws.send(raw))
             return
 
+        # Some refusals name no channel ("(null)"): the key is in use by the
+        # connection a crash left behind, or is not valid any more
+        said = str((data.get("body") or {}).get("msg1") or "")
+        if "IN USE" in said.upper() or "INVALID APPROVAL" in said.upper():
+            self._auth.forget_websocket_key()
+            raise ConnectionError(f"WebSocket refused: {said}")
+
         if tr_id in ALL_EXECUTION_TR_IDS:
             body = data.get("body", {})
             rt_cd = body.get("rt_cd")
@@ -341,12 +348,10 @@ class KISWebSocket:
                     f"rt_cd={rt_cd} msg={body.get('msg1')}"
                 )
                 # Refused, no notice will ever come on this connection: end
-                # it, so the listener tries again. After a crash KIS still
-                # holds the old connection ("ALREADY IN USE appkey"), and
-                # fills were then seen by the five-minute poll alone. The
-                # domestic channel may be refused for good; that is no
+                # it, so the listener tries again; fills were seen by the
+                # five-minute poll alone. The domestic channel may be refused for good; that is no
                 # reason to drop the overseas one.
-                if tr_id.startswith("H0GSCNI") or "IN USE" in str(body.get("msg1")).upper():
+                if tr_id.startswith("H0GSCNI"):
                     raise ConnectionError(refusal)
                 logger.warning(refusal)
 

@@ -89,6 +89,17 @@ def test_switches_know_what_is_held(client):
     assert 'STRATEGY_BACKTEST = { "RSI": "rsi", }' in settings
 
 
+def test_switching_a_symbol_shows_without_a_page_load(client):
+    client.get("/")
+    config = client.get("/api/strategies").json()["strategies"][0]["id"]
+    for on in (True, False):
+        answer = client.post(
+            f"/api/symbols/{config}/toggle", params={"symbol": "KORU", "enabled": on},
+        )
+        assert answer.status_code == 200
+        assert ("KORU" in web_app.dashboard_state.traded_symbols) is on
+
+
 def test_portfolio_adds_up_what_the_stops_leave_at_stake():
     from src.web.app import PositionInfo, risk_to_stops
 
