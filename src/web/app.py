@@ -707,6 +707,9 @@ class DashboardState:
         self.balance_usd: Decimal = Decimal("0")
         self.cash_krw: Decimal = Decimal("0")
         self.cash_usd: Decimal = Decimal("0")
+        # When the broker was asked for the cash figures in use, by currency.
+        # Orders sent since then are not in them (see OrderManager).
+        self.cash_asked_at: dict[str, datetime] = {}
         # USD an order can spend now (KIS 주문가능금액). cash_usd is the
         # settlement-basis 예수금, which lags buys and sells until T+1. None
         # when the broker can't report it; the dashboard then shows a dash.

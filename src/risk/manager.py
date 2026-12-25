@@ -115,17 +115,22 @@ class RiskManager:
             return Decimal("0")
         return abs(position.quantity * position.current_price)
 
-    def max_buy_quantity(self, symbol: str, price: Decimal) -> int:
+    def max_buy_quantity(
+        self, symbol: str, price: Decimal, pending: Decimal = Decimal("0"),
+    ) -> int:
         """The most shares of ``symbol`` a buy may add at ``price`` before
         validate_order would refuse it: what is left of the per-stock and
-        total shares of equity, and of the share count limit."""
+        total shares of equity, and of the share count limit.
+
+        ``pending`` is the value of buys that are sent but not among the
+        positions yet; the total has to have room for them as well."""
         if not price or price <= 0:
             return 0
         held = self._positions.get(symbol)
         total = sum(map(self._held_value, self._positions.values()), Decimal("0"))
         room = min(
             self._pct(self.limits.max_position_pct) - self._held_value(held),
-            self._pct(self.limits.max_total_exposure_pct) - total,
+            self._pct(self.limits.max_total_exposure_pct) - total - pending,
         )
         by_count = self.limits.max_position_quantity - (held.quantity if held else 0)
         return max(0, min(int(room / Decimal(str(price))), by_count))

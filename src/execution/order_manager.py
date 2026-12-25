@@ -112,6 +112,9 @@ class OrderManager:
         # last happened to a symbol's orders. See is_settled.
         self._submitting: set[str] = set()
         self._touched: dict[str, datetime] = {}
+        # Buys the last cash reading does not know of yet: [order, cash per
+        # share it takes, when the broker had answered it]. See _cash_promised.
+        self._buys_sent: list[list] = []
         # When a fill of ours last came in for a symbol
         self.last_fill_at: dict[str, datetime] = {}
 
@@ -299,7 +302,12 @@ class OrderManager:
         if not order:
             logger.debug("No order generated for signal")
             if self._no_order_note:
-                note(decisions.BLOCKED, self._no_order_note)
+                note(
+                    decisions.BLOCKED, self._no_order_note,
+                    repeat_after=(
+                        decisions.FUNDS_REPEAT_AFTER if action == "buy" else decisions.REPEAT_AFTER
+                    ),
+                )
             elif action == "buy":
                 note(
                     decisions.BLOCKED, "매수 여유 비중·현금이 없어 주문 수량 0",
@@ -450,6 +458,50 @@ class OrderManager:
             metadata=dict(signal.metadata or {}),
         )
 
+    def _cash_promised(self, is_krx: bool, asked_at, *, with_open: bool) -> Decimal:
+        """Cash that buys already sent will take, and the reading does not
+        show: every buy sent since the broker was asked (``asked_at``).
+
+        The balance is read once per tick and all symbols are sized on it.
+        Three buys in one tick each saw the whole of it, and $1,200 of cash
+        went out as $2,974 of orders.
+
+        ``with_open`` adds the unfilled part of older buys as well, for
+        figures that do not set open orders aside: KIS's 주문가능금액 does,
+        the 예수금 and the positions held do not.
+        """
+        def ours(order: Order) -> bool:
+            return order.side == OrderSide.BUY and (order.market == Market.KRX) == is_krx
+
+        if isinstance(asked_at, datetime):
+            self._buys_sent = [
+                entry for entry in self._buys_sent
+                if not ours(entry[0]) or entry[2] is None or entry[2] >= asked_at
+            ]
+        total = Decimal("0")
+        counted = set()
+        for order, unit_cost, _ in self._buys_sent:
+            if not ours(order):
+                continue
+            counted.add(id(order))
+            closed = order.status in (OrderStatus.CANCELLED, OrderStatus.REJECTED)
+            shares = (order.filled_quantity or 0) if closed else order.quantity
+            total += shares * unit_cost
+        if with_open:
+            for order in self._active_orders.values():
+                if ours(order) and id(order) not in counted and order.price:
+                    left = order.quantity - (order.filled_quantity or 0)
+                    total += max(left, 0) * order.price * Decimal(str(self._cost_factor()))
+        return total
+
+    def _cost_factor(self) -> float:
+        """Cash a buy takes per unit of quoted price: the order goes out as a
+        limit above the quote, and the broker reserves that plus its fee."""
+        factor = getattr(self.broker, "buy_cost_factor", 1.0)
+        if isinstance(factor, bool) or not isinstance(factor, (int, float)) or factor < 1:
+            return 1.0
+        return factor
+
     async def _calculate_buy_quantity(
         self, symbol: str, market: Market, price, stage_portion: float,
     ) -> int:
@@ -532,7 +584,15 @@ class OrderManager:
                 else dashboard.cash_usd
             )
 
-        if buy_amount <= 0 or cash <= 0:
+        # What the buys sent since that reading take is no longer there
+        asked = getattr(dashboard, "cash_asked_at", None)
+        asked_at = asked.get("krw" if is_krx else "usd") if isinstance(asked, dict) else None
+        cash_read = cash
+        cash -= float(self._cash_promised(
+            is_krx, asked_at, with_open=is_krx or dashboard.buying_power_usd is None,
+        ))
+
+        if buy_amount <= 0 or cash_read <= 0:
             return 0
 
         # The weight room is measured at the quote, but the order goes out as
@@ -540,23 +600,26 @@ class OrderManager:
         # that limit plus its fee. Sizing the cash-bound case at the quote
         # asked for more than the account could pay — a rejection, a
         # 30-minute backoff, and the same arithmetic again afterwards.
-        cost_factor = getattr(self.broker, "buy_cost_factor", 1.0)
-        if (
-            isinstance(cost_factor, bool)
-            or not isinstance(cost_factor, (int, float))
-            or cost_factor < 1
-        ):
-            cost_factor = 1.0
-        quantity = min(
-            int(buy_amount / float(price)),
-            int(cash / (float(price) * cost_factor)),
-        )
+        cost = float(price) * self._cost_factor()
+        wanted = int(buy_amount / float(price))
+        quantity = min(wanted, int(max(cash, 0.0) / cost))
+        if quantity <= 0 < min(wanted, int(cash_read / cost)):
+            self._no_order_note = "먼저 나간 매수 주문에 현금이 배정되어 보류"
+            logger.info(
+                f"[{symbol}] No buy: of {currency_symbol}{cash_read:,.2f} cash, "
+                f"{currency_symbol}{cash_read - cash:,.2f} is taken by buys "
+                f"already sent"
+            )
+            return 0
         buy_amount = min(buy_amount, cash)
         # The account-wide limits on one stock and on everything held. A
         # weight set above them buys up to them; sending the full size had
         # the risk check refuse the order, and the next one, every time.
         if not is_krx:
-            allowed = self.risk_manager.max_buy_quantity(symbol, price)
+            allowed = self.risk_manager.max_buy_quantity(
+                symbol, price,
+                pending=self._cash_promised(is_krx, asked_at, with_open=True),
+            )
             if isinstance(allowed, int) and allowed < quantity:
                 logger.info(
                     f"[{symbol}] Buy trimmed by the risk limits: "
@@ -578,6 +641,12 @@ class OrderManager:
     async def _submit_order(self, order: Order, signal_metadata: dict = None) -> None:
         """Submit order to broker"""
         self._submitting.add(order.symbol)
+        sent = None
+        if order.side == OrderSide.BUY and order.price:
+            # Before it goes out: the next buy is sized without this cash
+            unit_cost = Decimal(str(order.price)) * Decimal(str(self._cost_factor()))
+            sent = [order, unit_cost, None]
+            self._buys_sent.append(sent)
         try:
             # FIX-003: Attach PnL before submission
             if signal_metadata and order.side == OrderSide.SELL:
@@ -586,6 +655,8 @@ class OrderManager:
 
             # FIX-003: Register in active_orders BEFORE submit to prevent lost fills
             order_id = await self.broker.submit_order(order)
+            if sent is not None:
+                sent[2] = datetime.now()
             await self._after_submit(order, order_id, signal_metadata)
         except OrderOutcomeUnknown as e:
             # Not a failure: nobody knows yet. Sending it again now is how
@@ -611,10 +682,15 @@ class OrderManager:
                     ),
                 )
         except Exception as e:
+            self._forget_buy(order)
             await self._on_submit_failed(order, signal_metadata, e)
         finally:
             self._submitting.discard(order.symbol)
             self._touch(order.symbol)
+
+    def _forget_buy(self, order: Order) -> None:
+        """A buy the broker does not have: its cash is free again."""
+        self._buys_sent = [e for e in self._buys_sent if e[0] is not order]
 
     async def _after_submit(
         self, order: Order, order_id: str, signal_metadata: dict | None,
@@ -734,10 +810,14 @@ class OrderManager:
                     continue
                 if order_id:
                     self._unconfirmed.pop(key, None)
+                    for entry in self._buys_sent:
+                        if entry[0] is order:
+                            entry[2] = datetime.now()
                     await self._after_submit(order, order_id, pending["meta"])
                     continue
             if now - pending["since"] >= UNCONFIRMED_HOLD:
                 self._unconfirmed.pop(key, None)
+                self._forget_buy(order)
                 logger.warning(
                     f"[{order.symbol}] The unanswered {key[1]} order is not at "
                     f"the broker after {UNCONFIRMED_HOLD.total_seconds():.0f}s: "

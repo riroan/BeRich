@@ -296,6 +296,9 @@ class DashboardSyncMixin:
     ) -> dict:
         """Fetch balance for market and update corresponding dashboard fields"""
         assert self.broker is not None
+        # Before the request: an order sent while it is under way may or may
+        # not be in the answer, and is then counted as not
+        asked_at = datetime.now()
         balance = await self.broker.get_account_balance(market)
         logger.debug(f"{market.value} balance response: {balance}")
         # Only the numbers the broker alone can know are carried over. P&L is
@@ -305,9 +308,11 @@ class DashboardSyncMixin:
         if market == Market.KRX:
             self.dashboard.balance_krw = balance.get("total_eval", Decimal("0"))
             self.dashboard.cash_krw = balance.get("cash", Decimal("0"))
+            self.dashboard.cash_asked_at["krw"] = asked_at
         else:
             self.dashboard.balance_usd = balance.get("total_eval", Decimal("0"))
             self.dashboard.cash_usd = balance.get("cash", Decimal("0"))
+            self.dashboard.cash_asked_at["usd"] = asked_at
             self.dashboard.buying_power_usd = balance.get("buying_power")
             self.dashboard.buying_power_cash_usd = balance.get("buying_power_cash")
             self.dashboard.buying_power_proceeds_usd = balance.get(
