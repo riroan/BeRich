@@ -861,6 +861,8 @@
 {% block scripts %}
     <script>
         const SAVED_PARAMS = { {% for cfg in strategy_configs %}{{ cfg.name|tojson }}: {{ cfg.params|tojson }},{% endfor %} };
+        const STRATEGY_HELD = { {% for cfg in strategy_configs %}{{ cfg.name|tojson }}: {{ cfg.held|tojson }},{% endfor %} };
+        const STRATEGY_BACKTEST = { {% for cfg in strategy_configs %}{{ cfg.name|tojson }}: {{ cfg.backtest_key|tojson }},{% endfor %} };
         const STRATEGY_SYMBOLS = { {% for cfg in strategy_configs %}{{ cfg.name|tojson }}: [{% for s in cfg.symbols or [] %}{{ (s.symbol if s is mapping else s)|tojson }},{% endfor %}],{% endfor %} };
 
         // Form -> params, shared by Save and "이 설정으로 백테스트"
@@ -985,12 +987,46 @@
             try {
                 sessionStorage.setItem('bt-preset', JSON.stringify({
                     name: strategyName,
+                    strategy: STRATEGY_BACKTEST[strategyName],
                     params: collected.params,
                     symbol: (STRATEGY_SYMBOLS[strategyName] || [])[0] || null,
                 }));
             } catch (e) { /* private mode: the page opens with defaults */ }
             location.href = '/backtest?from=settings';
         }
+
+        // A stop loss is a negative P&L, and the iPhone's number pad has no
+        // minus: "10" means -10%
+        document.addEventListener('change', e => {
+            if (e.target.matches('[data-type="sl-pct"]') && Number(e.target.value) > 0) {
+                e.target.value = -Number(e.target.value);
+            }
+        });
+
+        // Whether a strategy's fields differ from what is saved
+        function hasEdits(content) {
+            return [...content.querySelectorAll('.strategy-name-input, form input, form select')].some(el =>
+                el.tagName === 'SELECT' ? [...el.options].some(o => o.selected !== o.defaultSelected)
+                    : el.type === 'checkbox' ? el.checked !== el.defaultChecked
+                    : el.value !== el.defaultValue);
+        }
+        const editedStrategies = () => [...document.querySelectorAll('.strategy-content.editing')].filter(hasEdits);
+        // A tap on the tab bar threw the edits away without a word
+        document.addEventListener('click', e => {
+            const link = e.target.closest('a[href]');
+            if (!link || link.target === '_blank' || link.getAttribute('href').startsWith('#')) return;
+            if (editedStrategies().length && !confirm('Leave without saving your changes?')) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, true);
+        // Back from another page the browser puts the edited values back in
+        // their fields, while the page showed the saved ones over them
+        window.addEventListener('pageshow', () => {
+            document.querySelectorAll('.strategy-content').forEach(content => {
+                if (hasEdits(content)) content.classList.add('editing');
+            });
+        });
 
         function toggleEdit(strategyName) {
             const content = document.getElementById('strategy-' + strategyName);
@@ -1123,7 +1159,7 @@
         }
 
         async function deleteStrategy(name) {
-            if (!confirm('Delete strategy "' + name + '"? Trade history will be preserved.')) return;
+            if (!confirm('Delete strategy "' + name + '"? Trade history will be preserved.\n\n' + leavingText(name))) return;
             setStrategyStatus(name, 'Deleting...');
 
             try {
@@ -1164,10 +1200,20 @@
             }
         }
 
+        // What stops when a strategy is switched off or deleted
+        function leavingText(name) {
+            const held = STRATEGY_HELD[name] || [];
+            if (!held.length) return 'The bot stops trading its symbols.';
+            const names = held.slice(0, 5).join(', ') + (held.length > 5 ? ` and ${held.length - 5} more` : '');
+            return `Shares of ${names} are held. The bot will no longer sell them, and no stop loss applies.`;
+        }
+
         // The switch must not show a state the save did not reach: a
         // strategy that looks off while it still trades is the worst case.
         async function toggleStrategy(name, box) {
             const enabled = box.checked;
+            // Turning on asks nothing; off stops live trading, as Pause does
+            if (!enabled && !confirm(`Turn ${name} off?\n\n` + leavingText(name))) { box.checked = true; return; }
             const shown = (isOn, message, type) => {
                 box.checked = isOn;
                 setStrategyStatus(name, message, type);
@@ -1271,6 +1317,8 @@
                 statusEl.textContent = message;
                 statusEl.className = 'save-status success';
                 content.classList.remove('editing');
+                // The line above is off the screen once the form folds back
+                settingsToast(`${strategyName}: ${message}`, 'success');
                 rememberSaved(form);
 
                 form.querySelectorAll('.read-val').forEach(el => {

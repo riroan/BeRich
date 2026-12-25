@@ -48,7 +48,7 @@ def build_from_request(body) -> BacktestStrategy:
 
 
 # Live strategy class (the tail of strategy_configs.class_path) -> backtest key
-_KEY_BY_LIVE_CLASS = {
+KEY_BY_LIVE_CLASS = {
     "RSIMeanReversionStrategy": RSIMeanReversionBacktest.key,
     "HeikinAshiFlipStrategy": HeikinAshiFlipBacktest.key,
     "RSIHeikinAshiStrategy": RSIHeikinAshiBacktest.key,
@@ -58,4 +58,4 @@ _KEY_BY_LIVE_CLASS = {
 def backtest_key_for_class_path(class_path: str | None) -> str | None:
     """The backtest that simulates a saved strategy, or None if there is
     none for its class (e.g. Momentum)."""
-    return _KEY_BY_LIVE_CLASS.get(str(class_path or "").rsplit(".", 1)[-1])
+    return KEY_BY_LIVE_CLASS.get(str(class_path or "").rsplit(".", 1)[-1])

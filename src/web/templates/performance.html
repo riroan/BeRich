@@ -500,7 +500,7 @@ Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                 });
 
             // Resize handler
-            window.addEventListener('resize', () => {
+            keepRangeOnResize(() => [chart], () => {
                 chart.applyOptions({ width: equityChartContainer.clientWidth });
             });
 

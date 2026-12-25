@@ -282,6 +282,7 @@
                     <button type="button" class="pb-remove" aria-label="Remove symbol">×</button>`;
                 row.querySelector('.pb-remove').addEventListener('click', () => { row.remove(); updateCount(); });
                 row.querySelector('.pb-weight').addEventListener('input', updateCount);
+                row.querySelector('.pb-symbol').addEventListener('input', updateCount);
                 rowsEl.appendChild(row);
                 updateCount();
             }
@@ -299,7 +300,7 @@
                 const items = collectItems();
                 const sum = items.reduce((a, i) => a + (Number.isFinite(i.weight) ? i.weight : 0), 0);
                 $('pb-count').textContent = items.length
-                    ? `${items.length} symbols · max weights add up to ${sum.toFixed(0)}%`
+                    ? `${items.length} symbol${items.length === 1 ? '' : 's'} · max weights add up to ${sum.toFixed(0)}%`
                     : '';
                 const rows = rowsEl.children.length;
                 const more = $('pb-more');
@@ -335,7 +336,10 @@
             $('pb-add').addEventListener('click', () => {
                 if (!strategies.length) { showError('Save a strategy in Settings first; each row trades by a saved strategy.'); return; }
                 clearError();
-                addRow({ strategy: strategies[0].name });
+                // The strategy of the row above, as the likeliest wanted; the first
+                // on the list may be one that is switched off
+                const above = rowsEl.querySelector('.pb-row:last-child .pb-strategy');
+                addRow({ strategy: above ? above.value : strategies[0].name });
                 openRows(true);     // the new row is the last one
                 rowsEl.lastElementChild.querySelector('.pb-symbol').focus();
             });
@@ -376,7 +380,7 @@
                     });
                     benchSeries = chart.addLineSeries({ color: '#94a3b8', lineWidth: 1.5, priceLineVisible: false });
                     equitySeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });
-                    window.addEventListener('resize', () => chart.applyOptions({ width: container.clientWidth, height: container.clientHeight }));
+                    keepRangeOnResize(() => [chart], () => chart.applyOptions({ width: container.clientWidth, height: container.clientHeight }));
                 }
                 equitySeries.setData(result.dates.map((d, i) => ({ time: d, value: result.equity[i] })));
                 benchSeries.setData(result.dates.map((d, i) => ({ time: d, value: result.benchmark[i] })));

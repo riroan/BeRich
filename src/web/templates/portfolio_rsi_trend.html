@@ -78,7 +78,7 @@
                 overboughtLine.setData([{ time: data[0].time, value: 65 }, { time: data[data.length - 1].time, value: 65 }]);
 
                 chart.timeScale().fitContent();
-                window.addEventListener('resize', () => {
+                keepRangeOnResize(() => [chart], () => {
                     chart.applyOptions({ width: container.clientWidth });
                 });
             }

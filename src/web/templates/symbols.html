@@ -75,7 +75,7 @@
         <div class="card strategy-group">
             <div class="section-title" style="padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:4px;">{% set group_cfg = strategies|selectattr('name', 'equalto', strategy)|first %}<span class="strategy-name">{{ strategy.split('_')|join('_<wbr>'|safe) }}</span>{% if group_cfg and not group_cfg.enabled %} <span class="strategy-off-tag">OFF</span>{% endif %} <span class="count">{{ (symbols|selectattr('strategy_name', 'equalto', strategy)|list|length)|plural('symbol') }}</span></div>
             {% for s in symbols if s.strategy_name == strategy %}
-            <div class="sym-row{{ ' is-off' if not s.enabled else '' }}" data-id="{{ s.id }}" data-symbol="{{ s.symbol }}" data-price="{{ s.price or '' }}" data-portion="{{ s.buy_portion }}" data-market="{{ s.market|lower }}">
+            <div class="sym-row{{ ' is-off' if not s.enabled else '' }}" data-id="{{ s.id }}" data-symbol="{{ s.symbol }}" data-price="{{ s.price or '' }}" data-portion="{{ s.buy_portion }}" data-market="{{ s.market|lower }}" data-held="{{ (held or {}).get(s.symbol, 0) }}">
                 <a href="/symbol/{{ s.symbol }}" class="sym-badge">{{ s.symbol }}</a>
                 <span class="sym-name sym-row-name">{{ s.name }}</span>
                 <span class="market-badge market-{{ s.market|lower }}">{{ s.market | upper }}</span>
@@ -250,7 +250,11 @@
                 if (data.duplicate) {
                     setSymbolStatus(`${symbol} already exists.`, 'error');
                 }
-                else { location.reload(); }
+                else {
+                    // The new row is the last of its list: go to it after the reload
+                    try { sessionStorage.setItem('sym-added', JSON.stringify({id: data.id, symbol})); } catch (e) { /* no storage */ }
+                    location.reload();
+                }
             } catch (e) {
                 setSymbolStatus('Error: ' + e.message, 'error');
             } finally {
@@ -259,11 +263,20 @@
             }
         }
 
+        // Off or deleted, a held symbol has nobody selling it. Nothing to ask
+        // about with no shares.
+        function confirmLeaving(row, question) {
+            const held = Number(row && row.dataset.held) || 0;
+            return !held || confirm(`${question}\n\n${held.toLocaleString('en-US')} share${held === 1 ? ' is' : 's are'} held. `
+                + 'The bot will no longer sell them, and no stop loss applies.');
+        }
+
         // The switch shows what is stored, not what was tapped: a symbol that
         // looks off while the bot still trades it is the worst outcome here.
         async function toggleSymbol(id, symbol, el) {
             const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
             const wanted = el.checked;
+            if (!wanted && !confirmLeaving(row, `Turn ${symbol} off?`)) { el.checked = true; return; }
             const show = on => { el.checked = on; if (row) row.classList.toggle('is-off', !on); };
             show(wanted);
             el.disabled = true;
@@ -628,11 +641,12 @@
         }
 
         async function removeSymbol(id, symbol) {
-            if (!confirm(`Delete ${symbol}?`)) return;
+            const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
+            const held = Number(row && row.dataset.held) || 0;
+            if (held ? !confirmLeaving(row, `Delete ${symbol}?`) : !confirm(`Delete ${symbol}?`)) return;
             try {
                 const resp = await fetch(`/api/symbols/${id}?symbol=${encodeURIComponent(symbol)}`, {method: 'DELETE'});
                 if (resp.ok) {
-                    const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
                     if (row) {
                         // On a phone the row is the open edit sheet: close that
                         // first, or its backdrop stays over the page for good
@@ -653,6 +667,22 @@
                 }
             } catch (e) { setSymbolStatus('Error: ' + e.message, 'error'); }
         }
+
+        try {
+            const added = JSON.parse(sessionStorage.getItem('sym-added') || 'null');
+            sessionStorage.removeItem('sym-added');
+            const row = added && [...document.querySelectorAll('.sym-row')].reverse().find(r => r.dataset.symbol === added.symbol);
+            if (row) {
+                window.addEventListener('load', () => {
+                    // after the browser has put the old scroll position back
+                    setTimeout(() => {
+                        row.scrollIntoView({block: 'center'});
+                        row.classList.add('just-added');
+                        setSymbolStatus(`${added.symbol} added.`, 'success');
+                    }, 100);
+                });
+            }
+        } catch (e) { /* no storage */ }
 
         document.getElementById('symbol-input').addEventListener('keypress', e => {
             if (e.key === 'Enter') addSymbol();

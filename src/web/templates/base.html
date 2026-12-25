@@ -25,6 +25,27 @@
         {% block content %}{% endblock %}
     </main>
     {% include "_bottom_nav.html" %}
+    <script>
+    // Turning the phone changed a chart's width and nothing else: the bars kept
+    // their size, so half the chart was empty. Keep the dates on show instead.
+    // charts: () => charts to hold; apply: gives them their new size.
+    function keepRangeOnResize(charts, apply) {
+        let width = window.innerWidth, shown = null, timer = null;
+        window.addEventListener('resize', () => {
+            // The address bar and the keyboard change only the height
+            const turned = window.innerWidth !== width;
+            if (turned && !shown) shown = charts().map(c => [c, c.timeScale().getVisibleLogicalRange()]);
+            width = window.innerWidth;
+            apply();
+            if (!shown) return;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                shown.forEach(([c, range]) => { if (range) c.timeScale().setVisibleLogicalRange(range); });
+                shown = null;
+            }, 150);
+        });
+    }
+    </script>
     {% block scripts %}{% endblock %}
     <script>
     // The button shows what the server holds, never what was tapped
@@ -35,6 +56,14 @@
         btn.classList.toggle("paused", paused);
         btn.setAttribute("aria-label", paused ? "Trading paused — resume" : "Trading — pause");
         btn.setAttribute("aria-pressed", paused ? "true" : "false");
+        // The dashboard's status chip says the same as the button
+        const chip = document.getElementById("sys-auto");
+        if (chip) {
+            const on = chip.dataset.on !== "0";     // past the warm-up
+            chip.classList.toggle("ok", on && !paused);
+            chip.classList.toggle("bad", !on || paused);
+            chip.querySelector("b").textContent = paused ? "PAUSED" : on ? "ON" : "OFF";
+        }
     }
     // Called with every live update (script.js): a pause or resume made on
     // another device, or one whose reply was lost, shows up here

@@ -3,7 +3,7 @@
 {% block title %}{{ symbol }} - BeRich Dashboard{% endblock %}
 
 {% block content %}
-        {% set stop_off_note = 'All levels used' if position and position.sl_stage else 'No level set' %}
+        {% set stop_off_note = 'Not traded by the bot' if not symbol_traded else ('All levels used' if position and position.sl_stage else 'No level set') %}
 {% macro symbol_pager() %}
             {% if prev_symbol and next_symbol %}
             <nav class="symbol-pager" aria-label="Other symbols">
@@ -47,7 +47,8 @@
                     </span>
                     <span class="symbol-hero-change {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</span>{% if today_change is not none %} <span class="symbol-hero-change dim">today</span>{% endif %}
                 </div>
-                {% if not position %}<div class="symbol-hero-note">{% if symbol_known %}Not held{% else %}Not on the watch list &middot; <a href="/symbols">add it in Symbols</a>{% endif %}</div>{% endif %}
+                {% if not position %}<div class="symbol-hero-note">{% if symbol_known %}Not held{% if not symbol_traded %} &middot; <a href="/symbols">switched off in Symbols</a>{% endif %}{% else %}Not on the watch list &middot; <a href="/symbols">add it in Symbols</a>{% endif %}</div>{% endif %}
+                {% if position and not symbol_traded %}<div class="symbol-hero-note is-warning">Not traded: the bot will not sell these shares or stop a loss. <a href="/symbols">Symbols</a></div>{% endif %}
                 <div class="symbol-hero-metrics"{% if not position %} hidden{% endif %}>
                     <div class="symbol-hero-metric">
                         <div class="symbol-label">P&amp;L</div>
@@ -83,14 +84,17 @@
                 <div class="symbol-stat-card">
                     <div class="symbol-label">RSI</div>
                     <div class="symbol-stat-value {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                    <div class="symbol-stat-sub">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
+                    <div class="symbol-stat-sub">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
                 </div>
                 {% if not position %}
                 {# Not held: what matters is how far the RSI is from the first buy rung #}
                 {% set buy_line = rsi_buy_line if rsi_buy_line is not none else 35 %}
                 <div class="symbol-stat-card">
                     <div class="symbol-label">Buy Signal</div>
-                    {% if rsi is none %}
+                    {% if not symbol_traded %}
+                    <div class="symbol-stat-value">Off</div>
+                    <div class="symbol-stat-sub">Not traded by the bot</div>
+                    {% elif rsi is none %}
                     <div class="symbol-stat-value">-</div>
                     <div class="symbol-stat-sub">No RSI yet</div>
                     {% elif rsi <= buy_line %}
@@ -135,7 +139,7 @@
             <div class="card">
                 <div class="label">RSI</div>
                 <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                <div class="delta dim">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
+                <div class="delta dim">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Quantity</div>
@@ -177,7 +181,7 @@
             <div class="card">
                 <div class="label">RSI</div>
                 <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                <div class="delta dim">Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}</div>
+                <div class="delta dim">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Quantity</div>
@@ -752,7 +756,7 @@
         }
 
         // Resize charts on window resize
-        window.addEventListener('resize', () => stabilizeCharts(false));
+        keepRangeOnResize(() => [priceChart, rsiChart], () => stabilizeCharts(false));
 
         // Trigger lazy-load when user scrolls within 10 bars of the left edge
         const LOAD_MORE_THRESHOLD = 10;

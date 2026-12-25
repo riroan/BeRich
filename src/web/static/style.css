@@ -2118,7 +2118,6 @@ select option { background: var(--surface); color: var(--text); }
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         max-width: 110px;
     }
-    .sym-sum-sector.is-unset { opacity: .6; }
     .sym-sum-weight {
         font-weight: 700; color: var(--text);
         font-variant-numeric: tabular-nums;
@@ -4576,7 +4575,7 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
     }
     .strategy-group .sym-row.is-off { opacity: 1; }
     .strategy-group .sym-row.is-off > :not(.sym-edit-btn):not(.sym-fields),
-    .strategy-group .sym-row.is-off .sym-sum-weight { opacity: .6; }
+    .strategy-group .sym-row.is-off .sym-sum-weight { opacity: .8; }
 }
 
 /* Buy priority: shown while a row is edited. On a desktop between the weight
@@ -4619,3 +4618,16 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 .hero-trend.positive svg, .hero-trend.positive b { color: var(--gain); }
 .hero-trend.negative svg, .hero-trend.negative b { color: var(--loss); }
 .hero-trend b { font-weight: 600; }
+
+/* Held, but no strategy trades it: nothing sells it and no stop applies */
+.pos-untraded { display: block; margin-top: 2px; color: var(--amber); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.symbol-hero-note.is-warning { color: var(--amber); }
+
+/* The switches hide their input, so the ring goes on the track */
+.toggle input:focus-visible + .slider,
+.toggle-switch input:focus-visible + .toggle-slider { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* The symbol just added, for a moment */
+.sym-row.just-added { animation: just-added 2.4s ease-out; }
+@keyframes just-added { from { background: rgba(59, 130, 246, .28); } }
+@media (prefers-reduced-motion: reduce) { .sym-row.just-added { animation: none; } }

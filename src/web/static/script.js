@@ -340,7 +340,9 @@ class DashboardWebSocket {
                 <tr class="position-row" data-href="${href}"
                     data-symbol="${escapedSymbol}" data-pnl="${pos.pnl_pct}" data-rsi="${pos.rsi != null ? pos.rsi : ''}" data-price="${pos.current_price != null ? pos.current_price : ''}" data-value="${value}"
                     tabindex="0" role="link">
-                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span></td>
+                    <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${pos.traded === false
+                        ? '<span class="pos-untraded" title="No strategy trades it: no sells and no stop loss">Not traded</span>'
+                        : `${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span>`}</td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
                     <td data-label="Value"><span class="pos-main">${krx ? fitNumber(Math.round(value).toLocaleString('en-US'), value, 7) : fitNumber(this.formatUSD(value, false, 0), value, 7, '$')}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
                     <td data-label="P&L" class="${pnlTone(pos.pnl_pct)}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? fitNumber((pnl > 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US'), pnl, 10, '', true) : fitNumber(this.formatUSD(pnl, true), pnl, 10, '$', true)}</span></td>
@@ -589,9 +591,14 @@ class DashboardWebSocket {
     }
 
     updateSystemStatus(status) {
+        // On its own: PAUSED comes from the pause button (showPauseState)
+        const auto = document.getElementById('sys-auto');
+        if (auto) {
+            auto.dataset.on = status.auto_trading_enabled ? '1' : '0';
+            showPauseState(document.getElementById('pause-btn').classList.contains('paused'));
+        }
         // [chip id, healthy?, text when healthy, text when not]
         [
-            ['sys-auto', status.auto_trading_enabled, 'ON', 'OFF'],
             ['sys-api', status.api_connected, 'OK', 'ERR'],
             ['sys-account', status.account_tradable, 'OK', 'N/A'],
             ['sys-data', status.data_collection_ok, 'OK', 'ERR'],

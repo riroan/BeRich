@@ -143,7 +143,7 @@
                         <tr class="position-row" data-href="/symbol/{{ pos.symbol }}"
                             data-symbol="{{ pos.symbol }}" data-pnl="{{ pos.pnl_pct }}" data-rsi="{{ pos.rsi if pos.rsi is not none else '' }}" data-price="{{ pos.current_price }}" data-value="{{ pos.quantity * pos.current_price }}"
                             tabindex="0" role="link">
-                            <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% endif %}<span class="sym-name pos-market">{{ pos.market }}</span></td>
+                            <td data-label="Symbol" class="full-width"><a href="/symbol/{{ pos.symbol }}" class="sym-badge">{{ pos.symbol }}</a>{% if not pos.traded %}<span class="pos-untraded" title="No strategy trades it: no sells and no stop loss">Not traded</span>{% elif sym_name(pos.symbol) %}<span class="sym-name">{{ sym_name(pos.symbol) }}</span>{% endif %}{% if pos.traded %}<span class="sym-name pos-market">{{ pos.market }}</span>{% endif %}</td>
                             <td data-label="Price">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos.current_price) }}{% else %}${{ "{:,.2f}".format(pos.current_price) }}{% endif %}</td>
                             {% set pos_value = pos.quantity * pos.current_price %}<td data-label="Value"><span class="pos-main">{% if pos.market == 'KRX' %}{{ "{:,.0f}".format(pos_value)|fit(pos_value, 7) }}{% else %}{{ ("$" ~ "{:,.0f}".format(pos_value))|fit(pos_value, 7, "$") }}{% endif %}</span><span class="pos-sub">{{ "{:,}".format(pos.quantity) }} sh</span></td>
                             <td data-label="P&L" class="{{ pos.pnl_pct|tone }}"><span class="pos-main">{{ "{:+.1f}%".format(pos.pnl_pct) }}</span><span class="pos-sub">{% if pos.market == 'KRX' %}{{ "{:+,.0f}".format(pos.pnl)|fit(pos.pnl, 10, "", true) }}{% else %}{{ pos.pnl|usd_signed|fit(pos.pnl, 10, "$", true) }}{% endif %}</span></td>
@@ -297,8 +297,8 @@
         <div class="card sys-card" data-fold="system">
             <div class="section-title">System Status</div>
             <div class="sys-chips">
-                {% macro chip(id, label, ok, text) %}<span class="sys-chip {{ 'ok' if ok else 'bad' }}" id="{{ id }}"><span class="sys-dot" aria-hidden="true"></span>{{ label }} <b>{{ text }}</b></span>{% endmacro %}
-                {{ chip('sys-auto', 'Auto Trading', system_status.auto_trading_enabled, 'ON' if system_status.auto_trading_enabled else 'OFF') }}
+                {% macro chip(id, label, ok, text) %}<span class="sys-chip {{ 'ok' if ok else 'bad' }}" id="{{ id }}"{% if id == 'sys-auto' %} data-on="{{ '1' if system_status.auto_trading_enabled else '0' }}"{% endif %}><span class="sys-dot" aria-hidden="true"></span>{{ label }} <b>{{ text }}</b></span>{% endmacro %}
+                {{ chip('sys-auto', 'Auto Trading', system_status.auto_trading_enabled and not trading_paused, 'PAUSED' if trading_paused else ('ON' if system_status.auto_trading_enabled else 'OFF')) }}
                 {{ chip('sys-api', 'API', system_status.api_connected, 'OK' if system_status.api_connected else 'ERR') }}
                 {{ chip('sys-account', 'Account', system_status.account_tradable, 'OK' if system_status.account_tradable else 'N/A') }}
                 {{ chip('sys-data', 'Data', system_status.data_collection_ok, 'OK' if system_status.data_collection_ok else 'ERR') }}

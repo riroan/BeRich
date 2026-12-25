@@ -163,6 +163,9 @@ class PositionInfo(BaseModel):
         """False with an empty stop ladder, or one whose rungs are all used."""
         return self.stop_loss_pct > NO_STOP_PCT
     # Next rung of each ladder (see src.strategy.plan); None = spent/unknown
+    # False when no running strategy lists it: nothing buys, sells or stops it
+    traded: bool = True
+
     next_buy_rsi: float | None = None
     next_buy_stage: int | None = None
     next_sell_rsi: float | None = None
@@ -824,6 +827,8 @@ class DashboardState:
         # plan. Filled from the DB by the web routes; the live strategy
         # instances are used when the bot runs in-process.
         self.symbol_params: dict[str, dict] = {}
+        # Symbols switched on in a strategy that is on; None until read
+        self.traded_symbols: set[str] | None = None
         # Optional display names (KRX codes say little: 005930 → 삼성전자)
         self.symbol_names: dict[str, str] = {}
 
@@ -1043,6 +1048,18 @@ class DashboardState:
                     symbol, getattr(strategy, "params", {}) or {},
                 )
         for symbol, pos in list(self.positions.items()):
+            if self.traded_symbols is not None and symbol not in self.traded_symbols:
+                # Held, but switched off or on no list. It has no next rung
+                # and no stop, whatever its old strategy's settings say.
+                self.positions[symbol] = pos.model_copy(update={
+                    "traded": False,
+                    "next_buy_rsi": None, "next_buy_stage": None,
+                    "next_sell_rsi": None, "next_sell_portion": None,
+                    "stop_price": None,
+                    "stop_loss_pct": NO_STOP_PCT,
+                    "stop_loss_distance": pos.pnl_pct - NO_STOP_PCT,
+                })
+                continue
             params = params_by_symbol.get(symbol)
             if params is None:
                 continue
@@ -2670,6 +2687,11 @@ def create_app() -> FastAPI:
             "current_price": current_price,
             "today_change": today_change,
             "symbol_market": market,
+            # False: no strategy trades it, so it has no rungs and no stop
+            "symbol_traded": (
+                dashboard_state.traded_symbols is None
+                or symbol_upper in dashboard_state.traded_symbols
+            ),
             # neither held, nor priced, nor configured: an address typed by hand
             # or a symbol that has since been removed
             "symbol_known": bool(
@@ -2992,10 +3014,12 @@ def create_app() -> FastAPI:
         """Backtest UI — slider + price chart with buy/sell markers."""
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
+        from scripts.backtest_registry import KEY_BY_LIVE_CLASS
+
         return templates.TemplateResponse(
             request=request,
             name="backtest.html",
-            context={"active_page": "backtest"},
+            context={"active_page": "backtest", "backtest_keys": KEY_BY_LIVE_CLASS},
         )
 
     @app.get("/backtest/portfolio", response_class=HTMLResponse)
@@ -3456,6 +3480,7 @@ def create_app() -> FastAPI:
             try:
                 configs = await storage.get_all_strategy_configs()
                 dashboard_state.symbol_params = _params_by_symbol(configs)
+                dashboard_state.traded_symbols = _traded_symbols(configs)
                 dashboard_state.symbol_names = _names_by_symbol(configs)
             except Exception as e:
                 logger.warning(f"Failed to load strategy params for web: {e}")
@@ -3472,6 +3497,16 @@ def create_app() -> FastAPI:
             for cfg in configs
             for s in cfg.get("symbols", [])
             if isinstance(s, dict) and s.get("name")
+        }
+
+    def _traded_symbols(configs: list[dict]) -> set[str]:
+        """What the bot works on: switched on, in a strategy that is on."""
+        from src.bot._utils import extract_symbols
+
+        return {
+            symbol.upper()
+            for cfg in configs if cfg.get("enabled", True)
+            for symbol in extract_symbols(cfg.get("symbols", []))
         }
 
     def _params_by_symbol(configs: list[dict]) -> dict[str, dict]:
@@ -3723,6 +3758,12 @@ def create_app() -> FastAPI:
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
 
+        # Shares held, for the warning before a symbol is switched off
+        held = {
+            p.symbol: p.quantity
+            for p in await _get_current_positions_for_web() if p.quantity > 0
+        }
+
         # Build flat symbol list from strategy_configs
         symbols = []
         strategies: list[dict[str, Any]] = []
@@ -3804,6 +3845,7 @@ def create_app() -> FastAPI:
             "request": request,
             "active_page": "symbols",
             "symbols": symbols,
+            "held": held,
             "bot_status": dashboard_state.bot_status,
             "trading_paused": dashboard_state.trading_paused,
             "last_update": dashboard_state.last_update,
@@ -4770,6 +4812,9 @@ def create_app() -> FastAPI:
         if not verify_session(request):
             return RedirectResponse(url="/login", status_code=302)
 
+        from scripts.backtest_registry import backtest_key_for_class_path
+        from src.bot._utils import extract_symbols
+
         # Get strategy configs from DB
         strategy_configs = []
         storage = await _get_web_storage()
@@ -4780,6 +4825,12 @@ def create_app() -> FastAPI:
                 )
             finally:
                 await storage.close()
+
+        # Symbols with shares, for the warning before a strategy goes off
+        held = {
+            p.symbol for p in await _get_current_positions_for_web()
+            if p.quantity > 0
+        }
 
         # A strategy can hold several markets, so show the ones its symbols
         # actually trade rather than the config's default.
@@ -4792,6 +4843,8 @@ def create_app() -> FastAPI:
                 if mkt and mkt not in markets:
                     markets.append(mkt)
             cfg["markets"] = markets
+            cfg["held"] = sorted(held.intersection(extract_symbols(cfg.get("symbols", []))))
+            cfg["backtest_key"] = backtest_key_for_class_path(cfg.get("class_path"))
 
         # Get available strategy classes
         from src.strategy import available_strategies

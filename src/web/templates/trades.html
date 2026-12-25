@@ -47,9 +47,9 @@
                 <select id="period-filter" class="sort-select" aria-label="Filter by period">
                     <option value="">Period</option>
                     <option value="0">Today</option>
-                    <option value="7">Last 7 days</option>
-                    <option value="30">Last 30 days</option>
-                    <option value="90">Last 90 days</option>
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
                 </select>
                 <select id="action-filter" class="sort-select" aria-label="Filter by action">
                     <option value="all">Action</option>
@@ -129,7 +129,7 @@
         function startOfPeriod(days) {
             if (days === '') return '';
             const d = new Date();
-            // "Last 7 days" is seven dates, today being one of them
+            // "7 days" is seven dates, today being one of them
             d.setDate(d.getDate() - Number(days) + 1);
             return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         }

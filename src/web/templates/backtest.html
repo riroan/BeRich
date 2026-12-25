@@ -76,7 +76,7 @@
         body.page-backtest .bt-pin-btn, body.page-backtest .bt-pin-btn:hover { min-height: 36px; padding: 6px 14px; background: transparent; border: 1px solid var(--field); box-shadow: none; color: var(--text); font-size: 13px; white-space: nowrap; }
         .bt-compare-hint { color: var(--dim); font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
         .bt-compare-table { width: 100%; min-width: 0 !important; margin-top: 8px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-        .bt-compare-table th:first-child { width: 31%; }
+        .bt-compare-table th:first-child { width: 24%; }
         .bt-compare-table th, .bt-compare-table td { padding: 9px 0 9px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
         .bt-compare-table th:first-child, .bt-compare-table td:first-child { padding-left: 0; text-align: left; color: var(--dim); }
         /* As everywhere else: red is the good direction, blue the bad one */
@@ -87,7 +87,7 @@
         .bt-compare-runs[hidden] { display: none; }
         .bt-compare-runs dt { font-weight: 600; color: var(--text); }
         .bt-compare-runs dd { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; }
-        .bt-compare-runs dd span { white-space: nowrap; }
+        .bt-compare-runs dd .is-diff { color: var(--text); font-weight: 600; }
         .bt-error {
             display: none; padding: 12px 16px; border-radius: 8px;
             background: rgba(239,68,68,0.12); color: var(--red); font-size: 13px;
@@ -791,6 +791,13 @@
                 }
                 if (p.recovery_rsi != null) recoveryRsi.value = p.recovery_rsi;
             };
+            // A saved strategy brings its own rule, not only its numbers: an
+            // RSI + Heikin-Ashi one ran here as plain RSI without a word
+            const CLASS_KEYS = {{ backtest_keys|tojson }};
+            const useStrategyOf = (name, key) => {
+                if (key) { clearError(); setStrategy(key); }
+                else showError(`There is no backtest for the kind of strategy ${name} is. These are its numbers on the rule chosen above.`);
+            };
             fetch('/api/strategies')
                 .then(r => r.ok ? r.json() : { strategies: [] })
                 .then(data => {
@@ -805,7 +812,9 @@
                 .catch(() => {});
             presetSelect.addEventListener('change', () => {
                 const cfg = presetConfigs[presetSelect.value];
-                if (cfg) applyStrategyPreset(cfg);
+                if (!cfg) return;
+                applyStrategyPreset(cfg);
+                useStrategyOf(cfg.name, CLASS_KEYS[String(cfg.class_path || '').split('.').pop()]);
             });
 
             // Settings' "이 설정으로 백테스트" hands over the form as edited,
@@ -817,6 +826,8 @@
             } catch (e) { handoff = null; }
             if (handoff && handoff.params) {
                 applyStrategyPreset(handoff);
+                // once the rest of this script has run
+                queueMicrotask(() => useStrategyOf(handoff.name, handoff.strategy));
                 if (handoff.symbol) document.getElementById('bt-symbol').value = handoff.symbol;
             }
 
@@ -934,7 +945,7 @@
                     syncing = false;
                 });
 
-                window.addEventListener('resize', resizeCharts);
+                keepRangeOnResize(() => [priceChart, rsiChart], resizeCharts);
             }
 
             // Active backtest strategy. HA takes no parameters — the RSI
@@ -1113,7 +1124,7 @@
             const CMP_ROWS = [
                 ['Return', 'total_return_pct', 'pct', 1],
                 ['Alpha', 'alpha_pct', 'pp', 1],
-                ['Max drawdown', 'max_drawdown_pct', 'pct', -1],
+                ['MDD', 'max_drawdown_pct', 'pct', -1],
                 ['Buys', 'num_buys', 'n', 0],
                 ['Sells', 'num_sells', 'n', 0],
                 ['Stops', 'num_stop_losses', 'n', -1],
@@ -1123,9 +1134,26 @@
             function loadPinned() {
                 try { return JSON.parse(localStorage.getItem(CMP_KEY) || 'null'); } catch (e) { return null; }
             }
-            function runLabel() {
-                const v = id => (document.getElementById(id) || {}).value;
-                return `${(v('bt-symbol') || '').toUpperCase()} · SL ${v('bt-stop-loss')}% · cooldown ${v('bt-cooldown')}d · re-entry ${v('bt-stop-reentry')}d`;
+            // What a run was made with, one setting per entry
+            function runLabel(req) {
+                const ladder = (levels, unit) => levels.map(l => `${l[0]}${unit}→${Math.round(l[1] * 100)}%`).join(', ');
+                const parts = [req.symbol.toUpperCase(), STRATEGY_LABEL[req.strategy] || req.strategy,
+                    `${req.start_date.slice(0, 10)} – ${req.end_date.slice(0, 10)}`];
+                if (USES_RSI_PARAMS.includes(req.strategy)) {
+                    const stop = req.stop_loss_levels ?? [[req.stop_loss, 1]];
+                    parts.push(
+                        `RSI ${req.rsi_period}${req.rsi_method === 'wilder' ? '' : ' ' + req.rsi_method}`,
+                        `Buy ${ladder(req.buy_levels, '') || 'off'}`,
+                        `Sell ${ladder(req.sell_levels, '') || 'off'}`,
+                        `SL ${stop.length ? ladder(stop, '%') : 'off'}`,
+                    );
+                    if ((req.take_profit_levels || []).length) parts.push(`TP ${ladder(req.take_profit_levels, '%')}`);
+                    parts.push(`cooldown ${req.cooldown_days}d`, `re-entry ${req.stop_loss_reentry_days}d`);
+                    if (req.reset_requires_recovery) parts.push(`recovery RSI ${req.recovery_rsi}`);
+                    if (!req.intrabar_exits) parts.push('close only');
+                }
+                if (req.commission_pct || req.slippage_pct) parts.push(`cost ${req.commission_pct}% + ${req.slippage_pct}%`);
+                return parts;
             }
             function fmtCmp(value, kind) {
                 if (value == null || Number.isNaN(value)) return '-';
@@ -1137,14 +1165,20 @@
             const fmtNum = v => v.toFixed(Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2);
             const fmtAmt = v => v.toLocaleString('en-US', {maximumFractionDigits: Math.abs(v) < 1000 ? 2 : 0});
             const fmtAmtShort = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : fmtAmt(v);
-            // "GOOG · SL -10% · …": each setting stays on one line
-            function showRun(id, label) {
-                document.getElementById(id).replaceChildren(...label.split(' · ').map(t => {
-                    const s = document.createElement('span'); s.textContent = t; return s;
+            // A run pinned by an older version kept its label as one string
+            const partsOf = label => Array.isArray(label) ? label : String(label).split(' · ');
+            // What the other run does not share stands out
+            function showRun(id, label, other) {
+                const theirs = new Set(partsOf(other));
+                document.getElementById(id).replaceChildren(...partsOf(label).map(t => {
+                    const s = document.createElement('span');
+                    s.textContent = t;
+                    s.classList.toggle('is-diff', !theirs.has(t));
+                    return s;
                 }));
             }
-            function updateCompare(result) {
-                lastRun = {label: runLabel(), metrics: Object.fromEntries(CMP_ROWS.map(r => [r[1], result[r[1]]]))};
+            function updateCompare(result, req) {
+                lastRun = {label: runLabel(req), metrics: Object.fromEntries(CMP_ROWS.map(r => [r[1], result[r[1]]]))};
                 renderCompare();
             }
             function renderCompare() {
@@ -1156,8 +1190,8 @@
                 table.hidden = !(pinned && lastRun);
                 document.getElementById('bt-compare-runs').hidden = table.hidden;
                 if (!pinned || !lastRun) return;
-                showRun('bt-run-a', pinned.label);
-                showRun('bt-run-b', lastRun.label);
+                showRun('bt-run-a', pinned.label, lastRun.label);
+                showRun('bt-run-b', lastRun.label, pinned.label);
                 document.getElementById('bt-compare-body').innerHTML = CMP_ROWS.map(([name, key, kind, better]) => {
                     const a = pinned.metrics[key], b = lastRun.metrics[key];
                     const diff = (a != null && b != null) ? b - a : null;
@@ -1176,7 +1210,7 @@
                 renderCompare();
             });
 
-            function renderResults(result) {
+            function renderResults(result, req) {
                 const put = (id, text, move) => {
                     const el = document.getElementById(id);
                     el.textContent = text;
@@ -1197,7 +1231,7 @@
 
                 const resultsEl = document.getElementById('bt-results');
                 resultsEl.classList.add('shown');
-                updateCompare(result);
+                updateCompare(result, req);
                 if (window.revealBelow) window.revealBelow(resultsEl);
 
                 requestAnimationFrame(() => {
@@ -1234,7 +1268,7 @@
                     tradeMarkers = markers;
                     drawPrice(result);
 
-                    // Indicator panel — RSI line + 35/65 reference. A strategy
+                    // Indicator panel — RSI line + where the ladders start. A strategy
                     // with no oscillator (HA) returns an empty series, and the
                     // panel is hidden rather than left blank.
                     // null = not warmed up yet on that bar; skip those points
@@ -1244,19 +1278,13 @@
                         .filter(p => p.value !== null && p.value !== undefined);
                     document.querySelector('.bt-rsi-chart').hidden = rsiData.length === 0;
                     rsiSeries.setData(rsiData);
-                    if (rsiData.length >= 2) {
-                        oversoldLine.setData([
-                            { time: rsiData[0].time, value: 35 },
-                            { time: rsiData[rsiData.length - 1].time, value: 35 },
-                        ]);
-                        overboughtLine.setData([
-                            { time: rsiData[0].time, value: 65 },
-                            { time: rsiData[rsiData.length - 1].time, value: 65 },
-                        ]);
-                    } else {
-                        oversoldLine.setData([]);
-                        overboughtLine.setData([]);
-                    }
+                    // The run's own first rungs: the lines stood at 35/65 while
+                    // the form trades at 30/70, and every trade looked mistimed
+                    const guide = levels => (rsiData.length >= 2 && levels && levels.length)
+                        ? [rsiData[0], rsiData[rsiData.length - 1]].map(p => ({ time: p.time, value: levels[0][0] }))
+                        : [];
+                    oversoldLine.setData(guide(req.buy_levels));
+                    overboughtLine.setData(guide(req.sell_levels));
 
                     priceChart.timeScale().fitContent();
                     rsiChart.timeScale().fitContent();
@@ -1302,7 +1330,7 @@
                         document.getElementById('bt-results').classList.remove('shown');
                         return;
                     }
-                    renderResults(data);
+                    renderResults(data, reqBody);
                 } catch (e) {
                     showError('Network error: ' + e.message);
                 } finally {
