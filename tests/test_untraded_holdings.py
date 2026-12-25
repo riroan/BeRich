@@ -137,3 +137,15 @@ def test_a_symbol_held_back_says_so(client):
     assert live["AAPL"]
     web_app.dashboard_state.on_hold.clear()
     assert not any(p["on_hold"] for p in web_app._planned_positions())
+
+
+def test_a_rung_no_day_can_reach_is_shown_as_rsi(client, monkeypatch):
+    """RSI 67 to 30 in one day came out as "Next buy $2.35, -96%"."""
+    def next_buy(price):
+        monkeypatch.setattr(DashboardState, "price_at_rsi", lambda self, s, rsi: price)
+        page = client.get("/symbol/AAPL").text
+        return re.sub(r"<[^>]+>|\s+", " ", page[page.index("Next Buy"):][:900])
+
+    assert "$70.00" in next_buy(70.0) and "-12.5%" in next_buy(70.0)
+    far = next_buy(3.0)
+    assert "$3.00" not in far and "RSI ≤" in far and "Out of a day's reach" in far
