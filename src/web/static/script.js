@@ -168,6 +168,7 @@ class DashboardWebSocket {
             this.updatePositionsTable(data.positions);
         }
 
+        this.refreshLiveParts();
         if (data.risk_alerts) this.updateRiskCard(data.risk_alerts);
         if (data.buy_candidates) this.updateCandidates('buy', data.buy_candidates);
         if (data.sell_candidates) this.updateCandidates('sell', data.sell_candidates);
@@ -296,7 +297,7 @@ class DashboardWebSocket {
         // server rendered (the value at midnight KST, deposits excluded)
         reloadIfDayChanged(data.day);
         const base = parseFloat((document.getElementById('day-base') || {dataset: {}}).dataset.dayBase);
-        if (Number.isFinite(base) && base > 0 && data.balance_usd !== undefined) {
+        if (Number.isFinite(base) && base > 0 && data.balance_usd > 0) {
             const change = data.balance_usd - base;
             const pct = change / base * 100;
             const cls = change > 0 ? 'positive' : (change < 0 ? 'negative' : '');
@@ -650,6 +651,42 @@ class DashboardWebSocket {
                 this.tradeKeyAsked = null;
                 this.tradeRetryAt = Date.now() + 30000;
             });
+    }
+
+    // The figures of the Portfolio page and of a symbol's page, which are
+    // drawn by the server: with updates coming in, the page is asked for
+    // again and its [data-live-part] blocks are taken over. They used to
+    // stand still under a chart that moved. No more often than this, only
+    // while someone looks, and not under a finger.
+    refreshLiveParts() {
+        const parts = document.querySelectorAll('[data-live-part]');
+        if (!parts.length || this.livePartsBusy || document.hidden || this.pressing) return;
+        const now = Date.now();
+        // the page as it was just drawn needs nothing yet
+        this.livePartsAt = this.livePartsAt || now;
+        if (now - this.livePartsAt < 15000) return;
+        this.livePartsAt = now;
+        this.livePartsBusy = true;
+        fetch(window.location.pathname, { headers: { 'Accept': 'text/html' } })
+            .then(resp => (resp.ok ? resp.text() : Promise.reject(new Error('HTTP ' + resp.status))))
+            .then(html => {
+                const fresh = new DOMParser().parseFromString(html, 'text/html');
+                const drawn = Number(fresh.body.dataset.drawn);
+                // The phone's own copy, served while the server is away
+                if (!drawn || drawn <= Number(document.body.dataset.drawn) || this.pressing) return;
+                let changed = false;
+                parts.forEach(part => {
+                    const next = fresh.querySelector(`[data-live-part="${part.dataset.livePart}"]`);
+                    if (!next || part._html === next.innerHTML) return;
+                    part._html = next.innerHTML;
+                    part.innerHTML = next.innerHTML;
+                    changed = true;
+                });
+                document.body.dataset.drawn = String(drawn);
+                if (changed) document.dispatchEvent(new Event('live-parts'));
+            })
+            .catch(() => { /* the next update tries again */ })
+            .finally(() => { this.livePartsBusy = false; });
     }
 
     // Trades and a symbol's page list trades as they were when the page was
@@ -1080,6 +1117,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     initPullToRefresh();
     dashboardWS = new DashboardWebSocket();
+    ['pointerdown', 'touchstart'].forEach(e => document.addEventListener(e, () => { dashboardWS.pressing = true; }, { passive: true }));
+    ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(e => document.addEventListener(e, () => {
+        setTimeout(() => { dashboardWS.pressing = false; }, 400);   // the click comes after
+    }, { passive: true }));
     dashboardWS.connect();
     reloadAtKstMidnight();
     initPositionRowLinks();

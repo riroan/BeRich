@@ -36,7 +36,7 @@
 
 {% block content %}
         {# Today's change: balance against the value at midnight KST (the calendar day's P&L) #}
-        {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}
+        {% set day_change = (balance_usd - day_base_usd) if day_base_usd and balance_usd > 0 else none %}
         {% set day_cls = '' if day_change is none or day_change == 0 else ('positive' if day_change > 0 else 'negative') %}
         {# The bot cannot do its work: before everything else on the page #}
         <div class="sys-alert" id="sys-alert" role="alert"{% if not system_status.error_message %} hidden{% endif %}>{{ system_status.error_message or '' }}</div>

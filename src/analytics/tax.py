@@ -154,6 +154,8 @@ def capital_gains_tax(
 
     realized = 0.0
     realized_usd = 0.0
+    turned_usd = 0.0        # gains and losses alike, for the average rate
+    turned_krw = 0.0
     for fill in fills:
         if (fill.get("market") or "").lower() == "krx":
             continue
@@ -163,6 +165,8 @@ def capital_gains_tax(
             continue
         realized_usd += float(pnl)
         realized += float(pnl) * rates[filled_on]
+        turned_usd += abs(float(pnl))
+        turned_krw += abs(float(pnl)) * rates[filled_on]
 
     taxable = max(realized - DEDUCTION_KRW, 0.0)
     # A losing year does not grow the allowance — the deduction is a fixed
@@ -170,14 +174,14 @@ def capital_gains_tax(
     used = min(max(realized, 0.0), DEDUCTION_KRW)
     deduction_left = DEDUCTION_KRW - used
 
-    # The rate actually applied, weighted by each fill's size — rates are
-    # positive, so this is a true average of them. A year whose gains and
-    # losses cancel to zero USD has no such average, and a year with no fills
-    # never had one, so both fall back to that year's closing rate. Only the
-    # USD display needs this; the tax itself is settled in KRW.
+    # The rate applied, weighted by each fill's size, whichever way it went.
+    # Dividing the net amounts instead gave no average once gains met losses:
+    # +$5,000 at 1300 and -$4,900 at 1400 came to a rate of -3,600. A year
+    # with no fills takes its closing rate. Only the USD display needs this;
+    # the tax itself is settled in KRW.
     in_year = [rates[d] for d in sorted(rates) if d.year == year]
     fx_rate = (
-        realized / realized_usd if realized_usd
+        turned_krw / turned_usd if turned_usd
         else (in_year[-1] if in_year else rates[max(rates)])
     )
 

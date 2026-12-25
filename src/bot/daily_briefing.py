@@ -103,9 +103,18 @@ async def collect_briefing(
 
         # Further back than the window, to see when a deposit's money arrived
         history = await storage.get_equity_history(days=9)
+        # (a balance the broker answered with zero is not a value)
+        history = [p for p in history if float(p.get("total_usd") or 0) > 0]
         window = [p for p in history if _in(start, end, p.get("timestamp"))]
         b.equity_snapshots = len(window)
         if window:
+            # From where the last briefing left off: the first snapshot after
+            # a weekend is already past Monday's gap, which no briefing told
+            before = [
+                p for p in history
+                if (at := _parse_time(p.get("timestamp"))) is not None and at < start
+            ]
+            window = before[-1:] + window
             b.equity_start = float(window[0]["total_usd"])
             b.equity_end = float(window[-1]["total_usd"])
             first_ts = _parse_time(window[0]["timestamp"])

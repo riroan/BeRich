@@ -129,7 +129,8 @@
         function startOfPeriod(days) {
             if (days === '') return '';
             const d = new Date();
-            d.setDate(d.getDate() - Number(days));
+            // "Last 7 days" is seven dates, today being one of them
+            d.setDate(d.getDate() - Number(days) + 1);
             return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         }
         let currentFilter = actionFilter.value;

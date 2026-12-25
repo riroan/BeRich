@@ -61,7 +61,7 @@ def date_flows_by_equity(
         if flow.get("flow_type") == "initial" or recorded is None or not amount:
             dated.append(flow)
             continue
-        best: tuple[float, timedelta, int] | None = None
+        best: tuple[timedelta, float, int] | None = None
         first = max(1, bisect_left(times, recorded - LOOK_BACK))
         for i in range(first, bisect_right(times, recorded + LOOK_AHEAD)):
             before = points[i - 1][1]
@@ -71,7 +71,10 @@ def date_flows_by_equity(
                 or off > MATCH_WITHIN * abs(amount)
             ):
                 continue
-            candidate = (off, abs(times[i] - recorded), i)
+            # The nearest in time of those that fit. The closest amount used
+            # to win: a deposit noted the minute it landed was matched to an
+            # opening gap of two days before that happened to be nearer to it.
+            candidate = (abs(times[i] - recorded), off, i)
             if best is None or candidate < best:
                 best = candidate
         if best is None:

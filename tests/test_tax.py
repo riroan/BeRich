@@ -101,7 +101,7 @@ class TestCapitalGainsTax:
         # (300*1000 + 100*2000) / 400 = 1,250
         assert capital_gains_tax(fills, 2026, rates)["fx_rate"] == 1250.0
 
-    def test_fx_rate_falls_back_to_year_end_when_usd_cancels_out(self):
+    def test_fx_rate_is_an_average_when_usd_cancels_out(self):
         rates = {
             date(2026, 1, 15): 1000.0,
             date(2026, 7, 15): 2000.0,
@@ -112,10 +112,21 @@ class TestCapitalGainsTax:
             {"market": "nasdaq", "pnl": -100.0, "timestamp": "2026-07-15T12:00:00"},
         ]
         result = capital_gains_tax(fills, 2026, rates)
-        # zero USD leaves no weighted average, so the year-end rate stands in
-        assert result["fx_rate"] == 1400.0
+        # both fills weigh the same, whichever way they went
+        assert result["fx_rate"] == 1500.0
         assert result["realized_pnl"] == -100_000.0
         assert result["realized_pnl_usd"] == 0.0
+
+    def test_fx_rate_stays_within_the_rates_when_gains_meet_losses(self):
+        """The net amounts divided gave -3,600 here, and a negative deduction."""
+        rates = {date(2026, 1, 15): 1300.0, date(2026, 7, 15): 1400.0}
+        fills = [
+            {"market": "nasdaq", "pnl": 5000.0, "timestamp": "2026-01-15T12:00:00"},
+            {"market": "nasdaq", "pnl": -4900.0, "timestamp": "2026-07-15T12:00:00"},
+        ]
+        result = capital_gains_tax(fills, 2026, rates)
+        assert 1300.0 < result["fx_rate"] < 1400.0
+        assert result["deduction_left_usd"] > 0
 
     def test_usd_display_round_trips_the_krw_assessment(self):
         result = capital_gains_tax([_fill(3000.0)], 2026, _rates())

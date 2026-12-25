@@ -26,7 +26,7 @@
             {{ symbol_pager() }}
         </div>
 
-        <section class="symbol-mobile-summary" aria-label="{{ symbol }} summary">
+        <section class="symbol-mobile-summary" aria-label="{{ symbol }} summary" data-live-part="summary">
             <div class="symbol-mobile-heading">
                 <span class="symbol-mobile-name">{{ symbol }}</span>
                 {% if market_label %}
@@ -45,7 +45,7 @@
                             -
                         {% endif %}
                     </span>
-                    <span class="symbol-hero-change js-today-change">-</span>
+                    <span class="symbol-hero-change {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</span>{% if today_change is not none %} <span class="symbol-hero-change dim">today</span>{% endif %}
                 </div>
                 {% if not position %}<div class="symbol-hero-note">{% if symbol_known %}Not held{% else %}Not on the watch list &middot; <a href="/symbols">add it in Symbols</a>{% endif %}</div>{% endif %}
                 <div class="symbol-hero-metrics"{% if not position %} hidden{% endif %}>
@@ -120,6 +120,7 @@
             </div>
         </section>
 
+        <div class="live-part" data-live-part="cards">
         {% if position %}
         <div class="cards-row symbol-desktop-summary" >
             <div class="card">
@@ -155,7 +156,7 @@
             </div>
             <div class="card">
                 <div class="label">Today Change</div>
-                <div class="value js-today-change">-</div>
+                <div class="value {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</div>
             </div>
             <div class="card">
                 <div class="label">Last Trade</div>
@@ -194,7 +195,7 @@
             </div>
             <div class="card">
                 <div class="label">Today Change</div>
-                <div class="value js-today-change">-</div>
+                <div class="value {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</div>
             </div>
             <div class="card">
                 <div class="label">Last Trade</div>
@@ -203,6 +204,7 @@
             </div>
         </div>
         {% endif %}
+        </div>
 
         <section class="chart-section symbol-combined-chart-section">
             <div class="panel symbol-combined-chart-panel">
@@ -581,16 +583,6 @@
                 .filter((v, i, a) => i === 0 || v.time !== a[i - 1].time);
         }
 
-        function updateTodayChange(change) {
-            document.querySelectorAll('.js-today-change').forEach((el) => {
-                el.textContent = (change >= 0 ? '+' : '') + change + '%';
-                el.classList.remove('positive', 'negative');
-                const n = Number(change);
-                if (n > 0) el.classList.add('positive');
-                else if (n < 0) el.classList.add('negative');
-            });
-        }
-
         // Build lightweight-charts markers from trade points. `timeOf` maps a
         // "YYYY-MM-DD HH:MM" trade timestamp to the series' time (unix for
         // tick, "YYYY-MM-DD" business day for daily). Sorted ascending.
@@ -667,12 +659,6 @@
 
                     priceChart.timeScale().fitContent();
 
-                    if (priceData.length >= 2) {
-                        const today = priceData[priceData.length - 1].value;
-                        const yesterday = priceData[priceData.length - 2].value;
-                        const change = ((today - yesterday) / yesterday * 100).toFixed(2);
-                        updateTodayChange(change);
-                    }
                 }
 
                 if (data.rsi && data.rsi.length > 0) {
@@ -759,12 +745,6 @@
                     applyRsiReferenceLines();
                 }
 
-                if (priceData.length >= 2) {
-                    const today = priceData[priceData.length - 1].value;
-                    const yesterday = priceData[priceData.length - 2].value;
-                    const change = ((today - yesterday) / yesterday * 100).toFixed(2);
-                    updateTodayChange(change);
-                }
                 stabilizeCharts(false);
             } catch (error) {
                 console.error('Error refreshing latest:', error);

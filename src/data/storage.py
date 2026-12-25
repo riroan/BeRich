@@ -492,8 +492,8 @@ class Storage:
                     quantity=row.quantity,
                     price=Decimal(str(row.price)),
                     commission=Decimal(str(row.commission)),
-                    pnl=Decimal(str(row.pnl)) if row.pnl else None,
-                    rsi=float(row.rsi) if row.rsi else None,
+                    pnl=Decimal(str(row.pnl)) if row.pnl is not None else None,
+                    rsi=float(row.rsi) if row.rsi is not None else None,
                     reason=row.reason,
                     timestamp=row.timestamp,
                 )
@@ -530,8 +530,8 @@ class Storage:
                     quantity=row.quantity,
                     price=Decimal(str(row.price)),
                     commission=Decimal(str(row.commission)),
-                    pnl=Decimal(str(row.pnl)) if row.pnl else None,
-                    rsi=float(row.rsi) if row.rsi else None,
+                    pnl=Decimal(str(row.pnl)) if row.pnl is not None else None,
+                    rsi=float(row.rsi) if row.rsi is not None else None,
                     reason=row.reason,
                     timestamp=row.timestamp,
                 )
@@ -614,7 +614,7 @@ class Storage:
                     "symbol": row.symbol,
                     "market": row.market.value.upper() if row.market else None,
                     "price": float(row.price),
-                    "rsi": float(row.rsi) if row.rsi else None,
+                    "rsi": float(row.rsi) if row.rsi is not None else None,
                     "timestamp": row.timestamp,
                 }
                 for row in reversed(rows)

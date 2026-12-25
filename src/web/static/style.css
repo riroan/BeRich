@@ -4607,3 +4607,6 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
     .strategy-group .sym-row.editing .btn-danger { margin-left: auto; }
     .sym-order::before { content: "Priority"; color: var(--dim); margin-left: 8px; }
 }
+
+/* A box that is only there for a live update to fill */
+.live-part { display: contents; }

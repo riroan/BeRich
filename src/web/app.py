@@ -542,6 +542,8 @@ EQUITY_TTL = 60.0
 # The cached window keeps one snapshot per this many seconds (the cadence
 # the bot writes at); older stretches of the table are several times denser
 EQUITY_THIN_SECONDS = 300
+# Further back than any account of this bot goes
+EQUITY_ALL_DAYS = 365 * 30
 _equity_cache: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = (
     weakref.WeakKeyDictionary()
 )
@@ -2604,6 +2606,26 @@ def create_app() -> FastAPI:
             else first["next_sell_rsi"]
         )
 
+        # Today against the last close of an earlier day (days in KST, as
+        # everywhere). The page used to take the last two points of its
+        # chart, which is the move of the latest tick.
+        today_change = None
+        storage = await _get_web_storage()
+        if storage and current_price:
+            try:
+                rows = await storage.get_daily_close_rsi([symbol_upper], limit=5)
+                today = datetime.now().date().isoformat()
+                earlier = [
+                    r["close"] for r in rows.get(symbol_upper, [])
+                    if r["day"] < today and r["close"]
+                ]
+                if earlier:
+                    today_change = (current_price / earlier[-1] - 1) * 100
+            except Exception as e:
+                logger.warning(f"Previous close of {symbol_upper} not read: {e}")
+            finally:
+                await storage.close()
+
         prev_symbol, next_symbol = symbol_neighbours(
             symbol_upper,
             [p.symbol for p in positions],
@@ -2621,6 +2643,7 @@ def create_app() -> FastAPI:
             "rsi_sell_line": rsi_sell_line,
             "rsi": rsi,
             "current_price": current_price,
+            "today_change": today_change,
             "symbol_market": market,
             # neither held, nor priced, nor configured: an address typed by hand
             # or a symbol that has since been removed
@@ -3468,7 +3491,11 @@ def create_app() -> FastAPI:
             await storage.close()
 
     async def _equity_bundle() -> dict[str, Any]:
-        """The 90-day equity window, read and chained once and shared.
+        """The account's equity history, read and chained once and shared.
+
+        All of it: Total Return is measured against the principal, and a
+        drawdown or a CAGR of the last 90 days beside it told of another
+        account. Days older than that are down to their close (retention).
 
         The Performance and Analytics pages and their chart/drawdown APIs all
         walk the whole window — well over a hundred thousand snapshots on a
@@ -3504,7 +3531,7 @@ def create_app() -> FastAPI:
             ):
                 return cached
             history = await storage.get_equity_history(
-                slim=True, thin_seconds=EQUITY_THIN_SECONDS,
+                days=EQUITY_ALL_DAYS, slim=True, thin_seconds=EQUITY_THIN_SECONDS,
             )
             series, returns = flow_adjusted_series(history, flows)
             bundle = {
@@ -4432,8 +4459,14 @@ def create_app() -> FastAPI:
             if total_value > 0 else 100
         )
 
+        # A holding no strategy lists any more is part of the account too:
+        # left out, the sectors did not add up to it
+        listed = {s["symbol"] for s in monitored}
         sectors = aggregate_by_sector(
-            symbols=monitored,
+            symbols=monitored + [
+                {"symbol": p.symbol, "max_weight": 0.0, "sector": None}
+                for p in positions if p.symbol not in listed
+            ],
             positions=[
                 {
                     "symbol": p.symbol,

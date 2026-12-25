@@ -398,6 +398,11 @@ class DashboardSyncMixin:
         ):
             return
 
+        if self.dashboard.balance_usd <= 0 and self.dashboard.balance_krw <= 0:
+            # Not an account worth nothing but a balance that was not told.
+            # Kept, it read as a day of -100%.
+            return
+
         self._equity_saved_at = now
 
         position_value_krw = self.dashboard.balance_krw - self.dashboard.cash_krw

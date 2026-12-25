@@ -220,8 +220,9 @@
             </div>
             <div class="analytics-stat-line analytics-extra-row">
                 <span class="analytics-stat-label">30D Win</span>
-                <span class="analytics-stat-value {{ 'positive' if statistics.last_30_days_win_rate >= 50 else 'negative' }}">
-                    {{ "{:.1f}%".format(statistics.last_30_days_win_rate) }}
+                {% set recent = statistics.last_30_days_win_rate %}
+                <span class="analytics-stat-value {{ '' if recent is none else ('positive' if recent >= 50 else 'negative') }}">
+                    {{ "{:.1f}%".format(recent) if recent is not none else '—' }}
                 </span>
             </div>
         </div>

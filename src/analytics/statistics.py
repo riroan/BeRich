@@ -71,7 +71,7 @@ class OverallStats:
 
     # Recent performance
     last_7_days_win_rate: float = 0.0
-    last_30_days_win_rate: float = 0.0
+    last_30_days_win_rate: float | None = None     # None: no trades in them
 
 
 class TradeStatistics:
@@ -254,8 +254,8 @@ class TradeStatistics:
 
         return results
 
-    def _calculate_recent_win_rate(self, trades: list, days: int) -> float:
-        """Calculate win rate for recent N days"""
+    def _calculate_recent_win_rate(self, trades: list, days: int) -> float | None:
+        """Win rate of the last N days; None without a trade in them"""
         cutoff = datetime.now() - timedelta(days=days)
 
         recent_trades = []
@@ -273,7 +273,7 @@ class TradeStatistics:
                 recent_trades.append(trade)
 
         if not recent_trades:
-            return 0.0
+            return None
 
         wins = sum(1 for t in recent_trades if Decimal(str(t.get("pnl", 0))) >= 0)
         return wins / len(recent_trades) * 100
