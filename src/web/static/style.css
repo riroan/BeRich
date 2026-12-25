@@ -1173,8 +1173,6 @@ select option { background: var(--surface); color: var(--text); }
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
-.perf-hero-card .rsi-warning,
-.perf-stat-card .rsi-warning { color: var(--amber); }
 .perf-chart-header {
     display: flex;
     align-items: center;
@@ -4610,3 +4608,14 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 
 /* A box that is only there for a live update to fill */
 .live-part { display: contents; }
+
+/* The last 30 days, under today's change on a phone */
+.hero-trend { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-top: 6px; color: var(--dim); text-decoration: none; }
+.hero-trend svg { flex: 1 1 auto; min-width: 0; height: 30px; overflow: visible; }
+.hero-trend path { fill: none; stroke: none; }
+.hero-trend .line { stroke: currentColor; stroke-width: 1.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.hero-trend .area { fill: currentColor; opacity: .12; }
+.hero-trend > span { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hero-trend.positive svg, .hero-trend.positive b { color: var(--gain); }
+.hero-trend.negative svg, .hero-trend.negative b { color: var(--loss); }
+.hero-trend b { font-weight: 600; }

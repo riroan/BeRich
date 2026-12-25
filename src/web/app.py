@@ -544,6 +544,29 @@ EQUITY_TTL = 60.0
 EQUITY_THIN_SECONDS = 300
 # Further back than any account of this bot goes
 EQUITY_ALL_DAYS = 365 * 30
+
+# The dashboard's small curve
+TREND_DAYS = 30
+_trend_cache: dict[str, Any] = {}
+
+
+def _trend_line(by_day: dict[str, float]) -> dict[str, Any] | None:
+    """An SVG path over a 100 x 28 box, the change from first to last, and the
+    calendar days between them. ``by_day`` maps ISO dates to index values."""
+    dates, values = list(by_day), list(by_day.values())
+    if len(values) < 3 or values[0] <= 0:
+        return None
+    low, high = min(values), max(values)
+    span = (high - low) or 1.0
+    points = [
+        f"{i / (len(values) - 1) * 100:.2f} {26 - (v - low) / span * 24:.2f}"
+        for i, v in enumerate(values)
+    ]
+    return {
+        "path": "M" + " L".join(points),
+        "change": (values[-1] / values[0] - 1) * 100,
+        "days": (date.fromisoformat(dates[-1]) - date.fromisoformat(dates[0])).days,
+    }
 _equity_cache: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = (
     weakref.WeakKeyDictionary()
 )
@@ -2321,6 +2344,7 @@ def create_app() -> FastAPI:
         cash_ratio_usd = (float(dashboard_state.cash_usd) / total_usd_value * 100) if total_usd_value > 0 else 0
         buying_power_usd = _buying_power_usd()
         day_base = await _day_start_equity_for_web()
+        trend = await _month_trend()
 
         buy_candidates, sell_candidates = _candidates()
         stop_loss_alerts = [c for c in dashboard_state.signal_candidates if c.signal_type == "stop_loss_alert"]
@@ -2352,6 +2376,7 @@ def create_app() -> FastAPI:
             "total_pnl": float(dashboard_state.total_pnl),
             # Account value at the start of the trading day (None if unknown)
             "day_base_usd": day_base,
+            "trend": trend,
             "day_key": day_boundary().date().isoformat(),
             # RSI with price info
             "rsi_values": dict(dashboard_state.rsi_values),
@@ -3456,6 +3481,39 @@ def create_app() -> FastAPI:
                 sym = s["symbol"] if isinstance(s, dict) else s
                 out[str(sym).upper()] = cfg.get("params", {}) or {}
         return out
+
+    async def _month_trend() -> dict[str, Any] | None:
+        """The account's last 30 days for the dashboard: the return index of
+        each day (deposits taken out) as an SVG line, and the change over
+        them. None with fewer than three days. Read again every ten minutes."""
+        flows = dashboard_state.cash_flows
+        key = (
+            dashboard_state.db_url, datetime.now().date(),
+            tuple((f.get("timestamp"), f.get("amount_usd")) for f in flows),
+        )
+        if (
+            _trend_cache.get("key") == key
+            and time.monotonic() - _trend_cache["at"] < 600
+        ):
+            return _trend_cache["value"]
+        storage = await _get_web_storage()
+        if not storage:
+            return None
+        try:
+            history = await storage.get_equity_history(
+                days=TREND_DAYS + 1, slim=True, thin_seconds=3600,
+            )
+            flows = await storage.get_cash_flows()
+        except Exception as e:
+            logger.warning(f"Failed to load the month's trend: {e}")
+            return None
+        finally:
+            await storage.close()
+        series, _ = flow_adjusted_series(history, flows)
+        by_day = {str(p["timestamp"])[:10]: p["twr_index"] for p in series}
+        value = _trend_line(by_day)
+        _trend_cache.update(key=key, at=time.monotonic(), value=value)
+        return value
 
     async def _day_start_equity_for_web() -> float | None:
         """Baseline for the dashboard's "today" change. See day_start_equity."""

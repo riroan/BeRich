@@ -50,6 +50,13 @@
                 <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span>
                 <span class="hero-day-label">today</span>
             </div>
+            {% if trend %}
+            {# The last month at a glance; the full curve is a tap away #}
+            <a class="hero-trend {{ trend.change|tone }}" href="/performance" aria-label="Last {{ trend.days }} days {{ '{:+.1f}%'.format(trend.change) }}, open Performance">
+                <svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="{{ trend.path }} L100 28 L0 28 Z"/><path class="line" d="{{ trend.path }}"/></svg>
+                <span><b>{{ "{:+.1f}%".format(trend.change) }}</b> {{ trend.days }} days</span>
+            </a>
+            {% endif %}
             <div class="hero-stats">
                 <div class="hero-stat">
                     <div class="hero-stat-label">Unrealized P&L</div>

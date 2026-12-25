@@ -165,7 +165,8 @@ def test_day_start_baseline_is_read_once_per_day_and_follows_deposits(
     original = Storage.get_equity_history
 
     async def counting(self, *args, **kwargs):
-        reads.append(kwargs)
+        if "thin_seconds" not in kwargs:  # not the 30-day curve's read
+            reads.append(kwargs)
         return await original(self, *args, **kwargs)
 
     monkeypatch.setattr(Storage, "get_equity_history", counting)
@@ -365,3 +366,59 @@ def test_live_updates_carry_the_pause_state(monkeypatch):
     assert web_app.get_dashboard_snapshot()["trading_paused"] is False
     state.trading_paused = True
     assert web_app.get_dashboard_snapshot()["trading_paused"] is True
+
+
+def test_trend_line_needs_three_days_and_spans_the_box():
+    def line_of(*values):
+        # Recorded every other day: the span is in calendar days
+        return web_app._trend_line(
+            {f"2026-03-{1 + 2 * i:02d}": v for i, v in enumerate(values)},
+        )
+
+    assert line_of(1.0, 1.1) is None
+    assert line_of(0.0, 1.0, 2.0) is None
+    line = line_of(1.0, 0.9, 1.05)
+    assert line["days"] == 4
+    assert line["path"] == "M0.00 10.00 L50.00 26.00 L100.00 2.00"
+    assert round(line["change"], 6) == 5.0
+    # A flat month draws a line, not a division by zero
+    assert line_of(1.0, 1.0, 1.0)["change"] == 0
+
+
+def test_dashboard_month_curve_leaves_deposits_out(tmp_path, monkeypatch):
+    from src.data.models import EquitySnapshot
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'trend.db'}"
+    now = datetime.now()
+
+    async def seed():
+        storage = Storage(db_url)
+        await storage.initialize()
+        # 1000 -> 1100 (+10%), then 1000 paid in, then flat at 2100
+        async with storage.async_session() as session:
+            for days, total in ((4, 1000), (3, 1100), (2, 2100), (1, 2100)):
+                session.add(EquitySnapshot(
+                    timestamp=now - timedelta(days=days),
+                    total_krw=Decimal("0"), total_usd=Decimal(total),
+                    cash_krw=Decimal("0"), cash_usd=Decimal("0"),
+                    position_value_krw=Decimal("0"),
+                    position_value_usd=Decimal("0"),
+                    adjusted_total_usd=Decimal(total),
+                ))
+            await session.commit()
+        await storage.save_cash_flow(
+            Decimal("1000"), "adjustment",
+            timestamp=now - timedelta(days=2, hours=1),
+        )
+        await storage.close()
+
+    asyncio.run(seed())
+    state = DashboardState()
+    state.db_url = db_url
+    state.balance_usd = Decimal("2100")
+    monkeypatch.setattr(web_app, "MOCK_MODE", True)
+    monkeypatch.setattr(web_app, "dashboard_state", state)
+    monkeypatch.setattr(web_app, "_trend_cache", {})
+    page = TestClient(web_app.create_app()).get("/").text
+    assert 'class="hero-trend positive"' in page
+    assert "<b>+10.0%</b> 3 days" in page
