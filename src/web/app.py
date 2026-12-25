@@ -827,7 +827,7 @@ class DashboardState:
         return sum(
             (
                 Decimal(str(position.pnl))
-                for position in self.positions.values()
+                for position in list(self.positions.values())
                 if (position.market.upper() == "KRX") is krx
             ),
             Decimal("0"),
@@ -1088,7 +1088,7 @@ class DashboardState:
             market_upper = market.upper()
             self.positions = {
                 symbol: position
-                for symbol, position in self.positions.items()
+                for symbol, position in list(self.positions.items())
                 if position.market.upper() != market_upper
             }
             self.positions.update(positions)
@@ -1263,10 +1263,14 @@ class DashboardState:
             return value
 
     def update_signal_candidates(self):
-        """Update list of signal candidates based on RSI values"""
+        """Update list of signal candidates based on RSI values.
+
+        Here and below the dicts are copied before looping: the bot's thread
+        adds and drops symbols while a page or an update walks them.
+        """
         candidates = []
 
-        for symbol, rsi in self.rsi_values.items():
+        for symbol, rsi in list(self.rsi_values.items()):
             position = self.positions.get(symbol)
             market = position.market if position else "Unknown"
             current_price = position.current_price if position else 0
@@ -1341,7 +1345,7 @@ class DashboardState:
         krx_rsis = []
         us_rsis = []
 
-        for symbol, rsi in self.rsi_values.items():
+        for symbol, rsi in list(self.rsi_values.items()):
             if (position := self.positions.get(symbol)):
                 if position.market == "KRX":
                     krx_rsis.append(rsi)
@@ -1380,7 +1384,7 @@ class DashboardState:
         """Update risk alerts"""
         alerts = []
 
-        for symbol, position in self.positions.items():
+        for symbol, position in list(self.positions.items()):
             # Stop loss imminent
             if position.stop_loss_distance <= 2:
                 alerts.append({
@@ -1774,7 +1778,7 @@ def _avg_rsi() -> float | None:
     Registered as a Jinja global (not passed per-route) so it shows up in
     _header.html on every page without every route wiring it through.
     """
-    values = dashboard_state.rsi_values.values()
+    values = list(dashboard_state.rsi_values.values())
     return sum(values) / len(values) if values else None
 
 
@@ -5359,7 +5363,7 @@ def _candidates() -> tuple[list[dict], list[dict]]:
 
 def _planned_positions() -> list[dict]:
     dashboard_state.apply_position_plans()
-    return [p.model_dump() for p in dashboard_state.positions.values()]
+    return [p.model_dump() for p in list(dashboard_state.positions.values())]
 
 
 def position_cap_pct() -> float | None:

@@ -114,7 +114,7 @@ class DashboardSyncMixin:
                     logger.warning(f"Position comparison failed: {e!r}")
 
         except Exception as e:
-            logger.debug(f"Error updating dashboard positions: {e}")
+            logger.warning(f"Error updating dashboard positions: {e!r}")
 
     async def persist_symbol_state(self: "TradingBot", strategy, symbol: str) -> None:
         """Save one symbol's ladder state right after a fill changed it.
@@ -278,7 +278,7 @@ class DashboardSyncMixin:
             return dashboard_positions
 
         except Exception as e:
-            logger.debug(f"Failed to update positions for {market.value}: {e}")
+            logger.warning(f"Failed to update positions for {market.value}: {e!r}")
             return None
 
     async def _check_stop_loss_alert(

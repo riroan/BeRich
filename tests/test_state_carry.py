@@ -391,3 +391,13 @@ async def test_a_reload_that_worked_does_not_delay_the_next_one():
 
     assert [s.name_with_market for s in strategies] == ["a"]
     assert bot.reload_strategies.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_symbols_keep_the_order_of_the_symbols_page():
+    """The first in line gets the cash; a set put them in a new order after
+    every edit and restart."""
+    names = [f"S{i:02d}" for i in range(20)]
+    rsi = _rsi("rsi", names[3:7])
+    await _sync(_sync_bot([rsi], [_cfg("rsi", names)]))
+    assert rsi.symbols == names

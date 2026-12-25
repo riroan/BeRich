@@ -114,13 +114,14 @@ class TickHandlerMixin:
                 await self.storage.get_all_strategy_configs()
             )
             symbols_by_strategy: dict = defaultdict(set)
+            order: dict = defaultdict(list)
             markets_by_strategy: dict = defaultdict(dict)
             for cfg in configs:
                 if not cfg["enabled"]:
                     continue
-                symbols_by_strategy[cfg["name"]].update(
-                    extract_symbols(cfg["symbols"])
-                )
+                listed = extract_symbols(cfg["symbols"])
+                symbols_by_strategy[cfg["name"]].update(listed)
+                order[cfg["name"]].extend(listed)
                 markets_by_strategy[cfg["name"]].update(
                     extract_symbol_markets(cfg)
                 )
@@ -147,7 +148,10 @@ class TickHandlerMixin:
                     changed = True
                     added = enabled - current
                     removed = current - enabled
-                    strategy.symbols = list(enabled)
+                    # In the order of the Symbols page. The first in line
+                    # gets the cash when several want to buy, and a set's
+                    # order is a different one after every start.
+                    strategy.symbols = list(dict.fromkeys(order[name]))
                     # A newly enabled symbol brings its own market with it —
                     # without this the bar fetch below has no market to use.
                     strategy.symbol_markets = {
