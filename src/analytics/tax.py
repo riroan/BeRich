@@ -223,6 +223,21 @@ def _taxed_sales(fills: list[dict], rates: dict[date, float]) -> list[_Sale]:
     return sales
 
 
+def last_day_to_sell(now: datetime) -> date | None:
+    """In December, the last US session whose sales still settle this year,
+    until it is over. A sale on the 31st is already next year's income."""
+    if now.month != 12:
+        return None
+    day = date(now.year, 12, 31)
+    while day.weekday() > 4 or is_us_market_holiday(day) or (
+        _session_after(day).year > now.year
+    ):
+        day -= timedelta(days=1)
+    # Sold now, until the after-hours close at 07:00 KST of the next day
+    today = now.date() - timedelta(days=1 if now.hour < 7 else 0)
+    return day if today <= day else None
+
+
 def capital_gains_tax(
     fills: list[dict], year: int, rates: dict[date, float]
 ) -> dict:

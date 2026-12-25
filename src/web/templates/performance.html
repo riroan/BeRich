@@ -209,6 +209,7 @@ Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                         </tbody>
                     </table>
                 </div>
+                {% if tax_last_day %}<p class="tax-deadline">To count for {{ tax_last_day.year }}, a sale has to be made by the US session of <span style="white-space:nowrap">{{ tax_last_day.strftime("%a, %b") }} {{ tax_last_day.day }}</span>.</p>{% endif %}
                 <div class="dim" style="font-size:11px;margin-top:8px;">
                     An estimate before fees. Tax is assessed in KRW, so a rate that rose between buying and selling is a gain too.
                     Dollar amounts are converted back at the year's average rate (yfinance KRW=X).

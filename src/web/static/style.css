@@ -4622,6 +4622,7 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 /* Held, but no strategy trades it: nothing sells it and no stop applies */
 .pos-untraded { display: block; margin-top: 2px; color: var(--amber); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .symbol-hero-note.is-warning { color: var(--amber); }
+.tax-deadline { margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
 .trades-export { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px; color: var(--blue); font-size: 14px; font-weight: 500; }
 .symbol-hold-note { margin-bottom: 20px; padding-left: 12px; border-left: 3px solid var(--amber); color: var(--amber); font-size: 14px; font-weight: 600; line-height: 1.5; }
 .symbol-hold-note a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }

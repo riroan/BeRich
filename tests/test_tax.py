@@ -294,3 +294,20 @@ class TestRateLookup:
 
         tax = self._fresh(monkeypatch, fetch)
         assert await tax.usdkrw_rates([]) == {}
+
+
+@pytest.mark.parametrize("now, last", [
+    (datetime(2026, 11, 30, 12), None),
+    (datetime(2026, 12, 25, 12), date(2026, 12, 30)),
+    (datetime(2026, 12, 31, 6, 59), date(2026, 12, 30)),    # its after-hours session
+    (datetime(2026, 12, 31, 7, 1), None),
+    (datetime(2027, 12, 20, 12), date(2027, 12, 30)),       # the 31st is a Friday
+    (datetime(2028, 12, 20, 12), date(2028, 12, 28)),       # and here a Sunday
+])
+def test_the_last_sale_that_counts_for_this_year(now, last):
+    from src.analytics.tax import last_day_to_sell, settlement_date
+
+    assert last_day_to_sell(now) == last
+    if last:
+        sold = datetime(last.year, last.month, last.day, 23, 30)
+        assert settlement_date(sold).year == last.year

@@ -33,7 +33,7 @@ import json
 import re
 
 from src.analytics.cash_flows import date_flows_by_equity, parse_time
-from src.analytics.tax import capital_gains_tax_by_year, usdkrw_rates
+from src.analytics.tax import capital_gains_tax_by_year, last_day_to_sell, usdkrw_rates
 from src.utils.scheduler import Session, upcoming_sessions
 from src.web import security
 
@@ -2559,6 +2559,7 @@ def create_app() -> FastAPI:
             "fills": dashboard_state.fills,
             "tax_years": capital_gains_tax_by_year(dashboard_state.fills, fx or {}),
             "tax_pending": fx is None,
+            "tax_last_day": last_day_to_sell(datetime.now()),
             "balance_usd": float(dashboard_state.balance_usd),
             "pnl_usd": float(dashboard_state.pnl_usd),
             "bot_status": dashboard_state.bot_status,
