@@ -155,3 +155,43 @@ class TestDaytimeTag:
         assert daytime_tag(Session.DAY_MARKET) == DAYTIME_TAG
         for s in (Session.REGULAR, Session.PRE, Session.AFTER, Session.CLOSED):
             assert daytime_tag(s) == ""
+
+
+class TestUpcomingSessions:
+    """The dashboard's market line must say what the trading loop does."""
+
+    @staticmethod
+    def _names(now):
+        from src.utils.scheduler import upcoming_sessions
+        return [(f"{at:%m-%d %H:%M}", s.value) for at, s in upcoming_sessions(now)]
+
+    def test_christmas_weekend(self):
+        assert self._names(datetime(2026, 12, 25, 13, 40))[:3] == [
+            ("12-25 13:40", "closed"),
+            ("12-28 10:00", "day_market"),
+            ("12-28 18:00", "pre"),
+        ]
+
+    def test_early_close(self):
+        assert self._names(datetime(2026, 12, 24, 23, 50))[:3] == [
+            ("12-24 23:50", "regular"),
+            ("12-25 03:00", "closed"),
+            ("12-25 06:00", "after"),
+        ]
+
+    def test_hours_move_with_daylight_saving(self):
+        rows = self._names(datetime(2026, 3, 7, 8, 0))
+        assert rows[1] == ("03-09 09:00", "day_market")
+
+    def test_agrees_with_the_loop_every_ten_minutes(self):
+        from datetime import timedelta
+        from src.utils.scheduler import _dst_at, get_current_session, upcoming_sessions
+
+        start = datetime(2026, 10, 30, 0, 5)      # DST ends on Nov 1
+        rows = upcoming_sessions(start, changes=30, days=8)
+        for step in range(0, 6 * 24 * 7):
+            at = start + timedelta(minutes=10 * step)
+            if at >= rows[-1][0]:
+                break
+            shown = [s for begins, s in rows if begins <= at][-1]
+            assert shown == get_current_session(at, dst=_dst_at(at)), at

@@ -32,6 +32,7 @@ import re
 
 from src.analytics.cash_flows import date_flows_by_equity, parse_time
 from src.analytics.tax import capital_gains_tax_by_year, usdkrw_rates
+from src.utils.scheduler import Session, upcoming_sessions
 from src.web import security
 
 logger = logging.getLogger(__name__)
@@ -1920,6 +1921,42 @@ _csp = (
 secure_headers = secure.Secure(csp=_csp)
 
 
+_SESSION_LABELS = {
+    "day_market": "Day market", "pre": "Pre-market", "regular": "Regular",
+    "after": "After-hours", "closed": "Closed",
+}
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_session_cache: dict[str, Any] = {}
+
+
+def market_sessions() -> list[dict[str, Any]]:
+    """The US session now and the next few, for the dashboard's market line.
+
+    ``from`` is epoch milliseconds: the page moves on to the next entry by
+    itself, since no update is sent while the market is closed. ``note`` says
+    when the session ends ("until 06:00") or, closed, when it opens.
+    """
+    now = datetime.now()
+    cached = _session_cache.get("rows")
+    if cached is None or now >= _session_cache["until"]:
+        found = upcoming_sessions(now)
+        cached = []
+        for (at, session), (end, _) in zip(found, found[1:]):
+            closed = session is Session.CLOSED
+            day = "" if end - at < timedelta(hours=20) else f"{_WEEKDAYS[end.weekday()]} "
+            cached.append({
+                "from": int(at.timestamp() * 1000),
+                "session": session.value,
+                "label": _SESSION_LABELS[session.value],
+                "note": f"{'opens' if closed else 'until'} {day}{end:%H:%M}",
+            })
+        _session_cache.update(rows=cached, until=found[1][0] if len(found) > 1 else now)
+    return cached
+
+
+templates.env.globals["market_sessions"] = market_sessions
+
+
 def _with_security_headers(request: Request, response):
     """The headers every answer carries, whichever way it was made."""
     secure_headers.set_headers(response)
@@ -2377,7 +2414,9 @@ def create_app() -> FastAPI:
 
         await _load_fills_for_web()
         bundle = await _equity_bundle()
-        fx = await usdkrw_rates(dashboard_state.fills)
+        # The first visit after a start has no rate yet: the page does not
+        # wait for Yahoo, it fills the tax card in when the answer is there
+        fx = await usdkrw_rates(dashboard_state.fills, wait=0.2)
         # Last, with nothing awaited between here and the reply: every page
         # recalculates this shared object, and one loading during the FX
         # lookup left its own numbers (a +0.00% return) on this page
@@ -2395,7 +2434,8 @@ def create_app() -> FastAPI:
             "cash_flows": dashboard_state.cash_flows,
             "trade_logs": [log.model_dump() for log in dashboard_state.trade_logs],
             "fills": dashboard_state.fills,
-            "tax_years": capital_gains_tax_by_year(dashboard_state.fills, fx),
+            "tax_years": capital_gains_tax_by_year(dashboard_state.fills, fx or {}),
+            "tax_pending": fx is None,
             "balance_usd": float(dashboard_state.balance_usd),
             "pnl_usd": float(dashboard_state.pnl_usd),
             "bot_status": dashboard_state.bot_status,

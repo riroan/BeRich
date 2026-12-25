@@ -27,13 +27,20 @@
     </script>
 {% endblock %}
 
+{# Which US session it is: why the figures move, or do not. script.js moves
+   it on at the times given. #}
+{% set sessions = market_sessions() %}
+{% macro market_line() -%}
+    {% if sessions %}<span class="market-line {{ sessions[0].session }}" data-market data-sessions="{{ sessions|tojson|forceescape }}"><i aria-hidden="true"></i><b>{{ sessions[0].label }}</b> <span>{{ sessions[0].note }}</span></span>{% endif %}
+{%- endmacro %}
+
 {% block content %}
         {# Today's change: balance against the value at midnight KST (the calendar day's P&L) #}
         {% set day_change = (balance_usd - day_base_usd) if day_base_usd else none %}
         {% set day_cls = '' if day_change is none or day_change == 0 else ('positive' if day_change > 0 else 'negative') %}
         <!-- 1a. Mobile hero summary (shown ≤768px) -->
         <div class="mobile-hero" id="day-base" data-day-base="{{ day_base_usd if day_base_usd else '' }}" data-day="{{ day_key }}">
-            <div class="hero-label">Total Balance</div>
+            <div class="hero-top"><span class="hero-label">Total Balance</span>{{ market_line() }}</div>
             <div class="hero-balance" id="hero-balance">${{ "{:,.2f}".format(balance_usd) }}</div>
             <div class="hero-day {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}>
                 <span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span>
@@ -57,7 +64,7 @@
         <!-- 1b. Desktop summary cards (shown >768px) -->
         <div class="cards-row cols-4 summary-desktop">
             <div class="card">
-                <div class="label">Total</div>
+                <div class="hero-top"><span class="label">Total</span>{{ market_line() }}</div>
                 <div class="value small" id="balance-usd">${{ "{:,.2f}".format(balance_usd) }}</div>
                 <div class="delta {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}><span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span> <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span><span class="dim"> today</span></div>
             </div>

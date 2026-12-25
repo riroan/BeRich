@@ -4572,3 +4572,11 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
     body:has(.pb-run-row, .bt-run-actions, .strategy-content.editing) .not-live { bottom: calc(136px + env(safe-area-inset-bottom)); }
     body:has(.sheet-backdrop.show) .not-live { display: none; }
 }
+
+/* Which US session it is, beside the balance */
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
+.market-line { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: 11px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.market-line i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.market-line b { color: var(--text); font-weight: 600; }
+.market-line.regular i { background: var(--emerald); }
+.market-line.closed i { background: var(--text-muted); }

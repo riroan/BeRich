@@ -172,6 +172,44 @@ def get_current_session(ts: datetime, dst: bool | None = None) -> Session:
     return Session.REGULAR
 
 
+def _dst_at(ts: datetime) -> bool:
+    """Whether US daylight saving time applies at a KST instant."""
+    et = ts.replace(tzinfo=ZoneInfo("Asia/Seoul")).astimezone(
+        ZoneInfo("America/New_York")
+    )
+    return et.utcoffset() == timedelta(hours=-4)
+
+
+def upcoming_sessions(
+    now: datetime, changes: int = 6, days: int = 12,
+) -> list[tuple[datetime, Session]]:
+    """The session at ``now`` and the next changes: [(from, session), ...].
+
+    The first entry starts at ``now``. Read off get_current_session() at
+    every instant it can change, so weekends, holidays and early closes are
+    the same here as for the trading loop.
+    """
+    found = [(now, get_current_session(now, dst=_dst_at(now)))]
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    for day in range(days):
+        start = midnight + timedelta(days=day)
+        shift = 0 if _dst_at(start + timedelta(hours=12)) else 60
+        for minute in sorted({
+            0, _REG_AM_END_EDT + shift - 180, _REG_AM_END_EDT + shift,
+            _AFTER_END_KST, _DAY_START_EDT + shift, _DAY_END_EDT + shift,
+            _PRE_END_EDT + shift,
+        }):
+            at = start + timedelta(minutes=minute)
+            if at <= now:
+                continue
+            session = get_current_session(at, dst=_dst_at(at))
+            if session != found[-1][1]:
+                found.append((at, session))
+                if len(found) > changes:
+                    return found
+    return found
+
+
 DAYTIME_TAG = "[DAYTIME]"
 
 

@@ -170,11 +170,17 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                                 <th>Deduction Left</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="tax-rows"{% if tax_pending %} data-pending{% endif %}>
                             {% for t in tax_years %}
                             <tr>
                                 <td data-label="Year">{{ t.year }}</td>
-                                {% if t.tax is none %}
+                                {% if tax_pending %}
+                                {# the same cells, so nothing moves when the figures arrive #}
+                                <td data-label="Realized P&L" class="dim">…</td>
+                                <td data-label="FX Rate" class="dim">…</td>
+                                <td data-label="Est. Tax" class="dim">…</td>
+                                <td data-label="Deduction Left" class="dim">…</td>
+                                {% elif t.tax is none %}
                                 <td data-label="Realized P&L" class="dim" colspan="4">FX rate unavailable</td>
                                 {% else %}
                                 <td data-label="Realized P&L" class="{{ 'positive' if t.realized_pnl_usd > 0 else ('negative' if t.realized_pnl_usd < 0 else '') }}">{{ t.realized_pnl_usd|usd_signed }}</td>
@@ -227,6 +233,25 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
        figures) until 160 KB had arrived. Its ?v= lets it be cached for good. #}
     <script src="/static/lightweight-charts.js?v={{ asset_v('lightweight-charts.js') }}"></script>
     <script>
+        // The exchange rate was not here yet when the page was drawn: take the
+        // tax rows from a later copy of it
+        (function fillTax(tries) {
+            const rows = document.getElementById('tax-rows');
+            if (!rows || !('pending' in rows.dataset)) return;
+            setTimeout(() => {
+                fetch(window.location.pathname, { headers: { 'Accept': 'text/html' } })
+                    .then(r => (r.ok ? r.text() : ''))
+                    .then(html => {
+                        const fresh = html && new DOMParser().parseFromString(html, 'text/html').getElementById('tax-rows');
+                        if (fresh && !('pending' in fresh.dataset)) {
+                            rows.replaceChildren(...fresh.children);
+                            delete rows.dataset.pending;
+                        } else if (tries > 1) fillTax(tries - 1);
+                    })
+                    .catch(() => { if (tries > 1) fillTax(tries - 1); });
+            }, 2000);
+        })(10);
+
         const isMobile = window.innerWidth <= 768;
 
         // Chart colors

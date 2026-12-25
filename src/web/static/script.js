@@ -323,11 +323,11 @@ class DashboardWebSocket {
         });
 
         if (positions.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty">No positions</td></tr>';
+            this._setList(tbody, '<tr><td colspan="6" class="empty">No positions</td></tr>');
             return;
         }
 
-        tbody.innerHTML = positions.map(pos => {
+        const drawn = this._setList(tbody, positions.map(pos => {
             const symbol = String(pos.symbol || '');
             const escapedSymbol = this.escapeHTML(symbol);
             const href = `/symbol/${encodeURIComponent(symbol)}`;
@@ -349,9 +349,9 @@ class DashboardWebSocket {
                     <td data-label="Stage" class="tl">${this.renderStageCell(pos)}</td>
                 </tr>
             `;
-        }).join('');
+        }).join(''));
 
-        this.sortPositions();
+        if (drawn) this.sortPositions();
     }
 
     renderStageCell(pos) {
@@ -392,11 +392,12 @@ class DashboardWebSocket {
 
     // Redraw a list only when it reads differently: an update comes every
     // few seconds, and replacing the links each time drops the focus and
-    // the press of whoever is on one.
+    // the press of whoever is on one. Says whether it redrew.
     _setList(list, html) {
-        if (!list || list._html === html) return;
+        if (!list || list._html === html) return false;
         list._html = html;
         list.innerHTML = html;
+        return true;
     }
 
     // Near Stop Loss (same rows as index.html); gone when nothing is near
@@ -436,11 +437,11 @@ class DashboardWebSocket {
         const all = document.getElementById('activity-all');
         if (all) all.hidden = items.length <= 4;
         if (!items.length) {
-            list.innerHTML = '<li class="empty-state">No activity yet</li>';
+            this._setList(list, '<li class="empty-state">No activity yet</li>');
             return;
         }
         const link = sym => `<a href="/symbol/${encodeURIComponent(sym)}">${this.escapeHTML(sym)}</a>`;
-        list.innerHTML = items.map(d => {
+        this._setList(list, items.map(d => {
             // One reason shared by several symbols arrives folded into one entry
             const syms = Array.isArray(d.symbols) && d.symbols.length ? d.symbols : [d.symbol];
             const multi = syms.length > 1;
@@ -454,7 +455,7 @@ class DashboardWebSocket {
                 <span class="activity-detail">${this.escapeHTML(d.detail)}</span>
                 ${multi ? `<span class="activity-syms">${syms.slice(0, 5).map(link).join('')}${syms.length > 5 ? `<span class="activity-more">+${syms.length - 5}</span>` : ''}</span>` : ''}
             </li>`;
-        }).join('');
+        }).join(''));
     }
 
     sortPositions() {
@@ -503,7 +504,7 @@ class DashboardWebSocket {
         const count = document.getElementById('rsi-count');
         if (count) count.textContent = symbols.length;
         if (symbols.length === 0) {
-            grid.innerHTML = '<p class="empty">No RSI data</p>';
+            this._setList(grid, '<p class="empty">No RSI data</p>');
             return;
         }
 
@@ -514,7 +515,7 @@ class DashboardWebSocket {
                 .map(row => row.dataset.symbol)
         );
 
-        grid.innerHTML = symbols.map(symbol => {
+        const drawn = this._setList(grid, symbols.map(symbol => {
             const rsi = rsiValues[symbol];
             const priceInfo = rsiPrices[symbol] || {};
             const price = priceInfo.price;
@@ -538,9 +539,9 @@ class DashboardWebSocket {
                     <span class="rsi-value ${this.getRSIClass(rsi, symbol)}">${rsi != null ? Number(rsi).toFixed(1) : '-'}</span>
                 </a>
             `;
-        }).join('');
+        }).join(''));
 
-        this.sortRSIGrid();
+        if (drawn) this.sortRSIGrid();
     }
 
     sortRSIGrid() {
@@ -1035,8 +1036,32 @@ function initPullToRefresh() {
     document.addEventListener('touchcancel', () => { tracking = false; pulled = 0; draw(); }, { passive: true });
 }
 
+// The market line on the dashboard. The page gets the coming sessions with
+// their start times and steps through them itself: while the market is
+// closed the server sends nothing.
+function initMarketLine() {
+    const lines = document.querySelectorAll('[data-market]');
+    if (!lines.length) return;
+    let sessions = [];
+    try { sessions = JSON.parse(lines[0].dataset.sessions); } catch (e) { return; }
+    const show = () => {
+        const now = Date.now();
+        const current = sessions.filter(s => s.from <= now).pop() || sessions[0];
+        if (!current) return;
+        lines.forEach(line => {
+            line.className = `market-line ${current.session}`;
+            line.querySelector('b').textContent = current.label;
+            line.querySelector('span').textContent = current.note;
+        });
+    };
+    show();
+    setInterval(show, 20000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) show(); });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     initFoldableCards();
+    initMarketLine();
     const showAll = document.getElementById('activity-all');
     if (showAll) showAll.addEventListener('click', () => {
         const open = document.getElementById('activity-list').classList.toggle('is-open');

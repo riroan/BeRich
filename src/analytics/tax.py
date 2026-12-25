@@ -21,13 +21,14 @@ logger = logging.getLogger(__name__)
 TAX_RATE = 0.22
 DEDUCTION_KRW = 2_500_000
 
-# The Performance page waits on this lookup. A good answer is kept for half a
-# day; a failed one is not retried for a few minutes, so an unreachable or
-# slow Yahoo costs one wait rather than one per page view.
+# A good answer is kept for half a day; a failed one is not retried for a few
+# minutes. No page waits long for it (see ``wait`` below).
 RATES_TTL = 12 * 3600.0
 RATES_RETRY = 300.0
-FETCH_TIMEOUT = 5.0
+FETCH_TIMEOUT = 15.0
 _rates_cache: dict[tuple[int, int], tuple[float, dict]] = {}
+# The fetch under way, by event loop and years: pages share it
+_refreshing: dict[tuple[int, tuple[int, int]], asyncio.Task] = {}
 
 
 def _fill_date(timestamp) -> date | None:
@@ -70,11 +71,38 @@ def _fetch_usdkrw(start_year: int, end_year: int) -> dict[date, float]:
     return {d.date(): float(v) for d, v in close.items()}
 
 
-async def usdkrw_rates(fills: list[dict]) -> dict[date, float]:
+async def _refresh_rates(span: tuple[int, int]) -> dict:
+    """Ask Yahoo and keep the answer; a failed ask keeps the rates we had."""
+    try:
+        rates = await asyncio.wait_for(
+            asyncio.to_thread(_fetch_usdkrw, *span),
+            timeout=FETCH_TIMEOUT,
+        )
+    except Exception as e:
+        logger.warning(f"USD/KRW fetch failed: {e!r}")
+        rates = {}
+    old = _rates_cache.get(span)
+    now = time.monotonic()
+    if rates:
+        _rates_cache[span] = (now, rates)
+    elif old is not None and old[1]:
+        # Good for another RATES_RETRY, then asked for again
+        _rates_cache[span] = (now - RATES_TTL + RATES_RETRY, old[1])
+    else:
+        _rates_cache[span] = (now, {})
+    return _rates_cache[span][1]
+
+
+async def usdkrw_rates(
+    fills: list[dict], wait: float | None = None,
+) -> dict[date, float] | None:
     """USD/KRW covering every year the fills touch.
 
     Returns an empty dict when the fetch fails — callers render "no rate"
-    rather than a tax figure computed off a guessed rate.
+    rather than a tax figure computed off a guessed rate. An answer past its
+    time is given at once while a new one is fetched behind it. With nothing
+    to give yet, ``wait`` is how long to hold the caller up (default: until
+    the fetch is over); None means the answer is still on its way.
     """
     years = {datetime.now().year}
     for fill in fills:
@@ -83,21 +111,22 @@ async def usdkrw_rates(fills: list[dict]) -> dict[date, float]:
             years.add(filled_on.year)
 
     span = (min(years), max(years))
-    now = time.monotonic()
     cached = _rates_cache.get(span)
-    if cached is not None and now - cached[0] < (RATES_TTL if cached[1] else RATES_RETRY):
-        return cached[1]
+    if cached is not None:
+        age = time.monotonic() - cached[0]
+        if age < (RATES_TTL if cached[1] else RATES_RETRY):
+            return cached[1]
 
-    try:
-        rates = await asyncio.wait_for(
-            asyncio.to_thread(_fetch_usdkrw, *span),
-            timeout=FETCH_TIMEOUT,
-        )
-    except Exception as e:
-        logger.warning(f"USD/KRW fetch failed, tax shown as unavailable: {e}")
-        rates = {}
-    _rates_cache[span] = (now, rates)
-    return rates
+    loop = asyncio.get_running_loop()
+    task = _refreshing.get((id(loop), span))
+    if task is None or task.done():
+        task = loop.create_task(_refresh_rates(span))
+        _refreshing.clear()
+        _refreshing[(id(loop), span)] = task
+    if cached is not None and cached[1]:
+        return cached[1]
+    done, _ = await asyncio.wait({task}, timeout=wait)
+    return task.result() if done else None
 
 
 def capital_gains_tax(

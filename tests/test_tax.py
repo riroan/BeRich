@@ -1,6 +1,9 @@
 """Capital gains tax on realized fills"""
 
+import threading
 from datetime import date, datetime
+
+import pytest
 
 from src.analytics.tax import (
     DEDUCTION_KRW,
@@ -148,3 +151,63 @@ class TestCapitalGainsTaxByYear:
             [_fill(5000.0, year=2024, market="krx")], _rates()
         )
         assert 2024 not in [r["year"] for r in rows]
+
+
+class TestRateLookup:
+    """No page waits for Yahoo, and a rate is never kept for good."""
+
+    @staticmethod
+    def _fresh(monkeypatch, fetch):
+        from src.analytics import tax
+
+        monkeypatch.setattr(tax, "_rates_cache", {})
+        monkeypatch.setattr(tax, "_refreshing", {})
+        monkeypatch.setattr(tax, "_fetch_usdkrw", fetch)
+        return tax
+
+    @pytest.mark.asyncio
+    async def test_first_visit_does_not_wait(self, monkeypatch):
+        gate = threading.Event()
+        calls = []
+
+        def fetch(*span):
+            calls.append(span)
+            gate.wait(5)
+            return _rates(2026)
+
+        tax = self._fresh(monkeypatch, fetch)
+        assert await tax.usdkrw_rates([], wait=0.01) is None
+        assert await tax.usdkrw_rates([], wait=0.01) is None
+        gate.set()
+        assert await tax.usdkrw_rates([], wait=5) == _rates(2026)
+        assert len(calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_old_rate_is_shown_while_a_new_one_is_fetched(self, monkeypatch):
+        answers = iter([{"old": 1.0}, {"new": 2.0}])
+        tax = self._fresh(monkeypatch, lambda *_: next(answers))
+        assert await tax.usdkrw_rates([]) == {"old": 1.0}
+        span, (at, rates) = next(iter(tax._rates_cache.items()))
+        tax._rates_cache[span] = (at - tax.RATES_TTL - 1, rates)
+        assert await tax.usdkrw_rates([], wait=0) == {"old": 1.0}
+        await next(iter(tax._refreshing.values()))
+        assert await tax.usdkrw_rates([], wait=0) == {"new": 2.0}
+
+    @pytest.mark.asyncio
+    async def test_a_failed_refresh_keeps_the_old_rate(self, monkeypatch):
+        answers = iter([{"old": 1.0}])
+        tax = self._fresh(monkeypatch, lambda *_: next(answers))
+        await tax.usdkrw_rates([])
+        span, (at, rates) = next(iter(tax._rates_cache.items()))
+        tax._rates_cache[span] = (at - tax.RATES_TTL - 1, rates)
+        await tax.usdkrw_rates([])
+        await next(iter(tax._refreshing.values()))
+        assert await tax.usdkrw_rates([]) == {"old": 1.0}
+
+    @pytest.mark.asyncio
+    async def test_a_failed_first_lookup_is_empty_not_pending(self, monkeypatch):
+        def fetch(*_):
+            raise OSError("no network")
+
+        tax = self._fresh(monkeypatch, fetch)
+        assert await tax.usdkrw_rates([]) == {}
