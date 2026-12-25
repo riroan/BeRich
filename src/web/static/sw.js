@@ -62,6 +62,7 @@ function isBypassed(url) {
         url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/ws") ||
         url.pathname.startsWith("/oauth2/") ||
+        url.pathname === "/trades.csv" ||   // a file to keep, not a page
         url.pathname === "/login" ||
         url.pathname === "/logout"
     );

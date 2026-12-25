@@ -108,6 +108,7 @@
 
             <!-- Pagination -->
             <div class="pagination" id="pagination"></div>
+            {% if trade_logs %}<a class="trades-export" href="/trades.csv" download>Download all trades (CSV)</a>{% endif %}
         </div>
 {% endblock %}
 

@@ -12,7 +12,9 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi.responses import (
+    FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response,
+)
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -2507,6 +2509,24 @@ def create_app() -> FastAPI:
             request=request,
             name="trades.html",
             context=context,
+        )
+
+    @app.get("/trades.csv")
+    async def trades_file(request: Request):
+        """Every fill, as a file for a spreadsheet"""
+        if not verify_session(request):
+            return RedirectResponse(url="/login", status_code=302)
+        from src.analytics.export import trades_csv
+
+        await _load_fills_for_web()
+        name = f"berich-trades-{datetime.now():%Y-%m-%d}.csv"
+        return Response(
+            trades_csv(dashboard_state.fills),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "Cache-Control": "private, no-store",
+            },
         )
 
     @app.get("/performance", response_class=HTMLResponse)
