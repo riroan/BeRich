@@ -154,18 +154,18 @@
             <!-- Capital Gains Tax (해외주식 양도소득세) -->
             <section class="perf-panel">
                 <div class="section-title">Capital Gains Tax<span class="info-dot" tabindex="0" role="button" aria-label="How this is calculated" data-tip="Korean capital gains tax on overseas stocks
-① Realized P&L = Σ(sell P&L × FX rate on the fill date)
+① Gain = proceeds × FX when the sale settled − cost × FX when the shares were bought
 ② Tax base = max(① − ₩2,500,000, 0)
 ③ Tax = ② × 22% (20% + 2% local income tax)
-Losses offset gains; nothing carries over
-The amount shown is ③ converted back at FX Rate">?</span></div>
+A sale counts in the year it settles, one US session after the trade
+Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                 <div class="table-wrap">
                     <table class="data-table mobile-cards">
                         <thead>
                             <tr>
                                 <th>Year</th>
                                 <th>Realized P&L</th>
-                                <th>FX Rate</th>
+                                <th>Gain in KRW</th>
                                 <th>Est. Tax</th>
                                 <th>Deduction Left</th>
                             </tr>
@@ -177,14 +177,14 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                                 {% if tax_pending %}
                                 {# the same cells, so nothing moves when the figures arrive #}
                                 <td data-label="Realized P&L" class="dim">…</td>
-                                <td data-label="FX Rate" class="dim">…</td>
+                                <td data-label="Gain in KRW" class="dim">…</td>
                                 <td data-label="Est. Tax" class="dim">…</td>
                                 <td data-label="Deduction Left" class="dim">…</td>
                                 {% elif t.tax is none %}
                                 <td data-label="Realized P&L" class="dim" colspan="4">FX rate unavailable</td>
                                 {% else %}
                                 <td data-label="Realized P&L" class="{{ 'positive' if t.realized_pnl_usd > 0 else ('negative' if t.realized_pnl_usd < 0 else '') }}">{{ t.realized_pnl_usd|usd_signed }}</td>
-                                <td data-label="FX Rate" class="dim">{{ "{:,.2f}".format(t.fx_rate) }}</td>
+                                <td data-label="Gain in KRW" class="{{ t.realized_pnl|tone }}">{{ "+" if t.realized_pnl > 0 else ("-" if t.realized_pnl < 0) }}₩{{ "{:,.0f}".format(t.realized_pnl|abs) }}</td>
                                 <td data-label="Est. Tax" class="{{ 'negative' if t.tax_usd > 0 else 'dim' }}">${{ "{:,.2f}".format(t.tax_usd) }}</td>
                                 <td data-label="Deduction Left" class="{{ 'positive' if t.deduction_left_usd > 0 else 'dim' }}">${{ "{:,.2f}".format(t.deduction_left_usd) }}</td>
                                 {% endif %}
@@ -194,8 +194,8 @@ The amount shown is ③ converted back at FX Rate">?</span></div>
                     </table>
                 </div>
                 <div class="dim" style="font-size:11px;margin-top:8px;">
-                    Tax is assessed in KRW (₩2,500,000 annual deduction, 22%) and shown here converted back at FX Rate —
-                    that year's fill-weighted USD/KRW from yfinance (KRW=X), applied per sell date.
+                    An estimate before fees. Tax is assessed in KRW, so a rate that rose between buying and selling is a gain too.
+                    Dollar amounts are converted back at the year's average rate (yfinance KRW=X).
                 </div>
             </section>
 

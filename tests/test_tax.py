@@ -10,6 +10,7 @@ from src.analytics.tax import (
     TAX_RATE,
     capital_gains_tax,
     capital_gains_tax_by_year,
+    settlement_date,
 )
 
 RATE = 1000.0  # round USD/KRW so the expected KRW amounts stay readable
@@ -142,6 +143,77 @@ class TestCapitalGainsTax:
         assert result["year"] == 2026
         assert result["tax"] is None
         assert result["realized_pnl"] is None
+
+
+def _trade(side, qty, price, when, pnl=None, symbol="AAPL"):
+    return {
+        "market": "nasdaq", "symbol": symbol, "side": side, "quantity": qty,
+        "price": price, "timestamp": when, "pnl": pnl,
+    }
+
+
+class TestKoreanRules:
+    """Settlement dates decide the rate and the year; the cost has its own
+    rate."""
+
+    @pytest.mark.parametrize("when, settles", [
+        ("2026-12-14T23:40:00", date(2026, 12, 15)),    # Monday's session
+        ("2026-12-15T05:30:00", date(2026, 12, 15)),    # still Monday's
+        ("2026-12-15T11:00:00", date(2026, 12, 16)),    # Tuesday's day market
+        ("2026-12-19T03:00:00", date(2026, 12, 21)),    # Friday's -> Monday
+        ("2026-12-24T23:40:00", date(2026, 12, 28)),    # over Christmas
+        ("2026-12-30T23:40:00", date(2026, 12, 31)),
+        ("2026-12-31T23:40:00", date(2027, 1, 4)),
+    ])
+    def test_settlement(self, when, settles):
+        assert settlement_date(when) == settles
+
+    def test_the_last_session_of_december_belongs_to_the_next_year(self):
+        rates = {date(2026, 1, 1): 1000.0}
+        fills = [
+            _trade("buy", 10, 100, "2026-12-01T23:40:00"),
+            _trade("sell", 5, 200, "2026-12-30T23:40:00", pnl=500),
+            _trade("sell", 5, 200, "2026-12-31T23:40:00", pnl=500),
+        ]
+        assert capital_gains_tax(fills, 2026, rates)["realized_pnl"] == 500_000
+        assert capital_gains_tax(fills, 2027, rates)["realized_pnl"] == 500_000
+        assert 2027 in [r["year"] for r in capital_gains_tax_by_year(fills, rates)]
+
+    def test_a_rate_that_rose_is_a_gain_on_its_own(self):
+        """1,000 shares bought and sold at $100, at 1,300 and 1,450."""
+        rates = {date(2026, 1, 1): 1300.0, date(2026, 6, 1): 1450.0}
+        fills = [
+            _trade("buy", 1000, 100, "2026-02-02T23:40:00"),
+            _trade("sell", 1000, 100, "2026-07-01T23:40:00", pnl=0.0),
+        ]
+        result = capital_gains_tax(fills, 2026, rates)
+        assert result["realized_pnl_usd"] == 0
+        assert result["realized_pnl"] == pytest.approx(15_000_000)
+        assert result["tax"] == pytest.approx((15_000_000 - DEDUCTION_KRW) * TAX_RATE)
+
+    def test_the_cost_rate_is_the_average_of_the_buys(self):
+        rates = {date(2026, 1, 1): 1000.0, date(2026, 3, 1): 1400.0,
+                 date(2026, 6, 1): 1500.0}
+        fills = [
+            _trade("buy", 10, 100, "2026-02-02T23:40:00"),      # 1,000
+            _trade("buy", 10, 100, "2026-04-01T23:40:00"),      # 1,400
+            _trade("sell", 10, 110, "2026-07-01T23:40:00", pnl=100),
+            # what is left keeps the same average
+            _trade("sell", 10, 110, "2026-08-03T23:40:00", pnl=100),
+            # sold out and bought again: the new rate only
+            _trade("buy", 10, 100, "2026-09-01T23:40:00"),
+            _trade("sell", 10, 110, "2026-10-01T23:40:00", pnl=100),
+        ]
+        result = capital_gains_tax(fills, 2026, rates)
+        one = 1100 * 1500 - 1000 * 1200
+        assert result["realized_pnl"] == pytest.approx(
+            2 * one + (1100 * 1500 - 1000 * 1500)
+        )
+
+    def test_shares_from_before_the_records_take_the_rate_of_the_sale(self):
+        rates = {date(2026, 1, 1): 1400.0}
+        fills = [_trade("sell", 10, 110, "2026-07-01T23:40:00", pnl=100)]
+        assert capital_gains_tax(fills, 2026, rates)["realized_pnl"] == 140_000
 
 
 class TestCapitalGainsTaxByYear:

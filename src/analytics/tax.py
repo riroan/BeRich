@@ -1,8 +1,12 @@
 """해외주식 양도소득세 개산.
 
-국내주식(KRX)은 일반투자자 비과세라 과세 대상에서 뺀다. 매도 건별 실현손익을
-체결일 환율로 원화 환산해 연간 손익통산한 뒤, 기본공제 250만원을 빼고
-22%(양도소득세 20% + 지방소득세 2%).
+국내주식(KRX)은 일반투자자 비과세라 과세 대상에서 뺀다. 매도 금액은 매도
+결제일 환율로, 취득가액은 매수 결제일 환율(종목별 이동평균)로 원화 환산해
+차익을 구한다. 주가가 그대로여도 환율이 오르면 차익이 생긴다. 결제일이 속한
+해로 손익통산하고 기본공제 250만원을 뺀 뒤 22%(양도소득세 20% + 지방소득세 2%).
+
+미국 결제는 매매일 다음 거래일(T+1)이라, 12월 마지막 거래일 매도는 다음 해
+소득이다. 수수료는 기록하지 않으므로 반영하지 않는다(실제 세금은 조금 적다).
 
 환율은 yfinance의 `KRW=X`(일별 USD/KRW)를 쓴다. 계산 자체는 순수 함수로
 두고 환율 조회만 분리해서, 세금 로직은 네트워크 없이 테스트된다.
@@ -11,10 +15,15 @@
 import asyncio
 import logging
 import time
-from datetime import date, datetime
+from bisect import bisect_right
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from functools import lru_cache
 
 import pandas as pd
 import yfinance as yf
+
+from src.utils.scheduler import is_us_market_holiday
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +138,91 @@ async def usdkrw_rates(
     return task.result() if done else None
 
 
+def settlement_date(timestamp) -> date | None:
+    """When a US trade of this KST time settles: the next US session after
+    the one it belongs to. Up to the after-hours close at 07:00 KST that is
+    still the previous day's."""
+    if isinstance(timestamp, str):
+        try:
+            timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(timestamp, datetime):
+        return None
+    return _session_after(
+        timestamp.date() - timedelta(days=1 if timestamp.hour < 7 else 0)
+    )
+
+
+@lru_cache(maxsize=4096)
+def _session_after(traded: date) -> date:
+    day = traded + timedelta(days=1)
+    for _ in range(10):
+        if day.weekday() < 5 and not is_us_market_holiday(day):
+            break
+        day += timedelta(days=1)
+    return day
+
+
+@dataclass
+class _Sale:
+    year: int
+    usd: float      # P&L in dollars, as the trades list shows it
+    krw: float      # gain as the tax sees it
+    rate: float     # of the day the sale settled
+
+
+def _taxed_sales(fills: list[dict], rates: dict[date, float]) -> list[_Sale]:
+    """Every overseas sale with its gain in KRW.
+
+    The bot books P&L on the average cost, so the cost is brought back to
+    KRW at the average rate the shares were bought at. Shares bought before
+    the records begin have no such rate; theirs is taken from the sale.
+    """
+    days = sorted(rates)
+
+    def rate_on(day: date) -> float:
+        """The day's rate, or the last known one before it (a settlement
+        still ahead)."""
+        if (rate := rates.get(day)) is not None:
+            return rate
+        at = bisect_right(days, day)
+        return rates[days[at - 1] if at else days[0]]
+
+    bought: dict[str, list[float]] = {}     # symbol -> [shares, USD, KRW]
+    sales = []
+    for fill in sorted(fills, key=lambda f: str(f.get("timestamp"))):
+        if (fill.get("market") or "").lower() == "krx":
+            continue
+        settles = settlement_date(fill.get("timestamp"))
+        if settles is None:
+            continue
+        rate = rate_on(settles)
+        shares = float(fill.get("quantity") or 0)
+        amount = shares * float(fill.get("price") or 0)
+        pool = bought.setdefault(str(fill.get("symbol")), [0.0, 0.0, 0.0])
+        if str(fill.get("side", "")).lower() == "buy":
+            pool[0] += shares
+            pool[1] += amount
+            pool[2] += amount * rate
+            continue
+        if (pnl := fill.get("pnl")) is None:
+            continue
+        pnl = float(pnl)
+        cost = amount - pnl
+        if cost > 0 and pool[1] > 0:
+            gain = amount * rate - cost * (pool[2] / pool[1])
+        else:
+            gain = pnl * rate
+        sales.append(_Sale(settles.year, pnl, gain, rate))
+        if pool[0] > shares:
+            kept = 1 - shares / pool[0]
+            pool[:] = [v * kept for v in pool]
+        else:
+            pool[:] = [0.0, 0.0, 0.0]
+    return sales
+
+
 def capital_gains_tax(
     fills: list[dict], year: int, rates: dict[date, float]
 ) -> dict:
@@ -152,21 +246,12 @@ def capital_gains_tax(
             "tax_usd": None,
         }
 
-    realized = 0.0
-    realized_usd = 0.0
-    turned_usd = 0.0        # gains and losses alike, for the average rate
-    turned_krw = 0.0
-    for fill in fills:
-        if (fill.get("market") or "").lower() == "krx":
-            continue
-        pnl = fill.get("pnl")
-        filled_on = _fill_date(fill.get("timestamp"))
-        if pnl is None or filled_on is None or filled_on.year != year:
-            continue
-        realized_usd += float(pnl)
-        realized += float(pnl) * rates[filled_on]
-        turned_usd += abs(float(pnl))
-        turned_krw += abs(float(pnl)) * rates[filled_on]
+    sales = [sale for sale in _taxed_sales(fills, rates) if sale.year == year]
+    realized = sum(sale.krw for sale in sales)
+    realized_usd = sum(sale.usd for sale in sales)
+    # gains and losses alike, for the average rate
+    turned_usd = sum(abs(sale.usd) for sale in sales)
+    turned_krw = sum(abs(sale.usd) * sale.rate for sale in sales)
 
     taxable = max(realized - DEDUCTION_KRW, 0.0)
     # A losing year does not grow the allowance — the deduction is a fixed
@@ -207,10 +292,12 @@ def capital_gains_tax_by_year(
     untouched deduction rather than an empty table.
     """
     years = {datetime.now().year}
-    for fill in fills:
-        if (fill.get("market") or "").lower() == "krx" or fill.get("pnl") is None:
-            continue
-        filled_on = _fill_date(fill.get("timestamp"))
-        if filled_on is not None:
-            years.add(filled_on.year)
+    if rates:
+        years.update(sale.year for sale in _taxed_sales(fills, rates))
+    else:
+        for fill in fills:
+            if (fill.get("market") or "").lower() == "krx" or fill.get("pnl") is None:
+                continue
+            if (settles := settlement_date(fill.get("timestamp"))) is not None:
+                years.add(settles.year)
     return [capital_gains_tax(fills, year, rates) for year in sorted(years, reverse=True)]
