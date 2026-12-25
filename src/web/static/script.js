@@ -803,7 +803,8 @@ class DashboardWebSocket {
         if (showSign && value !== 0) {
             return (value >= 0 ? '+$' : '-$') + formatted;
         }
-        return '$' + formatted;
+        // Cash can be below zero; without the sign it read as money in hand
+        return (value < 0 ? '-$' : '$') + formatted;
     }
 
     formatPrice(price, market) {

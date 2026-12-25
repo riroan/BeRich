@@ -86,3 +86,12 @@ def test_no_template_renders_the_sign_inside_the_symbol():
         if re.search(r'\$\{\{\s*"\{:[+]', line)
     ]
     assert offenders == []
+
+
+def test_a_balance_below_zero_keeps_its_sign():
+    from src.web.app import templates
+
+    render = templates.env.from_string("{{ v|usd }}").render
+    assert render(v=-1234.56) == "-$1,234.56"
+    assert render(v=1234.5) == "$1,234.50"
+    assert render(v=None) == "—"

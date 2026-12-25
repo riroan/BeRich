@@ -36,7 +36,7 @@
             </div>
             <div class="card">
                 <div class="label">Cash</div>
-                <div class="value small">{{ "-" if cash_total < 0 }}${{ "{:,.2f}".format(cash_total|abs) }}</div>
+                <div class="value small">{{ cash_total|usd }}</div>
                 <div class="delta dim">{{ "{:.1f}".format(cash_weight) }}% of portfolio</div>
             </div>
             <div class="card">
@@ -118,7 +118,7 @@
                             <td data-label="Qty">-</td>
                             <td data-label="Avg Price">-</td>
                             <td data-label="Current">-</td>
-                            <td data-label="Value">${{ "{:,.2f}".format(cash_total) }}</td>
+                            <td data-label="Value">{{ cash_total|usd }}</td>
                             <td data-label="Weight">{{ "{:.1f}".format(cash_weight) }}%</td>
                             <td data-label="P&L">-</td>
                         </tr>

@@ -1652,6 +1652,16 @@ def _usd_signed(
 templates.env.filters["usd_signed"] = _usd_signed
 
 
+def _usd(value: float | None) -> str:
+    """A balance: $1,234.56, and -$1,234.56 when it is below zero."""
+    if value is None:
+        return "—"
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
+templates.env.filters["usd"] = _usd
+
+
 def _tone(value: float | None) -> str:
     """CSS class for a P&L figure: a gain, a loss, or neither.
 

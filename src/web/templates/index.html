@@ -41,7 +41,7 @@
         <!-- 1a. Mobile hero summary (shown ≤768px) -->
         <div class="mobile-hero" id="day-base" data-day-base="{{ day_base_usd if day_base_usd else '' }}" data-day="{{ day_key }}">
             <div class="hero-top"><span class="hero-label">Total Balance</span>{{ market_line() }}</div>
-            <div class="hero-balance" id="hero-balance">${{ "{:,.2f}".format(balance_usd) }}</div>
+            <div class="hero-balance" id="hero-balance">{{ balance_usd|usd }}</div>
             <div class="hero-day {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}>
                 <span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span>
                 <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span>
@@ -55,8 +55,8 @@
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Buying Power</div>
-                    <div class="hero-stat-value" id="hero-buying-power">{{ "${:,.2f}".format(buying_power_usd) if buying_power_usd is not none else "—" }}</div>
-                    <div class="hero-stat-sub">Cash <span id="hero-cash">${{ "{:,.2f}".format(cash_usd) }}</span><span id="hero-bp-sales"{% if buying_power_proceeds_usd is none %} hidden{% endif %}>Sales <span id="hero-bp-sales-value">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></span></div>
+                    <div class="hero-stat-value" id="hero-buying-power">{{ buying_power_usd|usd }}</div>
+                    <div class="hero-stat-sub">Cash <span id="hero-cash">{{ cash_usd|usd }}</span><span id="hero-bp-sales"{% if buying_power_proceeds_usd is none %} hidden{% endif %}>Sales <span id="hero-bp-sales-value">{{ (buying_power_proceeds_usd or 0)|usd }}</span></span></div>
                 </div>
             </div>
         </div>
@@ -65,17 +65,17 @@
         <div class="cards-row cols-4 summary-desktop">
             <div class="card">
                 <div class="hero-top"><span class="label">Total</span>{{ market_line() }}</div>
-                <div class="value small" id="balance-usd">${{ "{:,.2f}".format(balance_usd) }}</div>
+                <div class="value small" id="balance-usd">{{ balance_usd|usd }}</div>
                 <div class="delta {{ day_cls }}" data-day-change{% if day_change is none %} hidden{% endif %}><span data-day-amt>{{ day_change|usd_signed if day_change is not none else '' }}</span> <span data-day-pct>{{ "({:+.2f}%)".format(day_change / day_base_usd * 100) if day_change is not none else '' }}</span><span class="dim"> today</span></div>
             </div>
             <div class="card">
                 <div class="label">Buying Power</div>
-                <div class="value small" id="buying-power-usd">{{ "${:,.2f}".format(buying_power_usd) if buying_power_usd is not none else "—" }}</div>
-                <div class="delta dim" id="buying-power-parts"{% if buying_power_cash_usd is none or buying_power_proceeds_usd is none %} hidden{% endif %}>Cash <span id="bp-cash-part">${{ "{:,.2f}".format(buying_power_cash_usd or 0) }}</span> + Sales <span id="bp-sales-part">${{ "{:,.2f}".format(buying_power_proceeds_usd or 0) }}</span></div>
+                <div class="value small" id="buying-power-usd">{{ buying_power_usd|usd }}</div>
+                <div class="delta dim" id="buying-power-parts"{% if buying_power_cash_usd is none or buying_power_proceeds_usd is none %} hidden{% endif %}>Cash <span id="bp-cash-part">{{ (buying_power_cash_usd or 0)|usd }}</span> + Sales <span id="bp-sales-part">{{ (buying_power_proceeds_usd or 0)|usd }}</span></div>
             </div>
             <div class="card">
                 <div class="label">Cash</div>
-                <div class="value small" id="cash-usd">${{ "{:,.2f}".format(cash_usd) }}</div>
+                <div class="value small" id="cash-usd">{{ cash_usd|usd }}</div>
             </div>
             <div class="card">
                 <div class="label">Unrealized P&L</div>
