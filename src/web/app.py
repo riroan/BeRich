@@ -2928,6 +2928,21 @@ def create_app() -> FastAPI:
         )
         return {"data": daily_equity_rows(series) if daily else series}
 
+    @app.get("/api/benchmark")
+    async def get_benchmark():
+        """The account's return beside the S&P 500's. Asked for by the
+        Performance page once it stands: Yahoo can take its time."""
+        from src.analytics.benchmark import (
+            benchmark_closes, compare, index_by_us_day,
+        )
+
+        account = index_by_us_day((await _equity_bundle())["series"])
+        if len(account) < 2:
+            return {"rows": [], "reason": "history"}
+        closes = await benchmark_closes(min(account))
+        rows = compare(account, closes)
+        return {"rows": rows, "reason": None if rows else "market"}
+
     class PrincipalUpdate(BaseModel):
         principal_usd: float
         # When the money actually moved. Without it the flow is stamped with

@@ -151,6 +151,22 @@
                 </a>
             </div>
 
+            <!-- The same days in the S&P 500 -->
+            <section class="perf-panel">
+                <div class="section-title">vs S&amp;P 500<span class="info-dot" tabindex="0" role="button" aria-label="How this is compared" data-tip="Your return with deposits and withdrawals taken out, beside SPY with dividends reinvested
+Both measured at the close of US sessions">?</span></div>
+                <table class="data-table bench-table">
+                    <thead><tr><th><span class="sr-only">Period</span></th><th>You</th><th>S&amp;P 500</th><th>Diff</th></tr></thead>
+                    <tbody id="bench-rows">
+                        {# the rows most accounts get, so little moves when the figures arrive #}
+                        {% for label in ('1 month', '3 months', 'All') %}
+                        <tr><td>{{ label }}</td><td class="dim">…</td><td class="dim">…</td><td class="dim">…</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <p class="empty" id="bench-empty" hidden></p>
+            </section>
+
             <!-- Capital Gains Tax (해외주식 양도소득세) -->
             <section class="perf-panel">
                 <div class="section-title">Capital Gains Tax<span class="info-dot" tabindex="0" role="button" aria-label="How this is calculated" data-tip="Korean capital gains tax on overseas stocks
@@ -251,6 +267,28 @@ Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                     .catch(() => { if (tries > 1) fillTax(tries - 1); });
             }, 2000);
         })(10);
+
+        (async function fillBenchmark() {
+            const body = document.getElementById('bench-rows');
+            const pct = v => `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}%`;
+            const tone = v => (v >= 0.05 ? 'positive' : v <= -0.05 ? 'negative' : '');
+            let result = null;
+            try {
+                const resp = await fetch('/api/benchmark');
+                if (resp.ok) result = await resp.json();
+            } catch (e) { /* said below */ }
+            if (!result || !result.rows.length) {
+                body.closest('table').hidden = true;
+                const note = document.getElementById('bench-empty');
+                note.textContent = result && result.reason === 'history'
+                    ? 'Needs two days of history.' : 'S&P 500 prices are unavailable right now.';
+                note.hidden = false;
+                return;
+            }
+            body.innerHTML = result.rows.map(r => `<tr title="${r.from} to ${r.to}"><td>${r.label}</td>
+                <td class="${tone(r.account)}">${pct(r.account)}</td><td class="${tone(r.market)}">${pct(r.market)}</td>
+                <td class="${tone(r.diff)}"><b>${pct(r.diff)}p</b></td></tr>`).join('');
+        })();
 
         const isMobile = window.innerWidth <= 768;
 

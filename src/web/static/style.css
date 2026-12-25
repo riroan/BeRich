@@ -4641,3 +4641,9 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 .hero-risk dt { color: var(--dim); }
 .hero-risk dd { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hero-risk a { color: var(--text); }
+
+/* Four short columns: a table on a phone as well, not cards */
+.bench-table { width: 100%; min-width: 0 !important; font-variant-numeric: tabular-nums; }
+.bench-table th, .bench-table td { padding: 10px 0 10px 8px !important; text-align: right !important; white-space: nowrap; }
+.bench-table th:first-child, .bench-table td:first-child { padding-left: 0 !important; text-align: left !important; color: var(--dim); }
+.bench-table tr:last-child td { border-bottom: 0; }
