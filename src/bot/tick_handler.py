@@ -11,7 +11,7 @@ from src.bot.position_state import (
 )
 from src.core.events import Event, EventType
 from src.core.types import Bar
-from src.utils.scheduler import daytime_tag
+from src.utils.scheduler import daytime_tag, settled_bars
 
 if TYPE_CHECKING:
     from src.bot.core import TradingBot
@@ -268,8 +268,9 @@ class TickHandlerMixin:
                     bars = await self.broker.get_historical_bars(
                         symbol=symbol,
                         market=strategy.market_for(symbol),
-                        days=strategy.history_window,
+                        days=strategy.history_window + 1,
                     )
+                    bars = settled_bars(bars)
                     if not bars:
                         raise ValueError("no bars returned")
                     strategy.initialize({symbol: bars})

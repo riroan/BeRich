@@ -336,10 +336,19 @@ class KISWebSocket:
                     f"Execution channel ready: {tr_id} (AES key stored)",
                 )
             else:
-                logger.warning(
+                refusal = (
                     f"Execution subscribe ACK without key: {tr_id} | "
-                    f"rt_cd={rt_cd} msg={body.get('msg1')}",
+                    f"rt_cd={rt_cd} msg={body.get('msg1')}"
                 )
+                # Refused, no notice will ever come on this connection: end
+                # it, so the listener tries again. After a crash KIS still
+                # holds the old connection ("ALREADY IN USE appkey"), and
+                # fills were then seen by the five-minute poll alone. The
+                # domestic channel may be refused for good; that is no
+                # reason to drop the overseas one.
+                if tr_id.startswith("H0GSCNI") or "IN USE" in str(body.get("msg1")).upper():
+                    raise ConnectionError(refusal)
+                logger.warning(refusal)
 
     def _parse_execution_frame(self, raw: str) -> ExecutionNotice | None:
         # KIS data frame: <encrypt>|<tr_id>|<count>|<payload>

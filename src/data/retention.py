@@ -91,6 +91,11 @@ async def _fold_tick_day(storage: Any, day: date) -> int:
                     symbol=symbol, day=day, close=f["close"], rsi=f["rsi"],
                     open=f["open"], high=f["high"], low=f["low"],
                 ))
+            elif row.open is not None:
+                # Folded before, but stopped before all of its ticks were
+                # deleted: these are what was left, not the whole day
+                row.high = max(row.high, f["high"])
+                row.low = min(row.low, f["low"])
             else:
                 # Keep the tick path's close/rsi; only add the candle body
                 row.open, row.high, row.low = f["open"], f["high"], f["low"]

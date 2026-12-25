@@ -1,7 +1,7 @@
 """Core TradingBot class"""
 
 import asyncio
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
 from pathlib import Path
 import logging
@@ -22,7 +22,9 @@ from src.execution.order_manager import OrderManager
 from src.risk.manager import RiskManager
 from src.risk.limits import RiskLimits
 from src.utils.config import Config
-from src.utils.scheduler import TradingScheduler, Session, get_current_session
+from src.utils.scheduler import (
+    TradingScheduler, Session, get_current_session, settled_bars,
+)
 from src.utils.notifier import DiscordNotifier
 from src.web.app import get_dashboard_state
 
@@ -38,6 +40,10 @@ from src.bot.dashboard_sync import DashboardSyncMixin
 from src.bot.data_loader import DataLoaderMixin
 
 logger = logging.getLogger(__name__)
+
+# The day the last briefing went out, and how late one may still follow
+BRIEFING_KEY = "briefing_sent"
+BRIEFING_CATCH_UP = timedelta(hours=3)
 
 
 class TradingBot(
@@ -60,6 +66,7 @@ class TradingBot(
 
         self._running = False
         self._stopped = False
+        self._stop_task: asyncio.Task | None = None
         self._status_task: asyncio.Task | None = None
         self._bot_start_time: datetime | None = None
 
@@ -382,10 +389,10 @@ class TradingBot(
                             await self.broker.get_historical_bars(
                                 symbol=symbol,
                                 market=strategy.market_for(symbol),
-                                days=strategy.history_window,
+                                days=strategy.history_window + 1,
                             )
                         )
-                        historical_bars[symbol] = bars
+                        historical_bars[symbol] = settled_bars(bars)
                     strategy.initialize(historical_bars)
                 except Exception as e:
                     # An uninitialized strategy has no daily bars, so its RSI
@@ -659,6 +666,10 @@ class TradingBot(
                     )
                     if not bars:
                         continue
+                    # All of them, oldest first: a day whose bar never came
+                    # stayed a hole in the RSI until the next restart
+                    for bar in sorted(bars, key=lambda b: b.timestamp)[:-1]:
+                        strategy.confirm_daily_bar(symbol, bar)
                     if strategy.confirm_daily_bar(symbol, bars[-1]) == "appended":
                         done.add((strategy, symbol))
                 except Exception as e:
@@ -707,6 +718,8 @@ class TradingBot(
         assert self.order_manager is not None
         assert self.scheduler is not None
         assert self.broker is not None
+        if self._stopped:
+            return
         logger.info("Starting Trading Bot...")
         self._running = True
         self._bot_start_time = datetime.now()
@@ -720,6 +733,7 @@ class TradingBot(
 
         # Reconcile DB orders left open by a previous process before
         # sync_positions restores strategy state from the broker.
+        await self.take_over_unanswered_orders()
         await self._reconcile_open_orders()
 
         # FIX-004: Sync positions BEFORE initialize so strategies know existing positions
@@ -755,6 +769,9 @@ class TradingBot(
         # scheduler's first market-hour tick.
         await self.update_dashboard_positions()
 
+        if self._stopped:
+            return  # told to stop while still starting: no ticks after that
+
         # Start scheduler
         await self.scheduler.start()
 
@@ -789,15 +806,27 @@ class TradingBot(
         await self.update_dashboard_status()
 
     async def stop(self) -> None:
-        """Stop the bot.
+        """Stop the bot, and return when it has stopped.
+
+        However often it is called: the signal handler starts it and the
+        main program calls it again on its way out. That second call used to
+        return at once, the process ended a second after SIGTERM, and every
+        deploy cut the shutdown off — orders not cancelled at the broker, or
+        cancelled without a word in the database, last fills not booked.
+        """
+        task = getattr(self, "_stop_task", None)
+        if task is None:
+            task = self._stop_task = asyncio.create_task(self._shut_down())
+        await asyncio.shield(task)
+
+    async def _shut_down(self) -> None:
+        """The shutdown itself, once.
 
         Every step runs whatever happened to the ones before it. One cancel
         request that timed out used to end the whole shutdown there: fills
         still in the queue were not booked, the ladder state was not saved,
         and calling stop() again returned at once.
         """
-        if self._stopped:
-            return
         self._stopped = True
 
         logger.info("Stopping Trading Bot...")
@@ -809,8 +838,10 @@ class TradingBot(
             except Exception as e:
                 logger.error(f"Shutdown: {what} failed: {e!r}")
 
-        if self.notifier:
-            await step("shutdown notice", self.notifier.notify_shutdown)
+        # Alongside: a slow Discord must not hold up the cancels
+        notice = asyncio.create_task(
+            step("shutdown notice", self.notifier.notify_shutdown),
+        ) if self.notifier else None
 
         for name in (
             "_status_task", "_confirm_poll_task", "_config_sync_task",
@@ -855,6 +886,8 @@ class TradingBot(
         if self.storage:
             await step("closing the database", self.storage.close)
 
+        if notice is not None:
+            await asyncio.wait({notice}, timeout=5)
         if self.notifier:
             await step("closing the notifier", self.notifier.close)
 
@@ -862,18 +895,35 @@ class TradingBot(
 
     async def _briefing_loop(self) -> None:
         """Send the rule-based daily briefing to Discord once a day."""
+        assert self.storage is not None
         while self._running:
             try:
                 now = datetime.now()
-                run_at = retention.next_run(now, daily_briefing.RUN_AT)
-                await asyncio.sleep((run_at - now).total_seconds())
-                if not self._running:
-                    break
+                if not await self._briefing_missed(now):
+                    run_at = retention.next_run(now, daily_briefing.RUN_AT)
+                    await asyncio.sleep((run_at - now).total_seconds())
+                    if not self._running:
+                        break
                 await self.send_daily_briefing()
+                await self.storage.set_bot_state(
+                    BRIEFING_KEY, datetime.now().date().isoformat(),
+                )
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"Daily briefing failed: {e}")
+                await asyncio.sleep(60)
+
+    async def _briefing_missed(self, now: datetime) -> bool:
+        """Whether today's briefing went by during a restart. Only for a few
+        hours, and only when earlier ones are on record: a first start does
+        not send one out of turn."""
+        due = datetime.combine(now.date(), daily_briefing.RUN_AT)
+        if not due <= now < due + BRIEFING_CATCH_UP:
+            return False
+        assert self.storage is not None
+        last = await self.storage.get_bot_state(BRIEFING_KEY)
+        return last is not None and last < now.date().isoformat()
 
     async def send_daily_briefing(self) -> bool:
         """Build the briefing for the last 24h and send it. False when

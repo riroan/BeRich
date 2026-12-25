@@ -90,6 +90,9 @@ class Order:
     # Originating signal metadata (rsi/reason/stage/...). Rides the same
     # Order object through the broker so fills can advance stage counters.
     metadata: dict = field(default_factory=dict)
+    # Left over from before a restart, and the broker could not say how much
+    # of it had filled when the positions were read (see StrategyEngine)
+    baseline_unknown: bool = False
 
 
 @dataclass

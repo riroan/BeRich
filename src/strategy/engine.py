@@ -8,6 +8,7 @@ from src.core.types import Bar, Quote, Signal, Market, Position, Fill
 from src.core.events import EventBus, Event, EventType
 from src.broker.base import Broker
 from src.utils.notifier import DiscordNotifier
+from src.utils.scheduler import settled_bars
 from .base import BaseStrategy
 
 logger = logging.getLogger("TradingBot")
@@ -71,9 +72,10 @@ class StrategyEngine:
                     bars = await self.broker.get_historical_bars(
                         symbol=symbol,
                         market=strategy.market_for(symbol),
-                        days=strategy.history_window,
+                        # one more: today's may be dropped again
+                        days=strategy.history_window + 1,
                     )
-                    historical_bars[symbol] = bars
+                    historical_bars[symbol] = bars = settled_bars(bars)
                     logger.info(f"Loaded {len(bars)} bars for {symbol}")
                 except Exception as e:
                     logger.error(f"Failed to load bars for {symbol}: {e}")
@@ -170,6 +172,14 @@ class StrategyEngine:
         self._applied_fills[order_id] = cum_q
         self._applied_avg[order_id] = cum_avg
 
+        if getattr(order, "baseline_unknown", False) is True:
+            order.baseline_unknown = False
+            if (counted := await self._not_yet_counted(order, delta)) != delta:
+                delta, marginal = counted, cum_avg
+                if delta == 0:
+                    await self._stage_only(order, cum_q >= (order.quantity or 0))
+                    return
+
         for strategy in self._strategies:
             if order.symbol in strategy.symbols:
                 fill = Fill(
@@ -193,6 +203,52 @@ class StrategyEngine:
                             f"[{order.symbol}] Could not persist state "
                             f"after fill: {e}"
                         )
+
+    async def _not_yet_counted(self, order, delta: int) -> int:
+        """How much of a first fill the strategies do not hold yet.
+
+        For an order from before a restart whose state could not be read
+        then: its fills may already be in the positions the broker reported.
+        Applied again, a half-filled stop left the bot at 0 shares with the
+        rest still in the account and no stop loss on it. What the broker
+        holds now settles it.
+        """
+        strategy = next((s for s in self._strategies if order.symbol in s.symbols), None)
+        if strategy is None:
+            return delta
+        held = strategy.get_position(order.symbol)
+        for pause in (1, 2, 0):
+            try:
+                positions = await self.broker.get_positions(order.market)
+                break
+            except Exception as e:
+                logger.warning(f"[{order.symbol}] Positions not read: {e!r}")
+                await asyncio.sleep(pause)
+        else:
+            logger.error(
+                f"[{order.symbol}] Cannot tell whether order {order.order_id} "
+                f"was counted at the start; applying its fill"
+            )
+            return delta
+        at_broker = sum(p.quantity for p in positions if p.symbol == order.symbol)
+        missing = at_broker - held if order.side.value == "buy" else held - at_broker
+        return max(0, min(delta, missing))
+
+    async def _stage_only(self, order, complete: bool) -> None:
+        """The shares are counted; the ladder rung they used up is not."""
+        from src.bot.position_state import mark_stage_used
+
+        for strategy in self._strategies:
+            if order.symbol in strategy.symbols:
+                mark_stage_used(
+                    strategy, order.symbol, order.side.value,
+                    getattr(order, "metadata", None) or {}, complete,
+                )
+                if self.on_position_changed is not None:
+                    try:
+                        await self.on_position_changed(strategy, order.symbol)
+                    except Exception as e:
+                        logger.warning(f"[{order.symbol}] Could not persist state: {e}")
 
     async def _emit_signal(self, signal: Signal, strategy_name: str) -> None:
         """Emit signal event"""

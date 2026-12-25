@@ -165,3 +165,34 @@ def test_migration_adds_ohlc_columns_to_existing_table(tmp_path):
 
     assert {"open", "high", "low"} <= _run(run())
 
+
+
+def test_a_fold_cut_short_is_not_replaced_by_what_was_left(storage, monkeypatch):
+    """Stopped between two delete batches, the next run folded the remaining
+    ticks as if they were the whole day: 100/130/80 became 105/106/104."""
+    day = (NOW - timedelta(days=35)).date()
+
+    async def run():
+        async with storage.async_session() as session:
+            for i, price in enumerate([100, 130, 80, 105, 104, 106]):
+                session.add(PriceRSIModel(
+                    symbol="AAA", market=Market.NASDAQ, price=Decimal(price),
+                    rsi=Decimal(40), timestamp=datetime.combine(day, time(10, i)),
+                ))
+            await session.commit()
+        whole = retention._delete_ids
+
+        async def half(storage, model, ids):
+            await whole(storage, model, ids[:3])
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(retention, "_delete_ids", half)
+        with pytest.raises(asyncio.CancelledError):
+            await retention.prune_ticks(storage, 30, now=NOW)
+        monkeypatch.setattr(retention, "_delete_ids", whole)
+        assert await retention.prune_ticks(storage, 30, now=NOW) == 3
+        async with storage.async_session() as session:
+            return await session.get(DailyCloseRSIModel, ("AAA", day))
+
+    row = _run(run())
+    assert (row.open, row.high, row.low, row.close) == (100, 130, 80, 106)

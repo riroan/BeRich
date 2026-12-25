@@ -57,6 +57,36 @@ def is_us_early_close(d: date) -> bool:
         return False
 
 
+def settled_bars(bars: list, now: datetime | None = None) -> list:
+    """Daily bars without one whose session has not closed yet.
+
+    KIS lists today's bar while it is still forming. Loaded as a closed day,
+    with the live price put on top of it, a bot restarted during the session
+    measured an RSI half a point to a point off until the close.
+    ``now`` is Korean time, as the bot's clock is.
+    """
+    now = now or datetime.now()
+    new_york = now.replace(tzinfo=ZoneInfo("Asia/Seoul")).astimezone(
+        ZoneInfo("America/New_York"),
+    )
+
+    def closed(bar) -> bool:
+        stamp = getattr(bar, "timestamp", None)
+        if not isinstance(stamp, datetime):
+            return True
+        day = stamp.date()
+        if getattr(getattr(bar, "market", None), "value", "") == "krx":
+            clock, closes = now, time(15, 30)
+        else:
+            clock = new_york
+            closes = time(13 if is_us_early_close(day) else 16)
+        return day < clock.date() or (
+            day == clock.date() and clock.time().replace(tzinfo=None) >= closes
+        )
+
+    return [bar for bar in bars if closed(bar)]
+
+
 class Session(Enum):
     """US trading session (24h coverage), classified in KST."""
     DAY_MARKET = "day_market"  # KIS 주간거래 (US overnight)

@@ -9,6 +9,7 @@ Kubernetes reschedule included):
   the loss ladder after cooldown_days);
 - the notifier's repeat-suppression for failure alerts;
 - the order manager's buy backoff after an insufficient-funds rejection;
+- orders the broker gave no answer for;
 - the ladder state of symbols that are switched off while still held;
 - what the daily risk limits have counted so far today;
 - the dashboard's activity feed;
@@ -26,12 +27,14 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from src.bot.position_state import (
     apply_position_record, state_from_json, state_to_json,
 )
 from src.core import decisions
+from src.core.types import Market, Order, OrderSide, OrderType
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,7 @@ class RuntimeStateMixin:
     strategy_engine: Any
     notifier: Any
     order_manager: Any
+    broker: Any
     risk_manager: Any
     _parked_symbol_state: dict
     _running: bool
@@ -193,12 +197,66 @@ class RuntimeStateMixin:
             "alert_throttle": throttle,
             "buy_backoff": backoff,
             "decisions": decisions.export(),
+            **self._collect_unanswered(),
             "parked_positions": {
                 symbol: state_to_json(state)
                 for symbol, state in _dict_attr(self, "_parked_symbol_state").items()
             },
             **self._collect_risk_day(),
         }
+
+    def _collect_unanswered(self) -> dict:
+        """Orders KIS has not answered for. Forgotten, one that had arrived
+        after all was sent a second time by the next process."""
+        export = getattr(getattr(self, "order_manager", None), "export_unanswered", None)
+        orders = export() if callable(export) else None
+        return {"unanswered_orders": orders} if isinstance(orders, list) and orders else {}
+
+    async def take_over_unanswered_orders(self) -> None:
+        """Look for the previous process's unanswered orders at the broker.
+
+        Before the open orders are reconciled: one that is found is saved
+        and goes through that like any other. One that is not is waited for
+        a little longer, as it would have been without the restart.
+        """
+        finder = getattr(self.broker, "find_submitted_order", None)
+        if not self.storage or not self.order_manager or not callable(finder):
+            return
+        try:
+            saved = json.loads(
+                await self.storage.get_bot_state(RUNTIME_STATE_KEY) or "{}",
+            ).get("unanswered_orders") or []
+            known = tuple(o.order_id for o in await self.storage.get_open_orders())
+        except Exception as e:
+            logger.warning(f"Unanswered orders not read: {e!r}")
+            return
+        for entry in saved:
+            try:
+                order = Order(
+                    symbol=entry["symbol"], market=Market(entry["market"]),
+                    side=OrderSide(entry["side"]),
+                    order_type=OrderType(entry["order_type"]),
+                    quantity=int(entry["quantity"]),
+                    price=Decimal(entry["price"]) if entry.get("price") else None,
+                    created_at=datetime.fromisoformat(entry["created_at"]),
+                    metadata=entry.get("metadata") or {},
+                )
+            except (KeyError, TypeError, ValueError, ArithmeticError) as e:
+                logger.warning(f"Unanswered order not restored: {e!r}")
+                continue
+            if datetime.now() - order.created_at > timedelta(hours=20):
+                continue    # a day order: it is gone, whatever became of it
+            try:
+                found = await finder(order, known, order.created_at)
+            except Exception as e:
+                logger.warning(f"[{order.symbol}] Order lookup failed: {e!r}")
+                found = None
+            if found:
+                await self.storage.save_order(order)
+            else:
+                # If it turns up later, the positions may already hold it
+                order.baseline_unknown = True
+                self.order_manager.hold_unanswered(order, entry.get("meta") or {})
 
     def _collect_risk_day(self) -> dict:
         export = getattr(getattr(self, "risk_manager", None), "export_day", None)

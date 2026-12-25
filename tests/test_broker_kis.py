@@ -133,6 +133,7 @@ class TestReconcileOpenOrders:
     @pytest.mark.asyncio
     async def test_failed_query_still_tracks_the_order(self):
         broker = _make_broker(hts_id="")
+        broker.ASK_AGAIN_PAUSES = ()
         broker._query_overseas_fill = AsyncMock(side_effect=TimeoutError("kis"))
         order = _open_order("O5")
 
@@ -614,8 +615,7 @@ class TestOverseasQuoteEXCD:
 
 
 class TestPollDateWindow:
-    """Regression: the poll window must start at the order's creation
-    date. With a today-only window, an order left open across a date
+    """Regression: the poll window must reach back to the order. With a today-only window, an order left open across a date
     rollover was invisible to inquire-ccnl forever and stayed SUBMITTED
     (production: XLI order stuck for 10 days)."""
 
@@ -628,7 +628,9 @@ class TestPollDateWindow:
         broker._auth.get_headers = MagicMock(return_value={})
 
     @pytest.mark.asyncio
-    async def test_window_starts_at_order_creation_date(self):
+    async def test_window_starts_the_day_before_the_order(self):
+        """KIS dates an order by New York: one placed after midnight in
+        Korea is on the day before, and was not found from its Korean date."""
         broker = _make_broker(hts_id="")
         captured = {}
         self._capture_params(broker, captured)
@@ -638,14 +640,14 @@ class TestPollDateWindow:
         await broker._query_overseas_fill(order)
 
         assert captured["params"]["ORD_STRT_DT"] == (
-            order.created_at.strftime("%Y%m%d")
+            (order.created_at - timedelta(days=1)).strftime("%Y%m%d")
         )
         assert captured["params"]["ORD_END_DT"] == (
             datetime.now().strftime("%Y%m%d")
         )
 
     @pytest.mark.asyncio
-    async def test_window_is_today_for_fresh_order(self):
+    async def test_window_covers_yesterday_for_a_fresh_order(self):
         broker = _make_broker(hts_id="")
         captured = {}
         self._capture_params(broker, captured)
@@ -653,9 +655,9 @@ class TestPollDateWindow:
 
         await broker._query_overseas_fill(order)
 
-        today = datetime.now().strftime("%Y%m%d")
-        assert captured["params"]["ORD_STRT_DT"] == today
-        assert captured["params"]["ORD_END_DT"] == today
+        now = datetime.now()
+        assert captured["params"]["ORD_STRT_DT"] == (now - timedelta(days=1)).strftime("%Y%m%d")
+        assert captured["params"]["ORD_END_DT"] == now.strftime("%Y%m%d")
 
 
 class TestExpiredOrderTerminalPath:

@@ -2,6 +2,7 @@ from typing import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 import asyncio
+import json
 import logging
 
 from src.core.types import (
@@ -20,7 +21,7 @@ from src.core.events import EventBus, Event, EventType
 from src.core.exceptions import OrderOutcomeUnknown
 from src.broker.base import Broker
 from src.risk.manager import RiskManager
-from src.data.storage import Storage
+from src.data.storage import Storage, _metadata_json
 from src.utils.notifier import DiscordNotifier
 from src.utils.scheduler import daytime_tag
 from src.web.app import get_dashboard_state
@@ -806,6 +807,31 @@ class OrderManager:
             )
         )
 
+    def export_unanswered(self) -> list[dict]:
+        """Orders still waiting for an answer, for the next process."""
+        return [
+            {
+                "symbol": order.symbol, "market": order.market.value,
+                "side": order.side.value, "order_type": order.order_type.value,
+                "quantity": order.quantity,
+                "price": str(order.price) if order.price else None,
+                "created_at": order.created_at.isoformat(timespec="seconds"),
+                "metadata": json.loads(_metadata_json(order.metadata) or "{}"),
+                "meta": json.loads(_metadata_json(pending["meta"]) or "{}"),
+            }
+            for pending in self._unconfirmed.values()
+            for order in (pending["order"],)
+        ]
+
+    def hold_unanswered(self, order: Order, meta: dict) -> None:
+        """Keep looking for an order a previous process sent unanswered."""
+        side_key = "buy" if order.side == OrderSide.BUY else "sell"
+        now = datetime.now()
+        self._unconfirmed[(order.symbol, side_key)] = {
+            "order": order, "meta": meta, "since": now, "checked": now,
+            "placed_at": order.created_at,
+        }
+
     async def _awaiting_confirmation(self, key: tuple[str, str]) -> bool:
         """Whether an unanswered order still blocks this (symbol, side)."""
         if key not in self._unconfirmed:
@@ -828,7 +854,9 @@ class OrderManager:
             if callable(finder) and now - pending["checked"] >= UNCONFIRMED_RECHECK:
                 pending["checked"] = now
                 try:
-                    order_id = await finder(order)
+                    # placed_at: only for one from before a restart
+                    at = pending.get("placed_at")
+                    order_id = await (finder(order, placed_at=at) if at else finder(order))
                 except Exception as e:
                     logger.warning(f"[{order.symbol}] Order lookup failed: {e!r}")
                     # Not knowing is not "absent": the hold starts over

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_EVEN
 from zoneinfo import ZoneInfo
 import logging
+import time
 
 from src.core.types import (
     Market,
@@ -38,6 +39,7 @@ _KIS_DAYTIME_SELL_TR = "TTTS6037U"
 _KIS_DAYTIME_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/daytime-order-rvsecncl"
 _KIS_DAYTIME_CANCEL_TR = "TTTS6038U"
 _KIS_REGULAR_CANCEL_ENDPOINT = "/uapi/overseas-stock/v1/trading/order-rvsecncl"
+_MAX_ORDER_PAGES = 10
 # An order has to be this old before "no open quantity" is believed
 _DEAD_ORDER_MIN_AGE = timedelta(seconds=60)
 _HTTP_TIMEOUT = aiohttp.ClientTimeout(total=20, connect=8)
@@ -48,6 +50,15 @@ _NEVER_SENT = tuple(
         getattr(aiohttp, "ConnectionTimeoutError", None),
     ) if cls is not None
 )
+# KIS's gateway could not pass a request on or bring the answer back; the
+# order may have got through all the same ("GW/OPS 라우팅 중 오류")
+_GATEWAY_LOST = frozenset({"EGW00202", "EGW00203"})
+
+
+class _UnusableAnswer(Exception):
+    """KIS answered an order request without saying what became of it."""
+
+
 # How recent an order has to be to be the one that just went unanswered
 _UNANSWERED_ORDER_WINDOW = timedelta(minutes=10)
 
@@ -79,6 +90,17 @@ def _placed_just_now(row: dict, now: datetime | None = None) -> bool:
         if min(gap, 86400 - gap) <= window:
             return True
     return False
+
+
+def _token_refused(error: BrokerError) -> bool:
+    """KIS turned the access token down: expired (EGW00123) or no longer
+    valid (EGW00121 "유효하지 않은 token", after a login elsewhere). Only the
+    first was recognised, and with the second nothing worked — stop losses
+    included — until the token's own 24 hours ran out."""
+    if getattr(error, "code", None) in ("EGW00121", "EGW00123"):
+        return True
+    text = str(error)
+    return "만료" in text or ("유효하지 않은" in text and "token" in text.lower())
 
 
 def _format_overseas_price(price: Decimal | None) -> str:
@@ -598,7 +620,7 @@ class KISBroker:
         )
         try:
             return await self._retry_on_token_expiry(submit, order)
-        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+        except (asyncio.TimeoutError, aiohttp.ClientError, _UnusableAnswer) as e:
             if isinstance(e, _NEVER_SENT):
                 raise  # no connection was made: KIS has not seen the order
             # Sent, but the answer did not arrive. KIS may well have taken
@@ -620,12 +642,14 @@ class KISBroker:
 
     async def find_submitted_order(
         self, order: Order, known_ids: tuple = (),
+        placed_at: datetime | None = None,
     ) -> str | None:
         """Find, at KIS, the order whose submission got no answer.
 
         A match is an order this process does not know yet, for the same
         symbol, side, quantity and limit price, placed within the last few
-        minutes. When found it is taken over — given its number, tracked,
+        minutes — or around ``placed_at``, for one from before a restart.
+        When found it is taken over — given its number, tracked,
         announced as submitted — and the number is returned.
         """
         if order.market == Market.KRX or not order.price or self._session is None:
@@ -651,7 +675,7 @@ class KISBroker:
                 continue
             if quantity != order.quantity or (price and price != limit):
                 continue
-            if not _placed_just_now(row):
+            if not _placed_just_now(row, placed_at):
                 continue
             order.order_id = odno
             order.status = OrderStatus.SUBMITTED
@@ -665,7 +689,19 @@ class KISBroker:
         return None
 
     async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
-        """Yesterday's and today's orders for one symbol (inquire-ccnl)."""
+        """Yesterday's and today's orders for one symbol."""
+        return await self._order_rows(
+            symbol, market, datetime.now() - timedelta(days=1),
+        )
+
+    async def _order_rows(
+        self, symbol: str, market: Market, since: datetime, order_id: str = "",
+    ) -> list[dict]:
+        """KIS's rows for one symbol's orders since a day (inquire-ccnl).
+
+        The answer comes in pages, and KIS does not search by order number:
+        the row wanted can be on any of them.
+        """
         assert self._session is not None
         tr_id = "VTTS3035R" if self.paper_trading else "TTTS3035R"
         exchange_map = {
@@ -673,32 +709,77 @@ class KISBroker:
             Market.NASDAQ: "NASD",
             Market.AMEX: "AMEX",
         }
-        now = datetime.now()
         params = {
             "CANO": self._auth.account_no[:8],
             "ACNT_PRDT_CD": self._auth.account_no[9:],
             "PDNO": symbol,
-            # The order date is the exchange's, which can be a day behind
-            "ORD_STRT_DT": (now - timedelta(days=1)).strftime("%Y%m%d"),
-            "ORD_END_DT": now.strftime("%Y%m%d"),
+            "ORD_STRT_DT": since.strftime("%Y%m%d"),
+            "ORD_END_DT": datetime.now().strftime("%Y%m%d"),
             "SLL_BUY_DVSN": "00",
             "CCLD_NCCS_DVSN": "00",
             "OVRS_EXCG_CD": exchange_map.get(market, "NASD"),
             "SORT_SQN": "DS",
             "ORD_DT": "",
             "ORD_GNO_BRNO": "",
-            "ODNO": "",
+            "ODNO": order_id,
             "CTX_AREA_FK200": "",
             "CTX_AREA_NK200": "",
         }
-        async with self._session.get(
-            f"{self.base_url}/uapi/overseas-stock/v1/trading/inquire-ccnl",
-            headers=self._auth.get_headers(tr_id), params=params,
-        ) as resp:
+        rows: list[dict] = []
+        headers = self._auth.get_headers(tr_id)
+        for _ in range(_MAX_ORDER_PAGES):
+            async with self._session.get(
+                f"{self.base_url}/uapi/overseas-stock/v1/trading/inquire-ccnl",
+                headers=headers, params=params,
+            ) as resp:
+                data = await resp.json()
+                more = getattr(resp, "headers", None) or {}
+                more = more.get("tr_cont")
+            if data.get("rt_cd") != "0":
+                raise BrokerError(
+                    f"inquire-ccnl rt_cd={data.get('rt_cd')} "
+                    f"msg={data.get('msg1')}"
+                )
+            rows += [r for r in (data.get("output") or []) if isinstance(r, dict)]
+            if more not in ("F", "M"):
+                break
+            headers = {**headers, "tr_cont": "N"}
+            params = {
+                **params,
+                "CTX_AREA_FK200": str(data.get("ctx_area_fk200") or ""),
+                "CTX_AREA_NK200": str(data.get("ctx_area_nk200") or ""),
+            }
+        return rows
+
+    @staticmethod
+    async def _order_number(resp, order: Order, what: str) -> str:
+        """The order number in KIS's answer to an order request.
+
+        Raises OrderError when KIS says no, and _UnusableAnswer when the
+        answer does not say either way: an empty or cut-off body, "accepted"
+        without a number, or a gateway that lost the request on its way in.
+        Those passed for refusals, and the same order went out again a
+        minute later although KIS had taken the first.
+        """
+        try:
             data = await resp.json()
-        if data.get("rt_cd") != "0":
-            raise BrokerError(f"inquire-ccnl failed: {data.get('msg1')}")
-        return [row for row in (data.get("output") or []) if isinstance(row, dict)]
+        except ValueError as e:     # not JSON, or only part of it
+            raise _UnusableAnswer(f"unreadable: {e}") from e
+        if not isinstance(data, dict):
+            raise _UnusableAnswer(f"no content: {data!r}")
+
+        result = str(data.get("rt_cd") or "").strip()
+        code = data.get("msg_cd")
+        if result == "0":
+            output = data.get("output")
+            number = output.get("ODNO") if isinstance(output, dict) else None
+            if not number:
+                raise _UnusableAnswer("accepted, but without an order number")
+            return str(number)
+        if not result or code in _GATEWAY_LOST:
+            raise _UnusableAnswer(f"{code}: {data.get('msg1')}")
+        order.status = OrderStatus.REJECTED
+        raise OrderError(f"{what} rejected: {data.get('msg1')}", code=code)
 
     async def _submit_domestic_order(self, order: Order) -> str:
         """Submit domestic stock order"""
@@ -722,23 +803,15 @@ class KISBroker:
         async with self._session.post(
             f"{self.base_url}{endpoint}", headers=headers, json=body
         ) as resp:
-            data = await resp.json()
+            order_id = await self._order_number(resp, order, "Order")
 
-            if data.get("rt_cd") == "0":
-                order_id = data["output"]["ODNO"]
-                order.order_id = order_id
-                order.status = OrderStatus.SUBMITTED
-                self._orders[order_id] = order
+        order.order_id = order_id
+        order.status = OrderStatus.SUBMITTED
+        self._orders[order_id] = order
 
-                await self._emit_order_event(order)
-                logger.info(f"Order submitted: {order_id} {order.side.value} {order.symbol}")
-                return order_id
-            else:
-                order.status = OrderStatus.REJECTED
-                raise OrderError(
-                    f"Order rejected: {data.get('msg1')}",
-                    code=data.get("msg_cd"),
-                )
+        await self._emit_order_event(order)
+        logger.info(f"Order submitted: {order_id} {order.side.value} {order.symbol}")
+        return order_id
 
     async def _submit_overseas_order(self, order: Order) -> str:
         """Submit overseas US order (pre / regular / after sessions).
@@ -790,23 +863,15 @@ class KISBroker:
         async with self._session.post(
             f"{self.base_url}{endpoint}", headers=headers, json=body
         ) as resp:
-            data = await resp.json()
+            order_id = await self._order_number(resp, order, "Overseas order")
 
-            if data.get("rt_cd") == "0":
-                order_id = data["output"]["ODNO"]
-                order.order_id = order_id
-                order.status = OrderStatus.SUBMITTED
-                self._orders[order_id] = order
+        order.order_id = order_id
+        order.status = OrderStatus.SUBMITTED
+        self._orders[order_id] = order
 
-                await self._emit_order_event(order)
-                logger.info(f"Overseas order submitted: {order_id}")
-                return order_id
-            else:
-                order.status = OrderStatus.REJECTED
-                raise OrderError(
-                    f"Overseas order rejected: {data.get('msg1')}",
-                    code=data.get("msg_cd"),
-                )
+        await self._emit_order_event(order)
+        logger.info(f"Overseas order submitted: {order_id}")
+        return order_id
 
     async def _submit_overseas_day_order(self, order: Order) -> str:
         """Submit a US daytime (주간거래) order.
@@ -857,24 +922,16 @@ class KISBroker:
             f"{self.base_url}{_KIS_DAYTIME_ORDER_ENDPOINT}",
             headers=headers, json=body,
         ) as resp:
-            data = await resp.json()
+            order_id = await self._order_number(resp, order, "Daytime order")
 
-            if data.get("rt_cd") == "0":
-                order_id = data["output"]["ODNO"]
-                order.order_id = order_id
-                order.status = OrderStatus.SUBMITTED
-                self._orders[order_id] = order
-                self._daytime_order_ids.add(order_id)
+        order.order_id = order_id
+        order.status = OrderStatus.SUBMITTED
+        self._orders[order_id] = order
+        self._daytime_order_ids.add(order_id)
 
-                await self._emit_order_event(order)
-                logger.info(f"Daytime order submitted: {order_id}")
-                return order_id
-            else:
-                order.status = OrderStatus.REJECTED
-                raise OrderError(
-                    f"Daytime order rejected: {data.get('msg1')}",
-                    code=data.get("msg_cd"),
-                )
+        await self._emit_order_event(order)
+        logger.info(f"Daytime order submitted: {order_id}")
+        return order_id
 
     # Fee allowance on top of the limit price when checking a buy against
     # cash (KIS online US fee is 0.25%; a little more covers rounding)
@@ -1088,16 +1145,16 @@ class KISBroker:
     # ==================== Market Data ====================
 
     async def _retry_on_token_expiry(self, func, *args, **kwargs):
-        """Retry API call once if token expired"""
+        """Log in again and repeat the call once when KIS refuses the token."""
+        token = self._auth.access_token
         try:
             return await func(*args, **kwargs)
         except BrokerError as e:
-            if "만료" in str(e):
-                logger.info("Token expired, re-authenticating...")
-                self._auth.invalidate()
-                await self._auth.ensure_authenticated(self._session)
-                return await func(*args, **kwargs)
-            raise
+            if not _token_refused(e):
+                raise
+            logger.info(f"Token refused, logging in again: {e}")
+            await self._auth.renew(self._session, token)
+            return await func(*args, **kwargs)
 
     async def get_current_price(self, symbol: str, market: Market = Market.KRX) -> Decimal:
         """Get current price for a symbol"""
@@ -1298,16 +1355,17 @@ class KISBroker:
     async def _execution_listener(self) -> None:
         """Supervisor: hold WS connection open, dispatch execution notices.
 
-        Auto-reconnects with exponential backoff (1s → 60s cap). On every
-        successful subscribe the backoff resets. Cancelled cleanly via
-        ``disconnect()``.
+        Auto-reconnects with exponential backoff (1s → 60s cap). The backoff
+        resets after a connection that held: resetting it when the subscribe
+        request went out meant a second-by-second retry against a server
+        that hangs up right after. Cancelled cleanly via ``disconnect()``.
         """
         backoff = 1.0
         while not self._stopping:
+            started = time.monotonic()
             try:
                 await self._websocket.connect(self._session)
                 await self._websocket.subscribe_executions(self._hts_id)
-                backoff = 1.0
                 async for notice in self._websocket.receive_executions():
                     try:
                         await self._apply_execution_notice(notice)
@@ -1318,6 +1376,8 @@ class KISBroker:
             except asyncio.CancelledError:
                 break
             except Exception as e:
+                if time.monotonic() - started >= 60:
+                    backoff = 1.0
                 logger.warning(
                     f"Execution WS listener error: {e!r} "
                     f"(retry in {backoff:.0f}s)",
@@ -1583,6 +1643,19 @@ class KISBroker:
             )
             await self._emit_order_event(order)
 
+    ASK_AGAIN_PAUSES = (1, 2, 4)
+
+    async def _ask_again(self, query, *args):
+        """A query worth a few tries: one failed answer at the start must
+        not decide what the bot believes it holds."""
+        for pause in self.ASK_AGAIN_PAUSES:
+            try:
+                return await query(*args)
+            except Exception as e:
+                logger.warning(f"{e!r}; asking again in {pause}s")
+                await asyncio.sleep(pause)
+        return await query(*args)
+
     async def reconcile_open_orders(
         self, orders: list[Order],
     ) -> list[Order]:
@@ -1602,7 +1675,7 @@ class KISBroker:
             if order.market == Market.KRX:
                 continue  # domestic polling not implemented
             try:
-                if await self._query_overseas_fill(order):
+                if await self._ask_again(self._query_overseas_fill, order):
                     changed.append(order)
                 elif self._is_expired(order):
                     # Dead at KIS (day orders never survive 24h): mark
@@ -1614,6 +1687,8 @@ class KISBroker:
                 logger.warning(
                     f"Reconcile failed for {order.order_id}: {e!r}",
                 )
+                # The positions read next may or may not hold its fills
+                order.baseline_unknown = True
             # Every order that is still open is tracked from here on,
             # whatever the query said. Two kinds used to be left out — one
             # that had partly filled while the bot was down, and one whose
@@ -1639,12 +1714,12 @@ class KISBroker:
         in place and returns True iff the order advanced. Pure query —
         emits no event, so it is safe to call during startup
         reconciliation as well as from the live poller.
+
+        Raises when KIS does not answer or refuses. That is not "nothing
+        new": taken for it, an order past its day was written off with
+        fills nobody had asked about.
         """
-        try:
-            row = await self._overseas_order_row(order)
-        except BrokerError as e:
-            logger.warning(str(e))
-            return False
+        row = await self._overseas_order_row(order)
         if row is None:
             logger.debug(
                 f"Order {order.order_id} not in inquire-ccnl response",
@@ -1672,54 +1747,17 @@ class KISBroker:
     async def _overseas_order_row(self, order: Order) -> dict | None:
         """KIS's row for one order (overseas inquire-ccnl), None when the
         answer does not list it. Raises BrokerError when KIS refuses."""
-        tr_id = "VTTS3035R" if self.paper_trading else "TTTS3035R"
-        endpoint = "/uapi/overseas-stock/v1/trading/inquire-ccnl"
-        headers = self._auth.get_headers(tr_id)
-
-        exchange_map = {
-            Market.NYSE: "NYSE",
-            Market.NASDAQ: "NASD",
-            Market.AMEX: "AMEX",
-        }
-        today = datetime.now().strftime("%Y%m%d")
-        # Window starts at the order's creation date, not today: an order
-        # left open across a date rollover (bot restart, overnight gap)
-        # would otherwise never be matched again and stay SUBMITTED
-        # forever, holding the in-flight guard for its symbol.
-        start_dt = (
-            order.created_at.strftime("%Y%m%d")
-            if order.created_at else today
+        # From the day before the order: its date at KIS is New York's, and
+        # one placed after midnight in Korea is still on the day before. With
+        # the Korean date such an order was never found, and its fills never
+        # reached the strategy unless a live notice brought them.
+        since = (order.created_at or datetime.now()) - timedelta(days=1)
+        rows = await self._order_rows(
+            order.symbol, order.market, since, order.order_id or "",
         )
-
-        params = {
-            "CANO": self._auth.account_no[:8],
-            "ACNT_PRDT_CD": self._auth.account_no[9:],
-            "PDNO": order.symbol,
-            "ORD_STRT_DT": start_dt,
-            "ORD_END_DT": today,
-            "SLL_BUY_DVSN": "00",
-            "CCLD_NCCS_DVSN": "00",
-            "OVRS_EXCG_CD": exchange_map.get(order.market, "NASD"),
-            "SORT_SQN": "DS",
-            "ORD_DT": "",
-            "ORD_GNO_BRNO": "",
-            "ODNO": order.order_id or "",
-            "CTX_AREA_FK200": "",
-            "CTX_AREA_NK200": "",
-        }
-
-        async with self._session.get(
-            f"{self.base_url}{endpoint}",
-            headers=headers, params=params,
-        ) as resp:
-            data = await resp.json()
-
-        if data.get("rt_cd") != "0":
-            raise BrokerError(
-                f"inquire-ccnl rt_cd={data.get('rt_cd')} "
-                f"msg={data.get('msg1')}"
-            )
-        for row in data.get("output", []) or []:
-            if _canon_odno(row.get("odno")) == _canon_odno(order.order_id):
-                return row
-        return None
+        same = [
+            row for row in rows
+            if _canon_odno(row.get("odno")) == _canon_odno(order.order_id)
+        ]
+        # A number can come back on another day: the newest row is this one
+        return max(same, key=lambda r: str(r.get("ord_dt") or ""), default=None)

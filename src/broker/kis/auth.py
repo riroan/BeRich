@@ -1,3 +1,4 @@
+import asyncio
 import aiohttp
 from datetime import datetime, timedelta
 import logging
@@ -8,6 +9,9 @@ logger = logging.getLogger(__name__)
 # key kept for the life of the process would then be refused on the first
 # reconnect after that, and every one following it.
 WEBSOCKET_KEY_TTL = timedelta(hours=6)
+
+# KIS issues one access token a minute
+TOKEN_MIN_AGE = timedelta(seconds=60)
 
 
 class KISAuth:
@@ -29,6 +33,14 @@ class KISAuth:
         self._token_expires_at: datetime | None = None
         self._websocket_key: str | None = None
         self._websocket_key_at: datetime | None = None
+        # KIS gives out one token a minute: two tasks that both find it
+        # expired must not both ask, the second would be refused
+        self._login_lock = asyncio.Lock()
+        self._login_at: datetime | None = None
+
+    @property
+    def access_token(self) -> str | None:
+        return self._access_token
 
     @property
     def is_authenticated(self) -> bool:
@@ -56,6 +68,7 @@ class KISAuth:
 
             data = await resp.json()
             self._access_token = data["access_token"]
+            self._login_at = datetime.now()
             expires_in = int(data.get("expires_in", 86400))
             self._token_expires_at = datetime.now() + timedelta(seconds=expires_in - 60)
 
@@ -90,7 +103,26 @@ class KISAuth:
 
     async def ensure_authenticated(self, session: aiohttp.ClientSession) -> None:
         """Ensure valid authentication, refresh if needed"""
-        if not self.is_authenticated:
+        if self.is_authenticated:
+            return
+        async with self._login_lock:
+            if not self.is_authenticated:
+                await self.authenticate(session)
+
+    async def renew(
+        self, session: aiohttp.ClientSession, refused: str | None,
+    ) -> None:
+        """Replace a token KIS turned down, unless another task already has,
+        or the last login is less than a minute old (KIS would refuse)."""
+        async with self._login_lock:
+            if self._access_token is not None and self._access_token != refused:
+                return
+            if (
+                self._access_token is not None and self._login_at is not None
+                and datetime.now() - self._login_at < TOKEN_MIN_AGE
+            ):
+                return
+            self.invalidate()
             await self.authenticate(session)
 
     def invalidate(self) -> None:
