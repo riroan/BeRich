@@ -223,11 +223,15 @@ class RuntimeStateMixin:
         of the saved state: the daily bars are loaded before that."""
         if not self.storage:
             return
-        try:
-            saved = json.loads(await self.storage.get_bot_state(RUNTIME_STATE_KEY) or "{}")
-            self.restore_price_guard(saved.get("price_guard"))  # type: ignore[attr-defined]
-        except Exception as e:
-            logger.warning(f"Price guard state not read: {e!r}")
+        for pause in self.READ_PAUSES:
+            try:
+                raw = await self.storage.get_bot_state(RUNTIME_STATE_KEY)
+                saved = json.loads(raw or "{}")
+                self.restore_price_guard(saved.get("price_guard"))  # type: ignore[attr-defined]
+                return
+            except Exception as e:
+                logger.warning(f"Price guard state not read: {e!r}")
+                await asyncio.sleep(pause)
 
     async def take_over_unanswered_orders(self) -> None:
         """Look for the previous process's unanswered orders at the broker.
@@ -404,7 +408,7 @@ class RuntimeStateMixin:
         await self.load_trading_pause()
         return await self._read_runtime_state()
 
-    READ_PAUSES = (1, 3, 0)
+    READ_PAUSES = (1, 3, 0)     # seconds after each failed read
 
     async def _read_runtime_state(self) -> bool:
         for pause in self.READ_PAUSES:

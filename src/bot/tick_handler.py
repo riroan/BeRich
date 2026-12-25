@@ -184,7 +184,8 @@ class TickHandlerMixin:
                         self.dashboard.rsi_values.pop(symbol, None)
                         self.dashboard.rsi_prices.pop(symbol, None)
                         self.dashboard.rsi_bases.pop(symbol, None)
-                        self.forget_price(symbol)
+                        if not any(symbol in on for on in symbols_by_strategy.values()):
+                            self.forget_price(symbol)   # off, not moved
 
                     for symbol in added:
                         if apply_position_record(
