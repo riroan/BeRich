@@ -139,10 +139,11 @@ def _exact(ratio: float) -> float:
     return ratio
 
 
-def _explains(ratio: float, moved: float) -> bool:
+def _explains(ratio: float, moved: float, known: bool = False) -> bool:
     """Whether a split KIS shows is behind a price that moved by ``moved``.
-    The stock can have risen or fallen by a good deal on top of it."""
-    return (ratio > 1) == (moved > 1) and _near(ratio, moved, SPLIT_AND_MOVE)
+    The stock can have risen or fallen by a good deal on top of it, and by
+    any amount once the split is ``known`` and only its balance is late."""
+    return (ratio > 1) == (moved > 1) and (known or _near(ratio, moved, SPLIT_AND_MOVE))
 
 
 def _wait_for(ratio: float) -> timedelta:
@@ -383,7 +384,9 @@ class PriceGuardMixin:
             for b in bars
         ]
 
-    def _note_split(self, symbol: str, bars: list, seen: _Seen, ratio: float, day: date) -> None:
+    def _note_split(
+        self, symbol: str, bars: list, seen: _Seen, ratio: float, day: date, price: float,
+    ) -> None:
         """Remember a split KIS's bars do not have yet. Its first day is the
         one whose close is off by the ratio. Without one yet it is ``day``,
         when its first price came."""
@@ -397,6 +400,8 @@ class PriceGuardMixin:
                 break
             before = (at, close)
         else:
+            if before and _closer(before[1], price, seen.price):
+                return          # KIS has done it already
             if before:
                 day = max(day, before[0] + timedelta(days=1))
         if before:
@@ -443,10 +448,12 @@ class PriceGuardMixin:
 
         # The longest any price since asks for: a split that then moves by
         # another 12% is still one
-        wait = _wait_for(price / seen.price)
-        if wait == WAIT_SPLIT and not holding[0]:
+        jump.wait = max(jump.wait, _wait_for(price / seen.price))
+        wait = jump.wait
+        if jump.split:
+            wait = WAIT_PRICE       # never for ever, whatever KIS says
+        elif wait == WAIT_SPLIT and not holding[0]:
             wait = WAIT_FLAT
-        jump.wait = max(jump.wait, wait)
 
         if jump.asked is None or now - jump.asked >= ASK_AGAIN:
             jump.asked = now
@@ -456,9 +463,9 @@ class PriceGuardMixin:
             except Exception as e:
                 logger.warning(f"[{symbol}] Could not check for a split: {e!r}")
 
-        if not jump.split and (trading or now - jump.since >= jump.wait):
+        if (trading and not jump.split) or now - jump.since >= wait:
             logger.warning(f"[{symbol}] {seen.price:g} → {price:g} is a real move: trading on")
-            del jumps[symbol]
+            jumps.pop(symbol, None)
             self._show_hold(symbol, False)
             guard["seen"][symbol] = _Seen(
                 price, today, night, MOVES, *holding, bar=_past_day(frame) or seen.bar,
@@ -499,6 +506,8 @@ class PriceGuardMixin:
         ratio = split_ratio_of(seen.held, seen.basis, holding[0], holding[1] or 0) or (
             _scale_change(seen.bar, _closes(frame))
         )
+        if ratio and seen.bar and _closer(price, seen.bar[1] / ratio, seen.bar[1]):
+            ratio = None    # the price did follow, by less than a jump (3:2, up 16%)
         since = seen.ahead or now
         if ratio and not (real and _explains(ratio, real[1])) and now - since < WAIT_PRICE:
             self._note_held(symbol, "KIS에는 분할됐고 시세는 아직이라 매매 보류")
@@ -561,10 +570,13 @@ class PriceGuardMixin:
         ))
         if not bars:
             raise ValueError("no daily bars")
+        # On the scale the noted day is on, if a split before this one is
+        # not in them yet
+        bars = self.split_adjusted(symbol, bars)
         by_bars = _scale_change(
             seen.bar, [(b.timestamp.date(), float(b.close)) for b in bars],
         )
-        if by_bars and not _explains(by_bars, moved):
+        if by_bars and not _explains(by_bars, moved, jump.split):
             by_bars = None
         jump.split = jump.split or by_bars is not None
 
@@ -586,7 +598,7 @@ class PriceGuardMixin:
                 before = (held, basis)
             for was in (before, (held, basis)):
                 ratio = split_ratio_of(*was, quantity, average, moved)
-                if ratio and _explains(ratio, moved):
+                if ratio and _explains(ratio, moved, jump.split):
                     by_count, before = ratio, was
                     break
             if by_count is None:
@@ -595,10 +607,12 @@ class PriceGuardMixin:
                 # Traded by hand as well, or a merger's rest paid out: which
                 # scale is the balance nearer to?
                 was_held, was_basis = before
-                changed = (
-                    _closer(average, was_basis / by_bars, was_basis) if was_basis and average > 0
-                    else _closer(quantity, was_held * by_bars, was_held)
-                )
+                if not seen.held:
+                    changed = True      # bought since, at the new price
+                elif was_basis and average > 0:
+                    changed = _closer(average, was_basis / by_bars, was_basis)
+                else:
+                    changed = _closer(quantity, was_held * by_bars, was_held)
                 if not changed and now - jump.since < WAIT_BALANCE:
                     logger.info(f"[{symbol}] The bars are split, the balance is not yet: waiting")
                     return False
@@ -617,7 +631,7 @@ class PriceGuardMixin:
         if by_bars:
             self._guard()["splits"].pop(symbol, None)
         else:
-            self._note_split(symbol, bars, seen, ratio, jump.day)
+            self._note_split(symbol, bars, seen, ratio, jump.day, price)
         strategy.initialize({symbol: self.split_adjusted(symbol, bars)})
         what = reconcile_with_broker(strategy, symbol, position) if position else None
         logger.warning(f"[{symbol}] Split taken over: {last:g} → {price:g}; {what}")
@@ -626,8 +640,10 @@ class PriceGuardMixin:
         # by failing: the next look would find nothing left to explain the jump
         self._guard()["jumps"].pop(symbol, None)
         self._guard()["seen"][symbol] = _Seen(
-            price, us_trading_date(now), _is_night(now), 0,
-            *self._holding(strategy, symbol), bar=_past_day(_daily_frame(strategy, symbol)),
+            price, us_trading_date(now), _is_night(now),
+            held=position.quantity if position else 0,
+            basis=float(position.avg_entry_price) if position else None,
+            bar=_past_day(_daily_frame(strategy, symbol)),
         )
         self._show_hold(symbol, False)
         try:

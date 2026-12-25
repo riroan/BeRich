@@ -556,3 +556,49 @@ async def test_a_strategy_replaced_while_kis_answers_is_left_alone(make):
     bot.strategy_engine = SimpleNamespace(get_strategies=lambda: [object()])
     assert not await _sees(bot, strategy, 25)
     assert strategy.get_position("AAPL") == 10
+
+
+@pytest.mark.asyncio
+async def test_a_fall_while_the_balance_is_late_does_not_lock_it(make):
+    """At 15 after a 4:1 split the ratio explained the price no longer, and
+    nothing ever ended the hold."""
+    bot, strategy = make(held=10)
+    await _sees(bot, strategy, 100)
+    bot.broker.bars = _bars(0.25)
+    assert not await _sees(bot, strategy, 25, minutes=PREMARKET)
+    assert not await _sees(bot, strategy, 15, minutes=PREMARKET + 60)
+    bot.broker.position = (40, 25)
+    assert await _sees(bot, strategy, 15, minutes=PREMARKET + 120)
+
+
+@pytest.mark.asyncio
+async def test_a_real_move_after_a_takeover_is_no_second_split(make):
+    """KIS's bars were still on the old scale: they looked split back."""
+    bot, strategy = make(held=10)
+    await _sees(bot, strategy, 100)
+    bot.broker.position = (5, 200)
+    assert await _sees(bot, strategy, 200, minutes=PREMARKET)
+    assert not await _sees(bot, strategy, 95, minutes=PREMARKET + 24 * 60)
+    assert not bot._guard()["jumps"]["AAPL"].split
+    assert await _sees(bot, strategy, 95, minutes=PREMARKET + 48 * 60)
+    assert strategy._daily_bars["AAPL"]["close"].min() > 190
+
+
+@pytest.mark.asyncio
+async def test_shares_bought_by_hand_during_the_hold_are_on_the_new_scale(make):
+    bot, strategy = make()
+    await _sees(bot, strategy, 100)
+    assert not await _sees(bot, strategy, 25, minutes=PREMARKET)
+    strategy.sync_position("AAPL", 10, Decimal("25"))
+    bot.broker.position, bot.broker.bars = (10, 25), _bars(0.25)
+    assert await _sees(bot, strategy, 25, minutes=PREMARKET + 60)
+
+
+@pytest.mark.asyncio
+async def test_a_three_for_two_split_that_passed_as_a_fall(make):
+    """100 → 78 is no jump. The balance that follows is not ahead of it."""
+    bot, strategy = make(held=10)
+    await _sees(bot, strategy, 100)
+    assert await _sees(bot, strategy, 78, minutes=PREMARKET)
+    strategy.sync_position("AAPL", 15, Decimal("66.6667"))
+    assert await _sees(bot, strategy, 77, minutes=PREMARKET + 5)
