@@ -243,14 +243,8 @@
                     <span>{{ s.total_trades|plural('trade') }} &middot; PF {{ profit_factor(s.profit_factor, s.total_pnl, s.losing_trades) }}</span>
                 </div>
                 <div class="analytics-symbol-metrics">
-                    <div>
-                        <span>Win</span>
-                        <strong class="{{ 'positive' if s.win_rate >= 50 else 'negative' }}">{{ "{:.0f}%".format(s.win_rate) }}</strong>
-                    </div>
-                    <div>
-                        <span>P&amp;L</span>
-                        <strong class="{{ s.total_pnl|tone }}">{{ money0(s.total_pnl, true) }}</strong>
-                    </div>
+                    <strong class="{{ s.total_pnl|tone }}">{{ money0(s.total_pnl, true) }}</strong>
+                    <span>{{ "{:.0f}%".format(s.win_rate) }} win</span>
                 </div>
                 {{ pnl_bar(s.total_pnl) }}
             </a>

@@ -1403,23 +1403,21 @@ select option { background: var(--surface); color: var(--text); }
     line-height: 1.2;
 }
 .analytics-symbol-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, auto);
-    gap: 16px;
     text-align: right;
 }
 .analytics-symbol-metrics span {
     display: block;
-    font-size: 11px;
-    line-height: 1.1;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
 }
 .analytics-symbol-metrics strong {
     display: block;
-    margin-top: 2px;
     color: var(--white);
-    font-size: 14px;
-    font-weight: 800;
-    line-height: 1.15;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.25;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
@@ -2765,7 +2763,6 @@ select option { background: var(--surface); color: var(--text); }
     .analytics-symbol-cards { display: block; padding: 2px 14px; border-radius: 14px; background: var(--surface); }
     /* The bar under each result closes its row; a rule as well was one line too many */
     .analytics-symbols-section .analytics-symbol-card { padding: 11px 0; border-radius: 0; row-gap: 8px; min-height: 0; }
-    .analytics-symbol-metrics { gap: 14px; }
     .page-analytics .pagination {
         margin-top: 10px;
         padding-top: 0;
@@ -2892,12 +2889,6 @@ select option { background: var(--surface); color: var(--text); }
     }
     .analytics-symbol-main span {
         font-size: 12px;
-    }
-    .analytics-symbol-metrics {
-        gap: 12px;
-    }
-    .analytics-symbol-metrics strong {
-        font-size: 14px;
     }
 }
 
@@ -4569,3 +4560,23 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
     font-size: 13px; line-height: 1.5;
 }
 .sys-alert[hidden] { display: none; }
+
+/* Symbols on a phone: one card per strategy with a line per symbol, as the
+   trades are. A card each showed four to a screen. The rounded ends follow
+   what the search leaves visible. */
+@media (max-width: 768px) {
+    .strategy-group .sym-row {
+        margin-bottom: 0; border-radius: 0; min-height: 56px; row-gap: 0;
+        padding-top: 9px; padding-bottom: 9px;
+        border-top: 1px solid var(--line);
+    }
+    .strategy-group .sym-row:nth-child(1 of .sym-row:not([hidden])) {
+        border-top: 0; border-top-left-radius: 14px; border-top-right-radius: 14px;
+    }
+    .strategy-group .sym-row:nth-last-child(1 of .sym-row:not([hidden])) {
+        border-bottom-left-radius: 14px; border-bottom-right-radius: 14px;
+    }
+    .strategy-group .sym-row.is-off { opacity: 1; }
+    .strategy-group .sym-row.is-off > :not(.sym-edit-btn):not(.sym-fields),
+    .strategy-group .sym-row.is-off .sym-sum-weight { opacity: .6; }
+}
