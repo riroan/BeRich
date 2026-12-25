@@ -19,6 +19,7 @@
         {% set last_trade_mobile = last_trade_raw[5:16] if last_trade_raw|length >= 16 and last_trade_raw[4:5] == '-' else last_trade_raw %}
 {# The next rung of a ladder as the price that would fire it today, which is
    something to watch for; an RSI level alone is not. Value and small print. #}
+{% macro hold_note() %}On hold: the price jumped and may be a split. No orders and no stop loss until KIS confirms it. If the move is real, switch the symbol off and on in <a href="/symbols">Symbols</a>.{% endmacro %}
 {% macro money(v) %}{% if is_krx %}{{ "{:,.0f}".format(v) }}{% else %}${{ "{:,.2f}".format(v) }}{% endif %}{% endmacro %}
 {% macro away(v) %}{% if detail_price %}<span>{{ "{:+.1f}%".format((v / detail_price - 1) * 100) }}</span> {% endif %}{% endmacro %}
 {% macro rung_value(side) %}{% set r = rungs[side] %}{% set hit = r.rsi is not none and rsi is not none and (rsi <= r.rsi if side == 'buy' else rsi >= r.rsi) %}{% if not symbol_traded %}Off{% elif r.rsi is none %}-{% elif hit %}<span class="{{ 'positive' if side == 'buy' else 'negative' }}">In zone</span>{% elif r.price %}{{ money(r.price) }}{% else %}RSI {{ '≤' if side == 'buy' else '≥' }} {{ "{:g}".format(r.rsi) }}{% endif %}{% endmacro %}
@@ -35,6 +36,7 @@
             {{ symbol_pager() }}
         </div>
 
+        {% if symbol_traded and on_hold(symbol) %}<div class="symbol-hold-note">{{ hold_note() }}</div>{% endif %}
         <section class="symbol-mobile-summary" aria-label="{{ symbol }} summary" data-live-part="summary">
             <div class="symbol-mobile-heading">
                 <span class="symbol-mobile-name">{{ symbol }}</span>
@@ -58,6 +60,7 @@
                 </div>
                 {% if not position %}<div class="symbol-hero-note">{% if symbol_known %}Not held{% if not symbol_traded %} &middot; <a href="/symbols">switched off in Symbols</a>{% endif %}{% else %}Not on the watch list &middot; <a href="/symbols">add it in Symbols</a>{% endif %}</div>{% endif %}
                 {% if position and not symbol_traded %}<div class="symbol-hero-note is-warning">Not traded: the bot will not sell these shares or stop a loss. <a href="/symbols">Symbols</a></div>{% endif %}
+                {% if symbol_traded and on_hold(symbol) %}<div class="symbol-hero-note is-warning">{{ hold_note() }}</div>{% endif %}
                 <div class="symbol-hero-metrics"{% if not position %} hidden{% endif %}>
                     <div class="symbol-hero-metric">
                         <div class="symbol-label">P&amp;L</div>

@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from decimal import Decimal
 import logging
+from typing import Any
 
 from src.core.types import Bar, Quote, Signal, Market, Position, Fill
 from src.core.events import EventBus, Event, EventType
@@ -12,6 +13,15 @@ from src.utils.scheduler import settled_bars
 from .base import BaseStrategy
 
 logger = logging.getLogger("TradingBot")
+
+
+def _fill_key(order: Any) -> str:
+    """An order in the fill counts. KIS numbers orders per day: with the
+    number alone, a later order that got an old one's number looked like one
+    already counted, and its fill never reached the strategy."""
+    at = getattr(order, "created_at", None)
+    day = f"@{at:%Y-%m-%d}" if isinstance(at, datetime) else ""
+    return f"{order.order_id or ''}{day}"
 
 
 class StrategyEngine:
@@ -55,8 +65,8 @@ class StrategyEngine:
         """
         if not getattr(order, "order_id", None):
             return
-        self._applied_fills[order.order_id] = order.filled_quantity or 0
-        self._applied_avg[order.order_id] = order.filled_avg_price or Decimal("0")
+        self._applied_fills[_fill_key(order)] = order.filled_quantity or 0
+        self._applied_avg[_fill_key(order)] = order.filled_avg_price or Decimal("0")
 
     def register_strategy(self, strategy: BaseStrategy) -> None:
         """Register a strategy"""
@@ -159,11 +169,11 @@ class StrategyEngine:
         if not hasattr(order, "symbol"):
             return
 
-        order_id = order.order_id or ""
+        order_id, key = order.order_id or "", _fill_key(order)
         cum_q = order.filled_quantity or 0
         cum_avg = order.filled_avg_price or Decimal("0")
-        prev_q = self._applied_fills.get(order_id, 0)
-        prev_avg = self._applied_avg.get(order_id, Decimal("0"))
+        prev_q = self._applied_fills.get(key, 0)
+        prev_avg = self._applied_avg.get(key, Decimal("0"))
         delta = cum_q - prev_q
         if delta <= 0:
             return  # duplicate event or no new shares
@@ -177,8 +187,8 @@ class StrategyEngine:
             marginal = (cum_avg * cum_q - prev_avg * prev_q) / delta
         else:
             marginal = cum_avg
-        self._applied_fills[order_id] = cum_q
-        self._applied_avg[order_id] = cum_avg
+        self._applied_fills[key] = cum_q
+        self._applied_avg[key] = cum_avg
 
         if getattr(order, "baseline_unknown", False) is True:
             order.baseline_unknown = False

@@ -576,3 +576,28 @@ async def test_a_saved_state_that_cannot_be_read_is_not_replaced(fails, restored
     ))
     assert await bot._read_runtime_state() is restored
     assert getattr(bot, "applied", None) == ({"risk_day": {}} if restored else None)
+
+
+@pytest.mark.asyncio
+async def test_an_order_number_used_again_on_another_day(tmp_path):
+    """KIS numbers orders per day. The second order's fill was taken for one
+    already counted, and its row in the database replaced the first one's."""
+    engine, strategy = await _engine(held=9, at_broker=9)
+    first = _order("77", OrderSide.BUY, 9, 9, metadata={"stage": 1})
+    first.filled_avg_price, first.status = Decimal("100"), OrderStatus.FILLED
+    first.created_at = datetime(2026, 12, 1, 23, 30)
+    second = _order("77", OrderSide.BUY, 5, 5, metadata={"stage": 2})
+    second.filled_avg_price, second.status = Decimal("90"), OrderStatus.SUBMITTED
+    second.created_at = datetime(2026, 12, 22, 23, 30)
+    for order in (first, second, second):
+        await engine._on_fill(_fill(order))
+    assert strategy.get_position("AAPL") == 9 + 9 + 5
+
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 'o.db'}")
+    await storage.initialize()
+    for order in (first, second, second):
+        await storage.save_order(order)
+    assert [o.metadata for o in await storage.get_open_orders()] == [{"stage": 2}]
+    ids = await storage.get_order_ids_since(datetime(2026, 11, 1))
+    assert sorted(ids) == ["77", "77@20261201"]
+    await storage.close()

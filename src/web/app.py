@@ -165,6 +165,8 @@ class PositionInfo(BaseModel):
     # Next rung of each ladder (see src.strategy.plan); None = spent/unknown
     # False when no running strategy lists it: nothing buys, sells or stops it
     traded: bool = True
+    # The bot leaves it alone for now (DashboardState.on_hold)
+    on_hold: bool = False
 
     next_buy_rsi: float | None = None
     next_buy_stage: int | None = None
@@ -838,6 +840,9 @@ class DashboardState:
         self.rsi_bases: dict[str, Any] = {}
         # Symbols switched on in a strategy that is on; None until read
         self.traded_symbols: set[str] | None = None
+        # Not traded for now, stop loss included: the price jumped and may be
+        # a split (src/bot/price_guard.py)
+        self.on_hold: set[str] = set()
         # Optional display names (KRX codes say little: 005930 → 삼성전자)
         self.symbol_names: dict[str, str] = {}
 
@@ -1057,6 +1062,9 @@ class DashboardState:
                     symbol, getattr(strategy, "params", {}) or {},
                 )
         for symbol, pos in list(self.positions.items()):
+            if pos.on_hold != (symbol in self.on_hold):
+                pos = pos.model_copy(update={"on_hold": not pos.on_hold})
+                self.positions[symbol] = pos
             if self.traded_symbols is not None and symbol not in self.traded_symbols:
                 # Held, but switched off or on no list. It has no next rung
                 # and no stop, whatever its old strategy's settings say.
@@ -1852,6 +1860,7 @@ def _avg_rsi() -> float | None:
 
 
 templates.env.globals["avg_rsi"] = _avg_rsi
+templates.env.globals["on_hold"] = lambda symbol: symbol in dashboard_state.on_hold
 # When a page was made: a page shown from the phone's own copy while the
 # server is out of reach tells how old its numbers are (script.js)
 templates.env.globals["drawn_at"] = lambda: int(time.time() * 1000)

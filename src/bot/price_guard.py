@@ -214,6 +214,7 @@ class PriceGuardMixin:
         is switched on again is the price."""
         for part in ("seen", "jumps", "saved"):
             self._guard()[part].pop(symbol, None)
+        self._show_hold(symbol, False)
         self.__dict__.setdefault("_price_accepted", set()).add(symbol)
 
     def export_price_guard(self) -> dict:
@@ -336,6 +337,7 @@ class PriceGuardMixin:
             try:
                 if await self._took_over_split(strategy, symbol, seen, price, jump, today):
                     del jumps[symbol]
+                    self._show_hold(symbol, False)
                     guard["seen"][symbol] = _Seen(
                         price, today, night, 0, *_holding(strategy, symbol),
                     )
@@ -347,12 +349,14 @@ class PriceGuardMixin:
         if not jump.split and (trading or now - jump.since >= wait):
             logger.warning(f"[{symbol}] {seen.price:g} → {price:g} is a real move: trading on")
             del jumps[symbol]
+            self._show_hold(symbol, False)
             guard["seen"][symbol] = _Seen(
                 price, today, night, MOVES, *holding, scale=seen.price / price,
             )
             return True
 
         self._note_held(symbol, "분할인지 확인할 때까지 매매 보류")
+        self._show_hold(symbol, True)
         if (jump.split or wait == WAIT_SPLIT) and self.notifier and (
             jump.told is None or now - jump.told >= WAIT_SPLIT
         ):
@@ -372,6 +376,7 @@ class PriceGuardMixin:
         """Note an ordinary price. False when the balance is split already
         and this is still the price from before."""
         self.__dict__.get("_price_accepted", set()).discard(symbol)
+        self._show_hold(symbol, False)
         all_seen, session = self._guard()["seen"], (us_trading_date(now), _is_night(now))
         seen = all_seen.get(symbol)
         if seen is None:
@@ -388,9 +393,15 @@ class PriceGuardMixin:
                     moves=moves, ahead=since,
                 )
                 self._note_held(symbol, "잔고는 분할됐고 시세는 아직이라 매매 보류")
+                self._show_hold(symbol, True)
                 return False
         all_seen[symbol] = _Seen(price, *session, moves, *holding, scale=seen.scale)
         return True
+
+    def _show_hold(self, symbol: str, held: bool) -> None:
+        shown = getattr(self.dashboard, "on_hold", None)
+        if isinstance(shown, set):
+            (shown.add if held else shown.discard)(symbol)
 
     @staticmethod
     def _note_held(symbol: str, why: str) -> None:

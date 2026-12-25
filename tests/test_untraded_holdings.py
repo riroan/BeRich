@@ -123,3 +123,17 @@ def test_portfolio_page_names_holdings_without_a_stop(client):
     assert "If every stop is hit" in page
     hero = page[page.index("No stop loss"):page.index("</dl>")]
     assert "KORU" in hero and "BYHAND" in hero and "AAPL" not in hero
+
+
+def test_a_symbol_held_back_says_so(client):
+    """No stop loss goes out while a jump may be a split."""
+    assert "On hold" not in client.get("/").text + client.get("/symbol/AAPL").text
+    web_app.dashboard_state.on_hold.update({"AAPL", "KORU"})
+    page = client.get("/").text
+    assert page.count(">On hold<") == 1             # KORU is not traded at all
+    assert "On hold: the price jumped" in client.get("/symbol/AAPL").text
+    assert "On hold" not in client.get("/symbol/KORU").text
+    live = {p["symbol"]: p["on_hold"] for p in web_app._planned_positions()}
+    assert live["AAPL"]
+    web_app.dashboard_state.on_hold.clear()
+    assert not any(p["on_hold"] for p in web_app._planned_positions())

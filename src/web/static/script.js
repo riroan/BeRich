@@ -342,7 +342,9 @@ class DashboardWebSocket {
                     tabindex="0" role="link">
                     <td data-label="Symbol" class="full-width"><a href="${href}" class="sym-badge">${escapedSymbol}</a>${pos.traded === false
                         ? '<span class="pos-untraded" title="No strategy trades it: no sells and no stop loss">Not traded</span>'
-                        : `${this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span>`}</td>
+                        : `${pos.on_hold
+                            ? '<span class="pos-untraded" title="The price jumped and may be a split: no orders and no stop loss until KIS confirms it">On hold</span>'
+                            : this.nameTag(pos.symbol)}<span class="sym-name pos-market">${this.escapeHTML(pos.market || '')}</span>`}</td>
                     <td data-label="Price">${this.formatPrice(pos.current_price, pos.market)}</td>
                     <td data-label="Value"><span class="pos-main">${krx ? fitNumber(Math.round(value).toLocaleString('en-US'), value, 7) : fitNumber(this.formatUSD(value, false, 0), value, 7, '$')}</span><span class="pos-sub">${qty.toLocaleString('en-US')} sh</span></td>
                     <td data-label="P&L" class="${pnlTone(pos.pnl_pct)}"><span class="pos-main">${pos.pnl_pct >= 0 ? '+' : ''}${pos.pnl_pct.toFixed(1)}%</span><span class="pos-sub">${krx ? fitNumber((pnl > 0 ? '+' : '') + Math.round(pnl).toLocaleString('en-US'), pnl, 10, '', true) : fitNumber(this.formatUSD(pnl, true), pnl, 10, '$', true)}</span></td>

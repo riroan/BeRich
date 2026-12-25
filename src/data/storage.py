@@ -339,6 +339,15 @@ class Storage:
             query = select(OrderModel).where(OrderModel.order_id == order.order_id)
             result = await session.execute(query)
             existing = result.scalar_one_or_none()
+            if (
+                existing and order.created_at and existing.created_at
+                and abs(order.created_at - existing.created_at) > timedelta(hours=12)
+            ):
+                # KIS numbers orders per day: another order had this number.
+                # It keeps its row, under a name of its own.
+                existing.order_id = f"{order.order_id}@{existing.created_at:%Y%m%d}"
+                await session.flush()
+                existing = None
 
             if existing:
                 existing.status = order.status
