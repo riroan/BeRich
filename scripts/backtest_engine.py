@@ -290,6 +290,8 @@ def _apply_bar(
 
     for signal in strategy.decide(date, row):
         base_price = signal.price if signal.price is not None else price
+        # Sized on what the account was worth at that moment of the day
+        book.last_price = float(base_price)
         if signal.side == "buy":
             if account.halted(account_value()):
                 continue
@@ -297,7 +299,7 @@ def _apply_bar(
             # Match the live sizing (OrderManager._calculate_buy_quantity):
             # buy_amount = (account value × max_weight − held value) ×
             # portion, capped by cash.
-            current_value = pos.shares * price
+            current_value = pos.shares * base_price
             remaining_room = max(
                 account_value() * book.max_weight - current_value, 0,
             )
@@ -376,6 +378,7 @@ def _apply_bar(
                 f"PnL:{pnl_pct:+.1f}%"
             )
         strategy.on_fill(signal, date, fill_price, shares_to_sell, shares_before)
+    book.last_price = float(price)
 
 
 def _close_out(

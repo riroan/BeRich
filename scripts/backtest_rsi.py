@@ -19,12 +19,15 @@ import yfinance as yf
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.strategy.rsi_rules import (
+    RSIBase,
     calculate_rsi,
     as_levels,
+    price_at_rsi,
     resolve_buy_stage,
     resolve_sell_stage,
     resolve_stop_loss_stage,
     resolve_take_profit_stage,
+    rsi_bases,
 )
 from scripts._backtest_seed import BACKTEST_STRATEGIES
 from scripts.backtest_engine import (  # noqa: F401  (re-exported for callers)
@@ -40,6 +43,10 @@ from scripts.backtest_engine import (  # noqa: F401  (re-exported for callers)
 
 if TYPE_CHECKING:
     from src.data.storage import Storage
+
+
+# What a day's RSI starts from, carried on each row (see rsi_bases)
+_BASE_COLUMNS = ("RSI_close", "RSI_gains", "RSI_losses")
 
 
 class RSIMeanReversionBacktest(BacktestStrategy):
@@ -82,11 +89,10 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         self.sell_levels = p.get(
             "sell_levels", [[70, 0.3], [75, 0.4], [80, 0.5]],
         )
-        # The live bot checks the PnL ladders on every tick, so a stop fires
-        # the moment the price touches its level — not at the close. With
-        # this on, a daily bar's low/high stand in for the ticks: a stop
-        # fills at its trigger price (or the open, on a gap through it).
-        # Off = decide on the close only.
+        # The live bot looks at the price every few seconds, so a stop or an
+        # RSI rung fires the moment its price is touched — not at the close.
+        # With this on, a daily bar's open/low/high stand in for the ticks
+        # (see _during_the_day). Off = decide on the close only.
         self.intrabar_exits = bool(p.get("intrabar_exits", False))
 
         # Ladder state
@@ -100,6 +106,7 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         self.last_sl_date = None
         self.last_stop_exit_date = None
         self.rsi_recovered = False
+        self._stopped_today = False
 
     @classmethod
     def params_from_request(cls, body) -> dict:
@@ -131,6 +138,9 @@ class RSIMeanReversionBacktest(BacktestStrategy):
 
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
         df["RSI"] = calculate_rsi(df["Close"], self.rsi_period, self.rsi_method)
+        df[list(_BASE_COLUMNS)] = rsi_bases(
+            df["Close"], self.rsi_period, self.rsi_method,
+        ).to_numpy()
         return df.dropna()
 
     def indicator_series(self, df: pd.DataFrame) -> list[float]:
@@ -148,8 +158,8 @@ class RSIMeanReversionBacktest(BacktestStrategy):
             self.rsi_recovered = True
         self._rearm_stop(date)
 
-        if self.pos.shares > 0 and self._has_range(row):
-            yield from self._intrabar_exits(row)
+        if self._has_range(row):
+            yield from self._during_the_day(date, row)
 
         # The bot looks again every few seconds and acts on one rung at a
         # time, so a day that ends three rungs down has bought all three. A
@@ -277,48 +287,115 @@ class RSIMeanReversionBacktest(BacktestStrategy):
         if not self.intrabar_exits:
             return False
         return all(
-            k in row.index and pd.notna(row[k]) for k in ("Open", "High", "Low")
+            k in row.index and pd.notna(row[k])
+            for k in ("Open", "High", "Low", *_BASE_COLUMNS)
         )
 
-    def _intrabar_exits(self, row) -> Iterator[BacktestSignal]:
-        """PnL-ladder exits triggered inside the bar.
+    def _during_the_day(self, date, row) -> Iterator[BacktestSignal]:
+        """What the bot does between the open and the close.
 
-        The low is tested against the loss ladder and the high against the
-        profit ladder. A daily bar does not say which came first, so when
-        both could fire the stop wins: the cautious reading. A rung fills at
-        its own trigger price, or at the open when the bar gapped past it.
-        Several rungs can go in one bar, as they can across the ticks of a
-        live session.
+        It acts on the price it sees every few seconds. A daily bar stands
+        in for that with a path: open, low, high on a day that closed up;
+        open, high, low on one that closed down. Along it the stop, the
+        profit target and the RSI rungs trade in the order they are touched,
+        each at its own price (at the open when the bar gapped past it).
+
+        A day whose range holds both the stop and something to sell above
+        does not say which came first: the stop wins, the cautious reading.
         """
-        for levels, stage_attr, reason, resolve, extreme, worse in (
-            (self.stop_loss_levels, "sl_stage", "stop_loss",
-             resolve_stop_loss_stage, row["Low"], min),
-            (self.take_profit_levels, "tp_stage", "take_profit",
-             resolve_take_profit_stage, row["High"], max),
-        ):
-            fired = False
-            while levels and self.pos.shares > 0:
-                stage = getattr(self, stage_attr)
-                stage_idx, _ = resolve(self.pos.pnl_pct(extreme), stage, levels)
-                if stage_idx is None:
-                    break
-                threshold, portion = levels[stage_idx]
-                trigger = self.pos.avg_price * (1 + threshold / 100)
-                shares = self.pos.shares
-                yield BacktestSignal(
-                    side="sell",
-                    portion=portion,
-                    reason=reason,
-                    stage=stage_idx + 1,
-                    record_empty_fill=True,
-                    price=float(worse(row["Open"], trigger)),
-                )
-                fired = True
-                # The engine dropped the fill: nothing changed, so stop
-                if getattr(self, stage_attr) == stage and self.pos.shares == shares:
-                    break
-            if fired:
+        open_, high, low = (float(row[k]) for k in ("Open", "High", "Low"))
+        stop = self._stop_trigger()
+        path = [open_, open_, low, high]
+        if row["Close"] < open_ and not (stop is not None and low <= stop):
+            path = [open_, open_, high, low]
+
+        base = RSIBase(*(float(row[c]) for c in _BASE_COLUMNS))
+        self._stopped_today = False
+        for start, end in zip(path, path[1:]):
+            if end <= start:
+                yield from self._leg(date, base, start, end, down=True)
+            if end >= start:
+                yield from self._leg(date, base, start, end, down=False)
+
+    def _leg(self, date, base, start, end, down: bool) -> Iterator[BacktestSignal]:
+        """One stretch of the day, in which the price goes one way."""
+        first = max if down else min        # of two triggers, the nearer one
+        done: set[str] = set()
+        for _ in range(12):
+            exits = self._stop_trigger() if down else self._profit_trigger()
+            rung = self._rung_trigger(date, base, "buy" if down else "sell")
+            found = {
+                name: trigger for name, trigger in (("exit", exits), ("rung", rung))
+                if trigger is not None and name not in done
+                and (trigger >= end if down else trigger <= end)
+            }
+            if not down and self._stopped_today:
                 return
+            if not found:
+                return
+            name = first(found, key=lambda n: (found[n], n == "exit" if down else n != "exit"))
+            price = min(start, found[name]) if down else max(start, found[name])
+            if name == "exit":
+                levels, stage, reason = (
+                    (self.stop_loss_levels, self.sl_stage, "stop_loss") if down
+                    else (self.take_profit_levels, self.tp_stage, "take_profit")
+                )
+                signal = BacktestSignal(
+                    side="sell", portion=levels[stage][1], reason=reason,
+                    stage=stage + 1, record_empty_fill=True, price=price,
+                )
+            else:
+                signal = self._next_signal(date, {
+                    "Close": price, "RSI": self._rung_rsi(date, "buy" if down else "sell"),
+                })
+                if signal is None or signal.side != ("buy" if down else "sell"):
+                    done.add(name)          # held back: a wait after an exit, ...
+                    continue
+                signal.price = price
+            before = self._progress()
+            yield signal
+            if self._progress() == before:
+                done.add(name)              # no cash, or not let through
+            elif signal.reason == "stop_loss":
+                self._stopped_today = True
+
+    def _stop_trigger(self) -> float | None:
+        levels = self.stop_loss_levels
+        if self.pos.shares <= 0 or not levels or self.sl_stage >= len(levels):
+            return None
+        return self.pos.avg_price * (1 + levels[self.sl_stage][0] / 100)
+
+    def _profit_trigger(self) -> float | None:
+        levels = self.take_profit_levels
+        if self.pos.shares <= 0 or not levels or self.tp_stage >= len(levels):
+            return None
+        return self.pos.avg_price * (1 + levels[self.tp_stage][0] / 100)
+
+    def _rung_rsi(self, date, side: str) -> float | None:
+        """The RSI at which the next rung of a ladder fires."""
+        if side == "buy":
+            levels, stage, last, nearer = (
+                self.avg_down_levels, self.buy_stage, self.last_buy_date, max,
+            )
+            ready = not self.reset_requires_recovery or self.rsi_recovered
+        else:
+            levels, stage, last, nearer = (
+                self.sell_levels, self.sell_stage, self.last_sell_date, min,
+            )
+            ready = self.pos.shares > 0
+            if not ready:
+                return None
+        due = [levels[stage][0]] if stage < len(levels or []) else []
+        if (
+            levels and stage > 0 and ready and last is not None
+            and (date - last).days >= max(self.cooldown_days, 1)
+        ):
+            due.append(levels[0][0])        # the ladder starts over
+        return nearer(due) if due else None
+
+    def _rung_trigger(self, date, base: RSIBase, side: str) -> float | None:
+        rsi = self._rung_rsi(date, side)
+        return None if rsi is None else price_at_rsi(base, rsi)
 
     def on_fill(self, signal, date, price, filled, shares_before) -> None:
         if signal.side == "buy":

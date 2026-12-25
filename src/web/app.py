@@ -290,8 +290,9 @@ class BacktestRequest(BaseModel):
     # Defaults match RSIMeanReversionStrategy.
     buy_levels: list[list[float]] = [[30, 0.5], [25, 0.3], [20, 0.2]]
     sell_levels: list[list[float]] = [[70, 0.3], [75, 0.4], [80, 0.5]]
-    # Check the PnL ladders against each day's low/high, as the live bot
-    # checks them on every tick, instead of on the close only
+    # Trade when a stop, a target or an RSI rung is touched between a day's
+    # low and high, as the live bot does on every tick, instead of on the
+    # close only
     intrabar_exits: bool = True
     # Costs, in percent of each fill's notional
     commission_pct: float = Field(0.0, ge=0, le=5)

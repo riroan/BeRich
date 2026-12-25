@@ -75,6 +75,24 @@ def rsi_base(
     return RSIBase(float(closes.iloc[-1]), gains, losses)
 
 
+def rsi_bases(
+    closes: pd.Series, period: int = 14, method: str = "wilder",
+) -> pd.DataFrame:
+    """rsi_base for every day of a series at once: what the RSI of each day
+    started from that morning (columns close, gains, losses)."""
+    delta = closes.diff()
+    gain = delta.where(delta > 0, 0)
+    loss = -delta.where(delta < 0, 0)
+    if method == "cutler":
+        gains, losses = (s.rolling(period - 1).sum() for s in (gain, loss))
+    else:
+        gains, losses = (
+            s.ewm(alpha=1/period, adjust=False).mean() * (period - 1)
+            for s in (gain, loss)
+        )
+    return pd.DataFrame({"close": closes, "gains": gains, "losses": losses}).shift(1)
+
+
 def price_at_rsi(base: RSIBase, target: float) -> float | None:
     """The price that would make today's RSI exactly ``target``: the inverse
     of calculate_rsi for the live day. None when no price above zero does."""
