@@ -522,15 +522,45 @@ class DiscordNotifier:
     ) -> bool:
         """Notify price data fetch failed"""
         retry_info = f"\n재시도: {retry_count}회" if retry_count > 0 else ""
+        # The first line says what happened; a database error goes on for a
+        # screen with the statement and its parameters
+        what = (error.strip().splitlines() or ["알 수 없음"])[0][:200]
         message = (
             f"⚠️ **[시세 오류] {symbol}**\n"
             f"```\n"
-            f"오류: {error}{retry_info}\n"
+            f"오류: {what}{retry_info}\n"
             f"```"
         )
         return await self.send_throttled(
             ("data_fetch", symbol, failure_signature(error)),
             message, COLOR_ORANGE,
+        )
+
+    async def notify_broker_outage(self, since: datetime, error: str) -> bool:
+        """KIS answers nothing: one message for the whole outage."""
+        what = (error.strip().splitlines() or [""])[0][:200]
+        reason = f"마지막 오류: {what}\n" if what else ""
+        return await self.send(
+            f"🚨 **[시스템 오류] KIS 응답 없음**\n"
+            f"```\n"
+            f"시작: {since:%H:%M}\n{reason}"
+            f"응답이 돌아올 때까지 손절을 포함한 모든 주문이 나가지 않습니다.\n"
+            f"```",
+            color=COLOR_RED,
+        )
+
+    async def notify_broker_recovered(self, since: datetime, now: datetime) -> bool:
+        # Longer than this and the market was closed in between, when nothing
+        # is asked: how long it was really down is not known
+        minutes = max(int((now - since).total_seconds() // 60), 1)
+        lasted = (
+            f"{since:%H:%M}부터 약 {minutes}분 동안 응답이 없었습니다."
+            if minutes < 180 else f"{since:%m-%d %H:%M}에 끊긴 응답이 돌아왔습니다."
+        )
+        return await self.send(
+            f"✅ **[시스템] KIS 응답 복구**\n"
+            f"```\n{lasted}\n```",
+            color=COLOR_GREEN,
         )
 
     async def notify_data_delay(

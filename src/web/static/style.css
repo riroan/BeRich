@@ -944,19 +944,6 @@ tr:hover { background: rgba(59,130,246,0.04); }
 .trades-cards-m { display: none; }
 
 /* ===================== Risk Alerts ===================== */
-.risk-alerts { margin-bottom: 16px; }
-.risk-alerts h2 { font-size: 16px; font-weight: 600; color: var(--red); margin-bottom: 12px; }
-.alert {
-    background: rgba(239,68,68,0.08);
-    border: 1px solid rgba(239,68,68,0.2);
-    border-radius: var(--radius);
-    padding: 12px 16px;
-    display: flex; gap: 12px; align-items: center;
-}
-.alert.warning { background: rgba(245,158,11,0.08); border-color: rgba(245,158,11,0.2); }
-.alert-type { font-weight: 600; font-size: 12px; color: var(--red); text-transform: uppercase; }
-.alert.warning .alert-type { color: var(--amber); }
-.alert-message { font-size: 13px; color: var(--text); }
 
 /* A table of figures: what names the row reads from the left, numbers end on
    one line at the right so their digits stand under each other */
@@ -2966,8 +2953,6 @@ select option { background: var(--surface); color: var(--text); }
     .pause-btn.paused { background: rgba(220,38,38,0.1); }
     .signal-tag.buy { background: var(--gain-bg); }
     .signal-tag.sell { background: var(--loss-bg); }
-    .alert { background: rgba(220,38,38,0.05); border-color: rgba(220,38,38,0.15); }
-    .alert.warning { background: rgba(217,119,6,0.05); border-color: rgba(217,119,6,0.15); }
     tr:hover { background: rgba(59,130,246,0.06); }
     .rsi-item:hover { background: var(--surface); }
     .rsi-item { background: var(--card); }
@@ -3386,11 +3371,6 @@ body { word-break: keep-all; overflow-wrap: break-word; }
 .strategy-meta-title h2 { overflow-wrap: anywhere; }
 
 @media (max-width: 768px) {
-    /* Risk alerts: label over message, each on one line */
-    .alert { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; }
-    .alert + .alert { margin-top: 8px; }
-    .alert-type { white-space: nowrap; font-size: 11px; letter-spacing: .3px; }
-    .alert-message { font-size: 13px; }
 
     /* Symbols: a two-line card. Line 1: ticker, market, OFF, max weight.
        Line 2: company name and sector in full. Every card has both lines,
@@ -4580,3 +4560,12 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 .market-line b { color: var(--text); font-weight: 600; }
 .market-line.regular i { background: var(--emerald); }
 .market-line.closed i { background: var(--text-muted); }
+
+/* What keeps the bot from working, first on the dashboard */
+.sys-alert {
+    padding: 12px 14px;
+    border: 1px solid var(--amber); border-radius: 12px;
+    background: var(--surface); color: var(--text);
+    font-size: 13px; line-height: 1.5;
+}
+.sys-alert[hidden] { display: none; }

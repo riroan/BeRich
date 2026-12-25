@@ -4,9 +4,11 @@ import time
 import asyncio
 from datetime import datetime
 from decimal import Decimal
+from functools import cached_property
 from typing import TYPE_CHECKING
 import logging
 
+from src.bot.health import BotHealth
 from src.bot.position_state import stage_fields
 from src.core.types import Market, Position
 from src.strategy.rsi_rules import as_levels
@@ -28,6 +30,11 @@ class DashboardSyncMixin:
     # Set by TradingBot.__init__
     _equity_save_seconds: float
     _equity_saved_at: float | None
+
+    @cached_property
+    def health(self) -> BotHealth:
+        """What the broker answered lately (see BotHealth)."""
+        return BotHealth()
 
     async def update_dashboard_positions(self: "TradingBot") -> None:
         """Update dashboard with current positions"""
@@ -212,7 +219,12 @@ class DashboardSyncMixin:
         """Update positions for a specific market"""
         assert self.broker is not None
         try:
-            positions = await self.broker.get_positions(market)
+            try:
+                positions = await self.broker.get_positions(market)
+            except Exception:
+                self.health.note_api(False)
+                raise
+            self.health.note_api(True)
             dashboard_positions = []
             for pos in positions:
                 rsi = self.dashboard.rsi_values.get(pos.symbol)
@@ -329,7 +341,12 @@ class DashboardSyncMixin:
             if not us_only:
                 await self._fetch_and_apply_balance(Market.KRX)
                 await asyncio.sleep(1)
-            await self._fetch_and_apply_balance(Market.NASDAQ)
+            try:
+                await self._fetch_and_apply_balance(Market.NASDAQ)
+            except Exception:
+                self.health.note_balance(False)
+                raise
+            self.health.note_balance(True)
 
             # Keep risk equity tracking live USD balance so the
             # equity-pct limits scale intraday.
@@ -361,7 +378,8 @@ class DashboardSyncMixin:
 
         except Exception as e:
             logger.error(f"Failed to update balances: {e}")
-            if self.notifier:
+            # During an outage the one message about it is enough
+            if self.notifier and not self.health.api.faulty:
                 await self.notifier.notify_account_error(error=str(e))
 
     async def _save_equity_snapshot(self: "TradingBot") -> None:
@@ -465,9 +483,7 @@ class DashboardSyncMixin:
         self.dashboard.last_strategy_run = datetime.now()
         self.dashboard.update_system_status(
             auto_trading=await self._warmup.is_complete(),
-            api_connected=True,
-            account_tradable=True,
-            data_ok=True,
+            **self.health.summary(),
         )
 
     async def broadcast_tick_update(self: "TradingBot") -> None:

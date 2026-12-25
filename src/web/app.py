@@ -2369,7 +2369,7 @@ def create_app() -> FastAPI:
             # Status
             "bot_status": dashboard_state.bot_status,
             "trading_paused": dashboard_state.trading_paused,
-            "system_status": dashboard_state.system_status.model_dump(),
+            "system_status": _system_status(),
             "last_update": dashboard_state.last_update,
             # Market status
             "market_status_krx": dashboard_state.market_status_krx.model_dump(),
@@ -2487,7 +2487,7 @@ def create_app() -> FastAPI:
         return {
             "bot_status": dashboard_state.bot_status,
             "trading_paused": dashboard_state.trading_paused,
-            "system_status": dashboard_state.system_status.model_dump(),
+            "system_status": _system_status(),
             "balance_krw": float(dashboard_state.balance_krw),
             "balance_usd": float(dashboard_state.balance_usd),
             "cash_krw": float(dashboard_state.cash_krw),
@@ -5320,6 +5320,25 @@ def _recent_decisions() -> list[dict]:
     return decisions.recent(10)
 
 
+def _system_status() -> dict:
+    """System Status as the pages show it. The bot asks the broker nothing
+    while the market is closed, so a fault from the last minutes before that
+    is no longer known to be one: it would stay on show all weekend."""
+    status = dashboard_state.system_status
+    check = dashboard_state.market_open_check
+    if status.error_message and check is not None:
+        try:
+            closed = not check()
+        except Exception:
+            closed = False
+        if closed:
+            status = status.model_copy(update={
+                "api_connected": True, "account_tradable": True,
+                "data_collection_ok": True, "error_message": None,
+            })
+    return status.model_dump()
+
+
 def _candidates() -> tuple[list[dict], list[dict]]:
     """(buy, sell) candidates as the dashboard lists them.
 
@@ -5405,7 +5424,7 @@ def get_dashboard_snapshot() -> dict:
         # honest when trading is paused or resumed from somewhere else
         "trading_paused": bool(dashboard_state.trading_paused),
         "bot_status": dashboard_state.bot_status.model_dump() if dashboard_state.bot_status else None,
-        "system_status": dashboard_state.system_status.model_dump(),
+        "system_status": _system_status(),
         "last_update": dashboard_state.last_update.isoformat() if dashboard_state.last_update else None,
     }
 

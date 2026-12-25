@@ -55,17 +55,46 @@ class TickHandlerMixin:
         logger.debug(f"Tick: {datetime.now():%H:%M:%S}")
 
         for strategy in self.strategy_engine.get_strategies():
-            for symbol in strategy.symbols:
-                await self._process_symbol_tick(strategy, symbol)
+            for symbol in list(strategy.symbols):
+                # Switched off or moved while this tick was going on
+                if symbol in strategy.symbols:
+                    await self._process_symbol_tick(strategy, symbol)
 
+        await self._report_price_errors()
+        self.health.forget_others({
+            symbol for strategy in self.strategy_engine.get_strategies()
+            for symbol in strategy.symbols
+        })
         self.dashboard.update_system_status(
             auto_trading=await self._warmup.is_complete(),
-            api_connected=True,
-            account_tradable=True,
-            data_ok=True,
+            **self.health.summary(),
         )
 
         await self.broadcast_tick_update()
+
+    async def _report_price_errors(self: "TradingBot") -> None:
+        """Tell Discord what the tick could not get.
+
+        With KIS down every symbol fails, and each one had its own message:
+        twenty for one fault, and none for its end. That is one message now,
+        and one when it answers again.
+        """
+        errors, self.health.price_errors = self.health.price_errors, []
+        if not self.notifier:
+            return
+        since = self.health.api.since
+        if self.health.api.faulty:
+            if self.health.outage_told is None and since is not None:
+                self.health.outage_told = since
+                await self.notifier.notify_broker_outage(
+                    since, errors[-1][1] if errors else "",
+                )
+            return
+        if self.health.outage_told is not None and since is None:
+            began, self.health.outage_told = self.health.outage_told, None
+            await self.notifier.notify_broker_recovered(began, datetime.now())
+        for symbol, error in errors:
+            await self.notifier.notify_data_fetch_failed(symbol=symbol, error=error)
 
     async def _sync_enabled_symbols(self: "TradingBot") -> None:
         """Bring the running strategies in line with strategy_configs.
@@ -288,13 +317,27 @@ class TickHandlerMixin:
         assert self.broker is not None
         assert self.storage is not None
         try:
+            # Once, for all of this: the symbol can be switched off while
+            # the quote is on its way, and then has no market any more
+            market = strategy.market_for(symbol)
             # Rate limit: wait between API calls
             await asyncio.sleep(1)
 
-            price = await self.broker.get_current_price(symbol, strategy.market_for(symbol))
+            try:
+                price = await self.broker.get_current_price(symbol, market)
+            except Exception as e:
+                logger.error(f"Error fetching {symbol}: {e!r}")
+                self.health.note_price(symbol, False)
+                self.health.note_api(False)
+                self.health.price_errors.append((symbol, str(e) or repr(e)))
+                return
+            self.health.note_price(symbol, bool(price and price > 0))
+            self.health.note_api(True)
 
             if not price or price <= 0:
                 logger.warning(f"[{symbol}] Invalid price: {price}")
+                return
+            if symbol not in strategy.symbols or market is None:
                 return
 
             if hasattr(strategy, "update_daily_close"):
@@ -302,7 +345,7 @@ class TickHandlerMixin:
 
             bar = Bar(
                 symbol=symbol,
-                market=strategy.market_for(symbol),
+                market=market,
                 open=price,
                 high=price,
                 low=price,
@@ -327,17 +370,20 @@ class TickHandlerMixin:
                 if (rsi := strategy.get_current_rsi(symbol)) is not None:
                     rsi_str = f" | RSI: {rsi:.1f}"
 
-            await self.storage.save_price_rsi(
-                symbol=symbol,
-                market=strategy.market_for(symbol),
-                price=price,
-                rsi=rsi,
-            )
+            store_error = None
+            try:
+                await self.storage.save_price_rsi(
+                    symbol=symbol, market=market, price=price, rsi=rsi,
+                )
+            except Exception as e:
+                # The chart misses a point; the price itself is good, and
+                # the dashboard must not stand still over it
+                store_error = e
 
             if rsi is not None:
                 self.dashboard.update_rsi(
                     symbol, rsi, price=float(price),
-                    market=strategy.market_for(symbol).value.upper(),
+                    market=market.value.upper(),
                 )
                 self.dashboard.add_rsi_point(symbol, datetime.now(), rsi)
                 self.dashboard.add_price_point(
@@ -356,9 +402,15 @@ class TickHandlerMixin:
                 f"{daytime_tag(self._last_session)}[{symbol}] "
                 f"Price: {price:,}{rsi_str}"
             )
+            if store_error is not None:
+                logger.error(f"[{symbol}] Price not stored: {store_error}")
+                if self.notifier:
+                    await self.notifier.notify_data_fetch_failed(
+                        symbol=symbol, error=f"시세 저장 실패: {store_error}",
+                    )
 
         except Exception as e:
-            logger.error(f"Error fetching {symbol}: {e}")
+            logger.error(f"Error processing {symbol}: {e}")
             if self.notifier:
                 await self.notifier.notify_data_fetch_failed(
                     symbol=symbol,

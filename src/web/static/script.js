@@ -602,6 +602,12 @@ class DashboardWebSocket {
             const value = chip.querySelector('b');
             if (value) value.textContent = ok ? yes : no;
         });
+        const alert = document.getElementById('sys-alert');
+        if (alert) {
+            const message = status.error_message || '';
+            if (alert.textContent !== message) alert.textContent = message;
+            alert.hidden = !message;
+        }
         const lastPrice = document.getElementById('last-price-update');
         if (lastPrice) lastPrice.textContent = status.last_price_update || '-';
         const lastRun = document.getElementById('last-strategy-run');
@@ -1054,6 +1060,9 @@ function initMarketLine() {
             line.querySelector('b').textContent = current.label;
             line.querySelector('span').textContent = current.note;
         });
+        // No update comes any more to take a fault back (see _system_status)
+        const alert = document.getElementById('sys-alert');
+        if (alert && current.session === 'closed') alert.hidden = true;
     };
     show();
     setInterval(show, 20000);

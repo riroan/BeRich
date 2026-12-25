@@ -520,6 +520,7 @@ class TestTickHandlerMixin:
         mock_strategy = MagicMock()
         mock_strategy.market = MagicMock()
         mock_strategy.market.value = "NASDAQ"
+        mock_strategy.symbols = ["AAPL"]
         mock_strategy.update_daily_close = MagicMock()
         mock_strategy.get_current_rsi = MagicMock(return_value=45.0)
 
