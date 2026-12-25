@@ -432,6 +432,9 @@
             autoscaleInfoProvider: (original) => {
                 const r = original();
                 if (!r || !r.priceRange) return r;
+                // ... unless it is so far down that the prices would be left
+                // a flat line at the top; the card above has its price
+                if ({{ position.stop_price }} < r.priceRange.minValue * 0.85) return r;
                 return {
                     ...r,
                     priceRange: {
