@@ -19,11 +19,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from src.analytics.cash_flows import date_flows_by_equity
 from src.core import decisions
 from src.core.types import OrderSide
+from src.strategy.plan import position_plan
 
 RUN_AT = time(7, 10)
 WINDOW = timedelta(hours=24)
@@ -50,6 +51,14 @@ _ALERT_KIND = {
 _SIDE = {"buy": "매수", "sell": "매도"}
 
 
+class NearRung(NamedTuple):
+    symbol: str
+    rsi: float
+    target: float                   # the RSI that fires the rung
+    at: float | None = None         # the price that would be today
+    price: float | None = None      # the price now
+
+
 @dataclass
 class Briefing:
     start: datetime
@@ -62,9 +71,10 @@ class Briefing:
     held_back: Counter = field(default_factory=Counter)
     # "kind symbol side" -> times seen in the window
     repeated_alerts: Counter = field(default_factory=Counter)
-    near_stop: list[tuple[str, float]] = field(default_factory=list)
-    near_buy: list[tuple[str, float, float]] = field(default_factory=list)
-    near_sell: list[tuple[str, float, float]] = field(default_factory=list)
+    # (symbol, percent above the stop, stop price)
+    near_stop: list[tuple[str, float, float]] = field(default_factory=list)
+    near_buy: list[NearRung] = field(default_factory=list)
+    near_sell: list[NearRung] = field(default_factory=list)
     equity_snapshots: int = 0
 
     @property
@@ -167,18 +177,58 @@ async def collect_briefing(
             if stop and price > 0:
                 gap = (price / stop - 1) * 100
                 if gap <= NEAR_STOP_PCT:
-                    b.near_stop.append((symbol, gap))
+                    b.near_stop.append((symbol, gap, float(stop)))
             rsi = getattr(pos, "rsi", None)
             if rsi is None:
                 continue
             buy_rsi = getattr(pos, "next_buy_rsi", None)
             if buy_rsi is not None and 0 <= rsi - buy_rsi <= NEAR_RSI_POINTS:
-                b.near_buy.append((symbol, rsi, buy_rsi))
+                b.near_buy.append(NearRung(
+                    symbol, rsi, buy_rsi, getattr(pos, "next_buy_price", None), price,
+                ))
             sell_rsi = getattr(pos, "next_sell_rsi", None)
             if sell_rsi is not None and 0 <= sell_rsi - rsi <= NEAR_RSI_POINTS:
-                b.near_sell.append((symbol, rsi, sell_rsi))
+                b.near_sell.append(NearRung(
+                    symbol, rsi, sell_rsi, getattr(pos, "next_sell_price", None), price,
+                ))
+        b.near_buy += _near_first_buy(dashboard)
 
     return b
+
+
+def _near_first_buy(dashboard: Any) -> list[NearRung]:
+    """Symbols on the list but not held, about to reach their first rung."""
+    params_of = {
+        symbol: getattr(strategy, "params", None) or {}
+        for strategy in getattr(dashboard, "strategy_instances", None) or []
+        if hasattr(strategy, "get_rsi_base")        # one that buys on an RSI
+        for symbol in getattr(strategy, "symbols", [])
+    }
+    held = getattr(dashboard, "positions", {})
+    near = []
+    for symbol, params in sorted(params_of.items()):
+        rsi = getattr(dashboard, "rsi_values", {}).get(symbol)
+        if symbol in held or rsi is None:
+            continue
+        target = position_plan(params, 0, 0, 0, 0)["next_buy_rsi"]
+        if target is None or not 0 <= rsi - target <= NEAR_RSI_POINTS:
+            continue
+        price = (getattr(dashboard, "rsi_prices", {}).get(symbol) or {}).get("price")
+        near.append(NearRung(
+            symbol, rsi, target, dashboard.price_at_rsi(symbol, target),
+            float(price) if price else None,
+        ))
+    return near
+
+
+def _rung_line(near: NearRung, side: str) -> str:
+    if near.at is None or not near.price:
+        return f"{near.symbol:<6} RSI {near.rsi:.1f} → 다음 {side} {near.target:g}"
+    where = "이하" if side == "매수" else "이상"
+    return (
+        f"{near.symbol:<6} {_usd(near.at)} {where}면 {side} "
+        f"({(near.at / near.price - 1) * 100:+.1f}%, RSI {near.target:g})"
+    )
 
 
 def _usd(value: float | Decimal, signed: bool = False) -> str:
@@ -258,12 +308,12 @@ def format_briefing(b: Briefing) -> str:
     # Watch list
     watch = (
         [
-            f"{s:<6} 손절선까지 {gap:.1f}%" if gap >= 0
-            else f"{s:<6} 손절선 아래 {-gap:.1f}%"
-            for s, gap in b.near_stop
+            f"{s:<6} {_usd(stop)}에 손절 ({gap:.1f}% 남음)" if gap >= 0
+            else f"{s:<6} 손절선 {_usd(stop)} 아래 {-gap:.1f}%"
+            for s, gap, stop in b.near_stop
         ]
-        + [f"{s:<6} RSI {r:.1f} → 다음 매수 {t:g}" for s, r, t in b.near_buy]
-        + [f"{s:<6} RSI {r:.1f} → 다음 매도 {t:g}" for s, r, t in b.near_sell]
+        + [_rung_line(n, "매수") for n in b.near_buy]
+        + [_rung_line(n, "매도") for n in b.near_sell]
     )
     if watch:
         lines.append("**오늘 볼 종목**")

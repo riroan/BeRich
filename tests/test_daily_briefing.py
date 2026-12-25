@@ -115,7 +115,7 @@ def test_collect_gathers_the_window(storage):
     assert b.held_back[(decisions.REJECTED, "주문가능금액 부족")] == 2
     assert all(outcome != decisions.ORDER for outcome, _ in b.held_back)
     assert b.repeated_alerts == {"주문 실패 AAPL 매수": 5}
-    assert [s for s, _ in b.near_stop] == ["RAM"]          # already below
+    assert [s for s, *_ in b.near_stop] == ["RAM"]          # already below
     assert [s for s, *_ in b.near_buy] == ["AAPL"]          # 31.5 vs 30
     assert [s for s, *_ in b.near_sell] == ["NVDA"]         # 68 vs 70
 
@@ -132,10 +132,32 @@ def test_format_reports_exact_figures(storage):
     assert "입출금 : +$500.00" in text
     assert "매수 1 · 매도 2 (손절 1) · 실현손익 -$7.25" in text
     assert "RAM    매도(손절) 7주 @ $6.87  -$19.75" in text
-    assert "RAM    손절선 아래 2.9%" in text
+    assert "RAM    손절선 $6.90 아래 2.9%" in text
     assert "AAPL   RSI 31.5 → 다음 매수 30" in text
     assert "주문 실패 AAPL 매수 ×5" in text
     assert text.count("```") % 2 == 0
+
+
+def test_the_watch_list_gives_prices_and_includes_symbols_not_held():
+    from src.strategy.rsi_rules import RSIBase
+    from src.web.app import DashboardState
+
+    state = DashboardState()
+    state.strategy_instances = [SimpleNamespace(
+        symbols=["BAC", "PG", "SPY"], get_rsi_base=None,
+        params={"avg_down_levels": [[35, 1.0]], "sell_levels": [[65, 1.0]]},
+    )]
+    for symbol, rsi in (("BAC", 37.0), ("PG", 45.0), ("SPY", 20.0)):
+        gains = 13.0 * rsi / (100 - rsi)
+        state.update_rsi(symbol, rsi, price=50.0, market="NYSE",
+                         base=RSIBase(50.0, gains, 13.0))
+
+    b = asyncio.run(collect_briefing(None, state, None, now=NOW))
+    [near] = b.near_buy             # PG is far away, SPY is past it already
+    assert near.symbol == "BAC"
+    text = format_briefing(b)
+    # losses must grow from 13 to 13 * (37/63) * (65/35) = 14.18
+    assert "BAC    $48.82 이하면 매수 (-2.4%, RSI 35)" in text
 
 
 def test_a_quiet_window_is_not_sent():
