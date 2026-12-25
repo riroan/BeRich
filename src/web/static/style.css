@@ -4647,3 +4647,6 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 .bench-table th, .bench-table td { padding: 10px 0 10px 8px !important; text-align: right !important; white-space: nowrap; }
 .bench-table th:first-child, .bench-table td:first-child { padding-left: 0 !important; text-align: left !important; color: var(--dim); }
 .bench-table tr:last-child td { border-bottom: 0; }
+
+.weight-total { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) { .weight-total { padding: 0 4px; font-size: 12px; } }

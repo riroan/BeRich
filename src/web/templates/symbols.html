@@ -71,6 +71,11 @@
         <p class="empty sym-filter-empty" id="sym-filter-empty" hidden>No symbol matches.</p>
         {% endif %}
 
+        {% if symbols %}
+        {# Over 100% cash can run out before every symbol has its share #}
+        <p class="weight-total" id="weight-total" aria-live="polite"></p>
+        {% endif %}
+
         {% for strategy in ns.strategies %}
         <div class="card strategy-group">
             <div class="section-title" style="padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:4px;">{% set group_cfg = strategies|selectattr('name', 'equalto', strategy)|first %}<span class="strategy-name">{{ strategy.split('_')|join('_<wbr>'|safe) }}</span>{% if group_cfg and not group_cfg.enabled %} <span class="strategy-off-tag">OFF</span>{% endif %} <span class="count">{{ (symbols|selectattr('strategy_name', 'equalto', strategy)|list|length)|plural('symbol') }}</span></div>
@@ -148,7 +153,21 @@
         // The bot's risk limit on one US stock: a weight above it buys up to it
         const POSITION_CAP = {{ (position_cap_pct() or 100)|tojson }};
 
+        function showWeightTotal() {
+            const line = document.getElementById('weight-total');
+            if (!line) return;
+            const on = [...document.querySelectorAll('.sym-row:not(.is-off)')];
+            const total = on.reduce((sum, row) => {
+                const cap = row.dataset.market === 'krx' ? 100 : POSITION_CAP;
+                const weight = parseFloat(row.querySelector('.sym-controls input[type="number"]').value);
+                return sum + Math.min(weight || 0, cap);
+            }, 0);
+            line.textContent = `${on.length} symbol${on.length === 1 ? '' : 's'} on · max weights add up to ${total.toFixed(0)}%`
+                + (total > 100 ? '. When cash runs short, the top of the list buys first.' : '');
+        }
+
         function refreshShares(input) {
+            showWeightTotal();
             const row = input.closest('.sym-row');
             const out = row.querySelector('.sym-shares');
             const price = parseFloat(row.dataset.price);
@@ -277,7 +296,7 @@
             const row = document.querySelector(`.sym-row[data-id="${id}"][data-symbol="${symbol}"]`);
             const wanted = el.checked;
             if (!wanted && !confirmLeaving(row, `Turn ${symbol} off?`)) { el.checked = true; return; }
-            const show = on => { el.checked = on; if (row) row.classList.toggle('is-off', !on); };
+            const show = on => { el.checked = on; if (row) row.classList.toggle('is-off', !on); showWeightTotal(); };
             show(wanted);
             el.disabled = true;
             try {
@@ -655,6 +674,7 @@
                         if (row.classList.contains('editing')) closeSymEdit();
                         const group = row.closest('.strategy-group');
                         row.remove();
+                        showWeightTotal();
                         const left = group.querySelectorAll('.sym-row').length;
                         showAllOrders(id);
                         if (left) group.querySelector('.section-title .count').textContent = `${left} symbol${left === 1 ? '' : 's'}`;
