@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.bot.dashboard_sync import DashboardSyncMixin
-from src.bot.health import API_FAULT_AFTER, FAULT_AFTER, BotHealth
+from src.bot.health import FAULT_AFTER, OUTAGE_REQUESTS, BotHealth
 from src.bot.tick_handler import TickHandlerMixin
 from src.core.types import Market
 from src.web.app import DashboardState
@@ -28,7 +28,8 @@ def bot(monkeypatch):
     bot.event_bus = MagicMock(publish=AsyncMock())
     bot.notifier = MagicMock(
         notify_data_fetch_failed=AsyncMock(),
-        notify_broker_outage=AsyncMock(), notify_broker_recovered=AsyncMock(),
+        notify_broker_outage=AsyncMock(return_value=True),
+        notify_broker_recovered=AsyncMock(), notify_account_error=AsyncMock(),
     )
     bot._last_session = None
     return bot
@@ -49,16 +50,48 @@ def test_all_well_by_default():
     }
 
 
-def test_one_failure_is_not_a_fault():
+def test_a_silent_tick_is_an_outage_and_an_answer_ends_it():
     health = BotHealth()
-    for _ in range(API_FAULT_AFTER - 1):
-        health.note_api(False)
-    assert health.summary()["error"] is None
-    health.note_api(False)
+    for _ in range(OUTAGE_REQUESTS):
+        health.note_price("AAPL", False)
+    health.end_tick()
     summary = health.summary()
     assert not summary["api_connected"] and "has not answered" in summary["error"]
-    health.note_api(True)
+    health.note_price("AAPL", True)
+    health.end_tick()
     assert health.summary()["error"] is None
+
+
+def test_a_few_failures_need_a_second_silent_tick():
+    health = BotHealth()
+    health.note_price("AAPL", False)
+    health.end_tick()
+    assert health.summary()["api_connected"]
+    health.note_price("AAPL", False)
+    health.end_tick()
+    assert not health.summary()["api_connected"]
+
+
+def test_symbols_without_a_quote_are_not_an_outage():
+    """Six in a row used to read "KIS has not answered" though three others
+    had been priced a moment earlier."""
+    health = BotHealth()
+    for _ in range(FAULT_AFTER):
+        for i in range(10):
+            health.note_price(f"S{i}", i < 3)
+        health.end_tick()
+    summary = health.summary()
+    assert summary["api_connected"] and not summary["data_ok"]
+    assert "No price for S3, S4, S5, S6 and 3 more" in summary["error"]
+
+
+def test_a_balance_of_zero_is_a_fault_but_an_answer():
+    health = BotHealth()
+    for _ in range(FAULT_AFTER):
+        health.note_balance(False, answered=True)
+        health.end_tick()
+    summary = health.summary()
+    assert summary["api_connected"] and not summary["account_tradable"]
 
 
 @pytest.mark.asyncio
@@ -66,7 +99,8 @@ async def test_a_symbol_without_a_price_is_named(bot):
     bot.broker.get_current_price = AsyncMock(side_effect=RuntimeError("no quote"))
     for _ in range(FAULT_AFTER):
         await bot._process_symbol_tick(_strategy(), "AAPL")
-        bot.health.note_api(True)       # the rest of the tick went through
+        bot.health.note_price("MSFT", True)       # the rest went through
+        bot.health.end_tick()
     summary = bot.health.summary()
     assert summary["api_connected"] and not summary["data_ok"]
     assert "No price for AAPL since" in summary["error"]
@@ -76,11 +110,19 @@ async def test_a_symbol_without_a_price_is_named(bot):
 
 
 @pytest.mark.asyncio
-async def test_positions_that_fail_are_an_api_fault(bot):
+async def test_holdings_that_cannot_be_read_are_not_ok(bot):
+    """A sell is sized on them, so no stop loss goes out; a good quote in
+    between must not hide that."""
     bot.broker.get_positions = AsyncMock(side_effect=TimeoutError())
-    for market in (Market.NASDAQ, Market.NYSE, Market.AMEX) * 2:
-        assert await bot._update_market_positions(market, {}) is None
-    assert not bot.health.summary()["api_connected"]
+    for _ in range(FAULT_AFTER):
+        assert await bot._update_market_positions(Market.NASDAQ, {}) is None
+        await bot._process_symbol_tick(_strategy(), "AAPL")
+        bot.health.end_tick()
+    summary = bot.health.summary()
+    assert summary["api_connected"] and not summary["account_tradable"]
+    assert "Holdings on NASDAQ cannot be read" in summary["error"]
+    await bot._report_broker_faults()
+    assert "손절" in bot.notifier.notify_account_error.await_args.kwargs["error"]
 
 
 @pytest.mark.asyncio
@@ -143,12 +185,15 @@ async def test_an_outage_is_one_message_and_its_end_another(bot):
     async def tick():
         for symbol in symbols:
             await bot._process_symbol_tick(strategy, symbol)
-        await bot._report_price_errors()
+        bot.health.end_tick()
+        await bot._report_broker_faults()
 
     bot.broker.get_current_price = bad
-    for _ in range(3):
+    bot.notifier.notify_broker_outage.side_effect = [False, False, True]
+    for _ in range(5):
         await tick()
-    bot.notifier.notify_broker_outage.assert_awaited_once()
+    # The network was down for Discord as well: tried until it arrived
+    assert bot.notifier.notify_broker_outage.await_count == 3
     bot.notifier.notify_data_fetch_failed.assert_not_awaited()
 
     bot.broker.get_current_price = good
@@ -169,7 +214,7 @@ async def test_one_symbol_that_fails_is_still_reported_by_name(bot):
     bot.broker.get_current_price = quote
     for symbol in ("AAPL", "MSFT"):
         await bot._process_symbol_tick(strategy, symbol)
-    await bot._report_price_errors()
+    await bot._report_broker_faults()
     kwargs = bot.notifier.notify_data_fetch_failed.await_args.kwargs
     assert kwargs == {"symbol": "AAPL", "error": "unknown ticker"}
     bot.notifier.notify_broker_outage.assert_not_awaited()

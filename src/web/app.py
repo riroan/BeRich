@@ -707,6 +707,8 @@ class DashboardState:
         self.balance_usd: Decimal = Decimal("0")
         self.cash_krw: Decimal = Decimal("0")
         self.cash_usd: Decimal = Decimal("0")
+        # Bought but not paid for yet; still inside cash_usd until T+1
+        self.unsettled_buys_usd: Decimal = Decimal("0")
         # When the broker was asked for the cash figures in use, by currency.
         # Orders sent since then are not in them (see OrderManager).
         self.cash_asked_at: dict[str, datetime] = {}

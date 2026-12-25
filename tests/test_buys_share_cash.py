@@ -208,3 +208,44 @@ async def test_a_balance_reading_is_dated_from_when_it_was_asked():
     await bot._fetch_and_apply_balance(Market.NASDAQ)
     assert bot.dashboard.cash_asked_at["usd"] <= answered[0]
     assert "krw" not in bot.dashboard.cash_asked_at
+
+
+@pytest.mark.asyncio
+async def test_filled_shares_are_not_counted_on_top_of_the_position(rig):
+    """The balance could not be read, the positions could: the filled buy
+    was in both, and the exposure limit stopped the next one."""
+    from src.core.types import Position
+
+    om, broker, state = rig
+    state.buying_power_usd = Decimal("90000")
+    await _buy(om, "AAA")
+    order = broker.orders[0]
+    order.status, order.filled_quantity = OrderStatus.FILLED, order.quantity
+    om.last_fill_at["AAA"] = datetime.now()
+    om._active_orders.clear()
+    om.risk_manager.update_positions([Position(
+        symbol="AAA", market=Market.NASDAQ, quantity=10,
+        avg_entry_price=Decimal("100"), current_price=Decimal("100"),
+        unrealized_pnl=Decimal("0"),
+    )], datetime.now() + timedelta(seconds=1))
+    om.risk_manager.limits.max_total_exposure_pct = 0.4     # $2,000, half held
+    await _buy(om, "BBB")
+    assert broker.orders[-1].symbol == "BBB" and broker.orders[-1].quantity == 20
+
+
+@pytest.mark.asyncio
+async def test_a_refused_paper_order_reserves_nothing(rig):
+    om, broker, _ = rig
+    await _buy(om, "AAA")
+    broker.orders[0].status = OrderStatus.REJECTED
+    later = datetime.now() + timedelta(days=9)
+    assert om._cash_promised(False, later, with_open=True) == 0
+
+
+@pytest.mark.asyncio
+async def test_settled_cash_leaves_out_what_is_not_paid_for(rig):
+    om, broker, state = rig
+    state.buying_power_usd, state.cash_usd = None, Decimal("1200")
+    state.unsettled_buys_usd = Decimal("1000")
+    await _buy(om, "BBB")
+    assert broker.orders[-1].quantity == 3

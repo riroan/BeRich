@@ -46,9 +46,12 @@ class RiskManager:
         """Update available cash"""
         self.available_cash = cash
 
-    def update_positions(self, positions: list[Position]) -> None:
-        """Update position state"""
+    def update_positions(
+        self, positions: list[Position], asked_at: datetime | None = None,
+    ) -> None:
+        """Update position state. ``asked_at``: when the broker was asked."""
         self._positions = {p.symbol: p for p in positions}
+        self.positions_asked_at = asked_at
 
     def _pct(self, fraction: float) -> Decimal:
         """Absolute limit = current equity × fraction.

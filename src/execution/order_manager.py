@@ -458,7 +458,9 @@ class OrderManager:
             metadata=dict(signal.metadata or {}),
         )
 
-    def _cash_promised(self, is_krx: bool, asked_at, *, with_open: bool) -> Decimal:
+    def _cash_promised(
+        self, is_krx: bool, asked_at, *, with_open: bool, held_at=None,
+    ) -> Decimal:
         """Cash that buys already sent will take, and the reading does not
         show: every buy sent since the broker was asked (``asked_at``).
 
@@ -469,6 +471,11 @@ class OrderManager:
         ``with_open`` adds the unfilled part of older buys as well, for
         figures that do not set open orders aside: KIS's 주문가능금액 does,
         the 예수금 and the positions held do not.
+
+        ``held_at``: when the positions were asked for, if the amount is
+        added to them. Shares that filled before that are among them already;
+        with the balance unreadable they stayed in here as well, and the
+        limit counted them twice.
         """
         def ours(order: Order) -> bool:
             return order.side == OrderSide.BUY and (order.market == Market.KRX) == is_krx
@@ -485,10 +492,22 @@ class OrderManager:
                 continue
             counted.add(id(order))
             closed = order.status in (OrderStatus.CANCELLED, OrderStatus.REJECTED)
-            shares = (order.filled_quantity or 0) if closed else order.quantity
-            total += shares * unit_cost
+            filled = order.filled_quantity or 0
+            if not filled and order.status == OrderStatus.FILLED:
+                filled = order.quantity
+            shares = filled if closed else order.quantity
+            filled_at = self.last_fill_at.get(order.symbol)
+            if (
+                isinstance(held_at, datetime) and filled_at is not None
+                and filled_at < held_at
+            ):
+                shares -= filled
+            total += max(shares, 0) * unit_cost
         if with_open:
             for order in self._active_orders.values():
+                if order.status in (OrderStatus.CANCELLED, OrderStatus.REJECTED):
+                    # Paper accounts leave a refused order among the active
+                    continue
                 if ours(order) and id(order) not in counted and order.price:
                     left = order.quantity - (order.filled_quantity or 0)
                     total += max(left, 0) * order.price * Decimal(str(self._cost_factor()))
@@ -579,10 +598,14 @@ class OrderManager:
             cash = float(dashboard.cash_krw)
         else:
             buying_power = dashboard.buying_power_usd
-            cash = float(
-                buying_power if buying_power is not None
-                else dashboard.cash_usd
-            )
+            if buying_power is not None:
+                cash = float(buying_power)
+            else:
+                # What was bought and is not paid for yet is still in there
+                owed = getattr(dashboard, "unsettled_buys_usd", 0)
+                cash = float(dashboard.cash_usd) - (
+                    float(owed) if isinstance(owed, Decimal) else 0.0
+                )
 
         # What the buys sent since that reading take is no longer there
         asked = getattr(dashboard, "cash_asked_at", None)
@@ -618,7 +641,10 @@ class OrderManager:
         if not is_krx:
             allowed = self.risk_manager.max_buy_quantity(
                 symbol, price,
-                pending=self._cash_promised(is_krx, asked_at, with_open=True),
+                pending=self._cash_promised(
+                    is_krx, asked_at, with_open=True,
+                    held_at=getattr(self.risk_manager, "positions_asked_at", None),
+                ),
             )
             if isinstance(allowed, int) and allowed < quantity:
                 logger.info(

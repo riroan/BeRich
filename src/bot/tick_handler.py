@@ -60,7 +60,8 @@ class TickHandlerMixin:
                 if symbol in strategy.symbols:
                     await self._process_symbol_tick(strategy, symbol)
 
-        await self._report_price_errors()
+        self.health.end_tick()
+        await self._report_broker_faults()
         self.health.forget_others({
             symbol for strategy in self.strategy_engine.get_strategies()
             for symbol in strategy.symbols
@@ -72,7 +73,7 @@ class TickHandlerMixin:
 
         await self.broadcast_tick_update()
 
-    async def _report_price_errors(self: "TradingBot") -> None:
+    async def _report_broker_faults(self: "TradingBot") -> None:
         """Tell Discord what the tick could not get.
 
         With KIS down every symbol fails, and each one had its own message:
@@ -82,17 +83,27 @@ class TickHandlerMixin:
         errors, self.health.price_errors = self.health.price_errors, []
         if not self.notifier:
             return
-        since = self.health.api.since
-        if self.health.api.faulty:
-            if self.health.outage_told is None and since is not None:
-                self.health.outage_told = since
+        since = self.health.down_since
+        if since is not None:
+            # Told only once it has arrived: when the network drops, Discord
+            # is out of reach as well, and the one message would be lost
+            if self.health.outage_told is None and (
                 await self.notifier.notify_broker_outage(
                     since, errors[-1][1] if errors else "",
                 )
+            ):
+                self.health.outage_told = since
             return
-        if self.health.outage_told is not None and since is None:
+        if self.health.outage_told is not None:
             began, self.health.outage_told = self.health.outage_told, None
             await self.notifier.notify_broker_recovered(began, datetime.now())
+        if unread := self.health.unread_markets:
+            await self.notifier.notify_account_error(
+                error=(
+                    f"보유 종목을 조회하지 못하고 있습니다 ({', '.join(unread)}). "
+                    f"조회될 때까지 이 시장은 손절을 포함한 매도가 나가지 않습니다."
+                ),
+            )
         for symbol, error in errors:
             await self.notifier.notify_data_fetch_failed(symbol=symbol, error=error)
 
@@ -332,11 +343,9 @@ class TickHandlerMixin:
             except Exception as e:
                 logger.error(f"Error fetching {symbol}: {e!r}")
                 self.health.note_price(symbol, False)
-                self.health.note_api(False)
                 self.health.price_errors.append((symbol, str(e) or repr(e)))
                 return
             self.health.note_price(symbol, bool(price and price > 0))
-            self.health.note_api(True)
 
             if not price or price <= 0:
                 logger.warning(f"[{symbol}] Invalid price: {price}")

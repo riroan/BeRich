@@ -358,13 +358,17 @@ class KISBroker:
             # 직접 주므로 체결 이력으로 재구성하지 않는다.
             usd_cash = Decimal("0")
             unsettled = Decimal("0")
+            unsettled_buys = Decimal("0")
             if output2 and isinstance(output2, list):
                 for currency_balance in output2:
                     if currency_balance.get("crcy_cd") == "USD":
                         usd_cash = Decimal(currency_balance.get("frcr_dncl_amt_2", "0") or "0")
+                        unsettled_buys = Decimal(
+                            currency_balance.get("frcr_buy_amt_smtl", "0") or "0"
+                        )
                         unsettled = (
                             Decimal(currency_balance.get("frcr_sll_amt_smtl", "0") or "0")
-                            - Decimal(currency_balance.get("frcr_buy_amt_smtl", "0") or "0")
+                            - unsettled_buys
                         )
                         break
 
@@ -387,6 +391,7 @@ class KISBroker:
                 "total_eval": usd_cash + stock_eval + unsettled,
                 "cash": usd_cash,
                 "unsettled": unsettled,
+                "unsettled_buys": unsettled_buys,
                 **await self._get_overseas_buying_power(),
             }
 

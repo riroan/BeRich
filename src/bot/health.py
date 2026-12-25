@@ -13,14 +13,13 @@ from datetime import datetime
 # One request that fails is ordinary (KIS limits the rate, a call times
 # out); this many in a row is a fault worth showing
 FAULT_AFTER = 3
-# More for the broker as a whole: the requests of a tick follow each other,
-# so three in a row can be three symbols it does not know
-API_FAULT_AFTER = 6
+# A tick with this many requests and not one answer is an outage already;
+# with fewer, the next tick has to say so as well
+OUTAGE_REQUESTS = 6
 
 
 @dataclass
 class _Streak:
-    fault_after: int = FAULT_AFTER
     count: int = 0
     since: datetime | None = None
 
@@ -33,29 +32,65 @@ class _Streak:
 
     @property
     def faulty(self) -> bool:
-        return self.count >= self.fault_after
+        return self.count >= FAULT_AFTER
+
+
+def _oldest(streaks) -> datetime:
+    return min(s.since for s in streaks if s.since is not None)
 
 
 @dataclass
 class BotHealth:
     """Failures in a row, per kind of request."""
 
-    api: _Streak = field(default_factory=lambda: _Streak(API_FAULT_AFTER))
     balance: _Streak = field(default_factory=_Streak)
-    prices: dict[str, _Streak] = field(default_factory=dict)
+    positions: dict[str, _Streak] = field(default_factory=dict)    # by market
+    prices: dict[str, _Streak] = field(default_factory=dict)       # by symbol
     # Price requests of this tick that failed: [(symbol, error)]
     price_errors: list[tuple[str, str]] = field(default_factory=list)
+    # When KIS stopped answering, once that is certain
+    down_since: datetime | None = None
     # When the outage that was reported to Discord began
     outage_told: datetime | None = None
+    # This tick's requests, and the silent tick before it
+    _answered: int = 0
+    _failed: int = 0
+    _first_failure: datetime | None = None
+    _silent_since: datetime | None = None
 
-    def note_api(self, ok: bool) -> None:
-        self.api.note(ok, datetime.now())
+    def _note(self, ok: bool) -> datetime:
+        now = datetime.now()
+        if ok:
+            self._answered += 1
+        else:
+            self._failed += 1
+            self._first_failure = self._first_failure or now
+        return now
 
-    def note_balance(self, ok: bool) -> None:
-        self.balance.note(ok, datetime.now())
+    def note_balance(self, ok: bool, *, answered: bool | None = None) -> None:
+        """``answered``: KIS replied, though the figure is of no use."""
+        now = self._note(ok if answered is None else answered)
+        self.balance.note(ok, now)
+
+    def note_positions(self, market: str, ok: bool) -> None:
+        self.positions.setdefault(market, _Streak()).note(ok, self._note(ok))
 
     def note_price(self, symbol: str, ok: bool) -> None:
-        self.prices.setdefault(symbol, _Streak()).note(ok, datetime.now())
+        self.prices.setdefault(symbol, _Streak()).note(ok, self._note(ok))
+
+    def end_tick(self) -> None:
+        """Judge the tick as a whole. An outage is nothing answered at all:
+        a row of symbols KIS has no quote for is not one, however long, when
+        others were priced."""
+        if self._answered:
+            self._silent_since = self.down_since = None
+        elif self._failed:
+            certain = self._failed >= OUTAGE_REQUESTS or self._silent_since
+            self._silent_since = self._silent_since or self._first_failure
+            if certain:
+                self.down_since = self._silent_since
+        self._answered = self._failed = 0
+        self._first_failure = None
 
     def forget_others(self, symbols: set[str]) -> None:
         """Symbols that are no longer traded cannot be missing a price."""
@@ -63,17 +98,32 @@ class BotHealth:
             if symbol not in symbols:
                 del self.prices[symbol]
 
+    @property
+    def unread_markets(self) -> list[str]:
+        """Markets whose holdings cannot be read. A sell is sized on them, so
+        no stop loss goes out there."""
+        return sorted(m for m, streak in self.positions.items() if streak.faulty)
+
     def summary(self) -> dict:
         """Keyword arguments for DashboardState.update_system_status."""
+        down = self.down_since is not None
         missing = sorted(s for s, streak in self.prices.items() if streak.faulty)
+        unread = self.unread_markets
         error = None
-        if self.api.faulty:
+        if down:
             error = (
-                f"KIS has not answered since {self.api.since:%H:%M}. "
+                f"KIS has not answered since {self.down_since:%H:%M}. "
                 f"Nothing can be bought, sold or stopped out until it does."
             )
+        elif unread:
+            since = _oldest(self.positions[m] for m in unread)
+            error = (
+                f"Holdings on {', '.join(unread)} cannot be read since "
+                f"{since:%H:%M}. Nothing there can be sold or stopped out "
+                f"until they can."
+            )
         elif missing:
-            since = min(self.prices[s].since for s in missing)
+            since = _oldest(self.prices[s] for s in missing)
             names = ", ".join(missing[:4])
             more = f" and {len(missing) - 4} more" if len(missing) > 4 else ""
             error = (
@@ -83,12 +133,12 @@ class BotHealth:
             )
         elif self.balance.faulty:
             error = (
-                f"The account balance has not been readable since "
-                f"{self.balance.since:%H:%M}. The figures are from before that."
+                f"The account balance cannot be read, or reads zero, since "
+                f"{self.balance.since:%H:%M}. Nothing is bought until it can."
             )
         return {
-            "api_connected": not self.api.faulty,
-            "account_tradable": not (self.api.faulty or self.balance.faulty),
-            "data_ok": not (self.api.faulty or missing),
+            "api_connected": not down,
+            "account_tradable": not (down or unread or self.balance.faulty),
+            "data_ok": not (down or missing),
             "error": error,
         }

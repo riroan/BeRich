@@ -107,7 +107,7 @@ class DashboardSyncMixin:
                             unrealized_pnl=Decimal(str(row["pnl"])),
                         )
                         for row in us_rows
-                    ])
+                    ], asked_at)
                 try:
                     await self.follow_outside_trades(us_rows, asked_at)
                 except Exception as e:
@@ -222,9 +222,9 @@ class DashboardSyncMixin:
             try:
                 positions = await self.broker.get_positions(market)
             except Exception:
-                self.health.note_api(False)
+                self.health.note_positions(market.value.upper(), False)
                 raise
-            self.health.note_api(True)
+            self.health.note_positions(market.value.upper(), True)
             dashboard_positions = []
             for pos in positions:
                 rsi = self.dashboard.rsi_values.get(pos.symbol)
@@ -331,6 +331,9 @@ class DashboardSyncMixin:
                 "buying_power_proceeds"
             )
             self._unsettled_usd = balance.get("unsettled", Decimal("0"))
+            self.dashboard.unsettled_buys_usd = (
+                balance.get("unsettled_buys") or Decimal("0")
+            )
         return balance
 
     async def _update_balances(
@@ -346,7 +349,10 @@ class DashboardSyncMixin:
             except Exception:
                 self.health.note_balance(False)
                 raise
-            self.health.note_balance(True)
+            # An answer of zero is as good as none: every order is refused
+            self.health.note_balance(
+                self.dashboard.balance_usd > 0, answered=True,
+            )
 
             # Keep risk equity tracking live USD balance so the
             # equity-pct limits scale intraday.
@@ -379,7 +385,7 @@ class DashboardSyncMixin:
         except Exception as e:
             logger.error(f"Failed to update balances: {e}")
             # During an outage the one message about it is enough
-            if self.notifier and not self.health.api.faulty:
+            if self.notifier and self.health.down_since is None:
                 await self.notifier.notify_account_error(error=str(e))
 
     async def _save_equity_snapshot(self: "TradingBot") -> None:
