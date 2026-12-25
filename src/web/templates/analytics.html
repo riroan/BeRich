@@ -103,6 +103,26 @@
         </div>
     </section>
 
+    {% if statistics.by_exit %}
+    <!-- What each kind of exit earned or cost: the stops against the rest -->
+    <section class="analytics-card">
+        <div class="section-title">By Exit</div>
+        <table class="data-table bench-table">
+            <thead><tr><th><span class="sr-only">Exit</span></th><th>Trades</th><th>Avg</th><th>Total</th></tr></thead>
+            <tbody>
+                {% for e in statistics.by_exit|sort(attribute='total_pnl', reverse=true) %}
+                <tr>
+                    <td>{{ e.symbol }}</td>
+                    <td>{{ e.total_trades }}</td>
+                    <td class="{{ e.avg_pnl|tone }}">{{ money0(e.avg_pnl, true) }}</td>
+                    <td class="{{ e.total_pnl|tone }}"><b>{{ money0(e.total_pnl, true)|fit(e.total_pnl, 10, "$", true) }}</b></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+
     <section class="analytics-card analytics-report-card" aria-labelledby="trade-reports-title">
         <h2 id="trade-reports-title">Trade Reports</h2>
         <div class="analytics-report-tabs" role="group" aria-label="Report period">

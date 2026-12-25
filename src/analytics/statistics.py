@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from collections import defaultdict
 import logging
 
+from src.core.types import trade_action
+
 logger = logging.getLogger(__name__)
 
 
@@ -64,6 +66,9 @@ class OverallStats:
     # By symbol
     by_symbol: list = field(default_factory=list)
 
+    # By what closed the trade; ``symbol`` holds the name of the exit
+    by_exit: list = field(default_factory=list)
+
     # By time
     by_hour: list = field(default_factory=list)
     by_day_of_week: list = field(default_factory=list)
@@ -98,6 +103,7 @@ class TradeStatistics:
         wins = []
         losses = []
         by_symbol = defaultdict(lambda: {"wins": [], "losses": [], "trades": []})
+        by_exit = defaultdict(lambda: {"wins": [], "losses": [], "trades": []})
         by_hour = defaultdict(lambda: {"wins": 0, "losses": 0, "pnl": Decimal("0")})
         by_dow = defaultdict(lambda: {"wins": 0, "losses": 0, "pnl": Decimal("0")})
         by_month = defaultdict(lambda: {"wins": 0, "losses": 0, "pnl": Decimal("0")})
@@ -119,6 +125,10 @@ class TradeStatistics:
                     ts = datetime.now()
             else:
                 ts = timestamp or datetime.now()
+
+            by_exit[self._exit_name(trade.get("reason"))][
+                "wins" if pnl >= 0 else "losses"
+            ].append(pnl)
 
             # Track wins/losses
             if pnl >= 0:
@@ -180,6 +190,7 @@ class TradeStatistics:
 
         # By symbol
         stats.by_symbol = self._calculate_symbol_stats(by_symbol)
+        stats.by_exit = self._calculate_symbol_stats(by_exit)
 
         # By time
         stats.by_hour = self._calculate_time_stats(by_hour, "hour",
@@ -194,6 +205,14 @@ class TradeStatistics:
         stats.last_30_days_win_rate = self._calculate_recent_win_rate(trades, 30)
 
         return stats
+
+    @staticmethod
+    def _exit_name(reason: str | None) -> str:
+        action = trade_action("sell", reason)
+        if action in ("stop_loss", "take_profit"):
+            return "Stop loss" if action == "stop_loss" else "Take profit"
+        # Sales from before the reason was recorded have none
+        return "Signal" if reason else "Not recorded"
 
     def _calculate_symbol_stats(self, by_symbol: dict) -> list[SymbolStats]:
         """Calculate per-symbol statistics"""
