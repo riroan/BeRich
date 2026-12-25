@@ -151,7 +151,6 @@ class TestInheritedBehaviour:
         from src.strategy import available_strategies
 
         assert {
-            "MomentumStrategy",
             "RSIMeanReversionStrategy",
             "HeikinAshiFlipStrategy",
             "RSIHeikinAshiStrategy",

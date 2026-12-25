@@ -72,8 +72,8 @@ def _bars(closes: list[float], start: str = "2022-01-03") -> list[Bar]:
 
 class TestRunSimulation:
     def test_stop_loss_triggers(self):
-        # Sharp drop: 100 → 80 means -20% from buy at 100, triggers stop_loss at -10
-        closes = [100.0] * 30 + [70.0] * 30  # huge drop, RSI low → buy → stop_loss
+        # A slow slide keeps RSI low, so it buys near 95; the drop is the stop
+        closes = [*np.linspace(100, 95, 30), *[70.0] * 30]
         df = _make_df(closes)
         result = _run_simulation(df, "TEST", _params())
         # Should have at least one stop_loss

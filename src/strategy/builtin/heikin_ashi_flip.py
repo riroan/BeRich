@@ -149,7 +149,10 @@ class HeikinAshiFlipStrategy(BaseStrategy):
         ha = heikin_ashi(df)
         bullish = (ha["ha_close"] > ha["ha_open"]).to_numpy()
         flip_up = bullish[-1] and not bullish[-2]
-        flip_down = not bullish[-1] and bullish[-2]
+        # Any bearish candle, not only the first: a sell that did not go
+        # through that day (paused, refused, down) had no second chance, and
+        # this strategy has no stop loss to fall back on
+        bearish = not bullish[-1]
 
         position = self.get_position(symbol)
         price = df["close"].iloc[-1]
@@ -173,7 +176,7 @@ class HeikinAshiFlipStrategy(BaseStrategy):
                 },
             )
 
-        if flip_down and position > 0:
+        if bearish and position > 0:
             logger.info(
                 f"[{symbol}] *** HA SELL SIGNAL *** | 양봉 → 음봉 | "
                 f"HA open {ha['ha_open'].iloc[-1]:,.2f} > "

@@ -41,7 +41,7 @@ class TestStrategyRegistry:
     def test_returns_dict(self):
         result = available_strategies()
         assert isinstance(result, dict)
-        assert len(result) >= 2  # RSI + Momentum
+        assert len(result) >= 2  # RSI and Heikin-Ashi
 
     def test_contains_rsi(self):
         result = available_strategies()
@@ -51,13 +51,9 @@ class TestStrategyRegistry:
         ]
         assert len(rsi_paths) == 1
 
-    def test_contains_momentum(self):
-        result = available_strategies()
-        momentum_paths = [
-            k for k in result
-            if "Momentum" in k
-        ]
-        assert len(momentum_paths) == 1
+    def test_does_not_offer_momentum(self):
+        """It reads ten-second ticks as daily bars and has no stop loss."""
+        assert not [k for k in available_strategies() if "Momentum" in k]
 
     def test_class_path_format(self):
         result = available_strategies()

@@ -7,12 +7,13 @@ import pytest
 
 from src.bot.dashboard_sync import DashboardSyncMixin
 from src.bot.health import FAULT_AFTER, OUTAGE_REQUESTS, BotHealth
+from src.bot.price_guard import PriceGuardMixin
 from src.bot.tick_handler import TickHandlerMixin
 from src.core.types import Market
 from src.web.app import DashboardState
 
 
-class Bot(TickHandlerMixin, DashboardSyncMixin):
+class Bot(TickHandlerMixin, PriceGuardMixin, DashboardSyncMixin):
     pass
 
 

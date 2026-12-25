@@ -33,6 +33,8 @@ BUY_BACKOFF = timedelta(minutes=30)
 # often, and for this long, before the bot is allowed to send it again
 UNCONFIRMED_RECHECK = timedelta(seconds=15)
 UNCONFIRMED_HOLD = timedelta(minutes=2)
+# How far the price may move between a signal and its order
+SIGNAL_DRIFT = 0.03
 # A stop-loss order still open after this long, with the market now below its
 # limit, cannot fill any more: it is cancelled and sent again at today's price
 REPRICE_AFTER = timedelta(seconds=60)
@@ -406,10 +408,16 @@ class OrderManager:
             self._no_order_note = "시세 조회 실패로 주문 보류"
             return None
 
+        if (changed := self._no_longer_holds(signal, price)):
+            logger.warning(f"[{signal.symbol}] {changed} (price now {price})")
+            self._no_order_note = changed
+            return None
+
         # Calculate buy quantity based on portfolio weight
         if signal.signal_type == SignalType.ENTRY_LONG:
             quantity = await self._calculate_buy_quantity(
                 signal.symbol, signal.market, price, signal.strength,
+                held=(signal.metadata or {}).get("held") or 0,
             )
             if quantity <= 0:
                 return None
@@ -458,6 +466,33 @@ class OrderManager:
             # advances stage counters on the ACTUAL fill, not at signal time.
             metadata=dict(signal.metadata or {}),
         )
+
+    @staticmethod
+    def _no_longer_holds(signal: Signal, price: Decimal) -> str | None:
+        """Why a signal is not true at the price the order would go out at.
+
+        The price is asked for again just before an order. One wrong quote
+        made a 50% loss of nothing, and the stop sold the whole holding at
+        the right price a second later. The next tick decides afresh, so a
+        real move is late by one tick at most.
+        """
+        meta = signal.metadata or {}
+        now = float(price)
+        reason, threshold = meta.get("reason"), meta.get("threshold")
+        if reason in ("stop_loss", "take_profit") and threshold is not None:
+            avg = float(meta.get("avg_price") or 0)
+            if avg <= 0:
+                return None
+            pnl_pct = (now / avg - 1) * 100
+            if reason == "stop_loss" and pnl_pct > float(threshold) + 1e-6:
+                return "주문 직전 시세가 손절선 위라 보류"
+            if reason == "take_profit" and pnl_pct < float(threshold) - 1e-6:
+                return "주문 직전 시세가 익절선 아래라 보류"
+            return None
+        decided_at = meta.get("signal_price")
+        if decided_at and abs(now / float(decided_at) - 1) > SIGNAL_DRIFT:
+            return "신호 뒤 시세가 3% 넘게 바뀌어 다시 확인"
+        return None
 
     def _cash_promised(
         self, is_krx: bool, asked_at, *, with_open: bool, held_at=None,
@@ -524,6 +559,7 @@ class OrderManager:
 
     async def _calculate_buy_quantity(
         self, symbol: str, market: Market, price, stage_portion: float,
+        held: int = 0,
     ) -> int:
         """Calculate buy quantity based on portion of REMAINING weight room.
 
@@ -536,6 +572,9 @@ class OrderManager:
         KRX and US markets are intentionally budgeted separately: KRX signals use
         KRW balance/cash, while NYSE/NASDAQ/AMEX signals use USD balance/cash.
         This avoids spending USD-buying power based on KRW cash, and vice versa.
+
+        ``held``: the strategy's own count. With the positions query failing
+        the dashboard shows none, and each rung was sized as the first.
         """
         dashboard = get_dashboard_state()
         is_krx = market == Market.KRX
@@ -566,13 +605,18 @@ class OrderManager:
                                 else 20.0
                             )
                             break
-            except Exception:
-                pass
+            except Exception as e:
+                # Not the default 20%: that is four times a 5% symbol's room.
+                # The signal is back on the next tick.
+                logger.warning(f"[{symbol}] Weight not read, no buy: {e!r}")
+                self._no_order_note = "종목 비중을 읽지 못해 매수 보류"
+                return 0
 
         # Check current position value
         current_value = 0.0
         if (pos := dashboard.positions.get(symbol)):
             current_value = pos.current_price * pos.quantity
+        current_value = max(current_value, held * float(price))
 
         # Max allowed value for this symbol
         max_symbol_value = total_value * max_weight / 100
@@ -667,6 +711,7 @@ class OrderManager:
 
     async def _submit_order(self, order: Order, signal_metadata: dict = None) -> None:
         """Submit order to broker"""
+        refused = False
         self._submitting.add(order.symbol)
         sent = None
         if order.side == OrderSide.BUY and order.price:
@@ -709,11 +754,16 @@ class OrderManager:
                     ),
                 )
         except Exception as e:
+            refused = True
             self._forget_buy(order)
             await self._on_submit_failed(order, signal_metadata, e)
         finally:
             self._submitting.discard(order.symbol)
-            self._touch(order.symbol)
+            # A refused order changed nothing. Counted as activity, one
+            # refusal a minute kept a changed share count from ever being
+            # taken over (see is_settled).
+            if not refused:
+                self._touch(order.symbol)
 
     def _forget_buy(self, order: Order) -> None:
         """A buy the broker does not have: its cash is free again."""

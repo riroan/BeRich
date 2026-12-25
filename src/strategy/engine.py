@@ -110,6 +110,9 @@ class StrategyEngine:
                 try:
                     signal = await strategy.on_bar(bar)
                     if signal:
+                        # What it was decided on: the order checks the price again
+                        if isinstance(signal.metadata, dict):
+                            signal.metadata.setdefault("signal_price", float(bar.close))
                         await self._emit_signal(signal, strategy.name)
                 except Exception as e:
                     logger.error(f"Error in strategy {strategy.name}: {e}")
@@ -193,6 +196,7 @@ class StrategyEngine:
                     timestamp=datetime.now(),
                     metadata=getattr(order, "metadata", None) or {},
                     complete=cum_q >= (order.quantity or 0),
+                    mostly=cum_q * 2 >= (order.quantity or 0),
                 )
                 await strategy.on_fill(fill)
                 if self.on_position_changed is not None:

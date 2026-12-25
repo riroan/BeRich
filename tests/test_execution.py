@@ -1033,3 +1033,39 @@ class TestZeroPortionSell:
         order = await order_manager._signal_to_order(signal)
 
         assert order.quantity == 12
+
+
+class TestBuySizingWithoutAllTheFacts:
+    """A query that failed must not make a buy bigger."""
+
+    def _dashboard(self, configs):
+        dashboard = MagicMock()
+        dashboard.balance_usd = dashboard.cash_usd = dashboard.buying_power_usd = Decimal("10000")
+        dashboard.positions = {}
+        dashboard.storage = AsyncMock()
+        dashboard.storage.get_all_strategy_configs = configs
+        return dashboard
+
+    @pytest.mark.asyncio
+    async def test_an_unread_weight_buys_nothing(self, order_manager):
+        dashboard = self._dashboard(AsyncMock(side_effect=OSError("MySQL has gone away")))
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            quantity = await order_manager._calculate_buy_quantity(
+                "AAPL", Market.NASDAQ, Decimal("100"), 1.0,
+            )
+        assert quantity == 0
+        assert "비중" in order_manager._no_order_note
+
+    @pytest.mark.asyncio
+    async def test_shares_the_dashboard_does_not_show_still_count(self, order_manager):
+        dashboard = self._dashboard(AsyncMock(
+            return_value=[{"symbols": [{"symbol": "AAPL", "max_weight": 20.0}]}],
+        ))
+        with patch(PATCH_DASHBOARD, return_value=dashboard):
+            sizes = [
+                await order_manager._calculate_buy_quantity(
+                    "AAPL", Market.NASDAQ, Decimal("100"), 1.0, held=held,
+                )
+                for held in (0, 15, 20)
+            ]
+        assert sizes == [20, 5, 0]

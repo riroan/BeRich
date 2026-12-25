@@ -360,6 +360,8 @@ class TickHandlerMixin:
             if symbol not in strategy.symbols or market is None:
                 return
 
+            if not await self.price_is_plausible(strategy, symbol, float(price)):
+                return
             if hasattr(strategy, "update_daily_close"):
                 strategy.update_daily_close(symbol, float(price))
 

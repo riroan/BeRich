@@ -772,6 +772,8 @@ class DashboardState:
         # The risk limit on one stock, as a percent of the account. Set by
         # the bot; None when no bot runs in this process.
         self.position_cap_pct: float | None = None
+        # Realized losses of a day after which the bot buys nothing more
+        self.daily_loss_limit_pct: float | None = None
 
         # Signal candidates
         self.signal_candidates: list[SignalCandidate] = []
@@ -3198,6 +3200,10 @@ def create_app() -> FastAPI:
                 commission_pct=body.commission_pct,
                 slippage_pct=body.slippage_pct,
                 position_cap=(dashboard_state.position_cap_pct or 100.0) / 100,
+                daily_loss_limit=(
+                    dashboard_state.daily_loss_limit_pct / 100
+                    if dashboard_state.daily_loss_limit_pct else None
+                ),
             )
             result["skipped"] = sorted(set(result["skipped"]) | set(missing))
             for row in result["symbols"]:

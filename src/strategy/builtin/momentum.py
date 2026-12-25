@@ -6,7 +6,13 @@ from src.strategy.base import BaseStrategy
 
 
 class MomentumStrategy(BaseStrategy):
-    """Momentum strategy using RSI and Moving Averages"""
+    """Momentum strategy using RSI and Moving Averages.
+
+    Not offered for new strategies: it takes every ten-second tick for a
+    daily bar, so its averages cover minutes, and it has no stop loss.
+    """
+
+    selectable = False
 
     @property
     def name(self) -> str:

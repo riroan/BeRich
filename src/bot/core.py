@@ -23,7 +23,7 @@ from src.risk.manager import RiskManager
 from src.risk.limits import RiskLimits
 from src.utils.config import Config
 from src.utils.scheduler import (
-    TradingScheduler, Session, get_current_session, settled_bars,
+    TradingScheduler, Session, get_current_session, has_price, settled_bars,
 )
 from src.utils.notifier import DiscordNotifier
 from src.web.app import get_dashboard_state
@@ -35,6 +35,7 @@ from src.bot._utils import (
 )
 from src.bot.warmup import WarmupManager
 from src.bot.tick_handler import TickHandlerMixin
+from src.bot.price_guard import JUMP, PriceGuardMixin, bars_rescaled
 from src.bot.runtime_state import RuntimeStateMixin
 from src.bot.dashboard_sync import DashboardSyncMixin
 from src.bot.data_loader import DataLoaderMixin
@@ -47,7 +48,8 @@ BRIEFING_CATCH_UP = timedelta(hours=3)
 
 
 class TradingBot(
-    TickHandlerMixin, DashboardSyncMixin, DataLoaderMixin, RuntimeStateMixin,
+    TickHandlerMixin, PriceGuardMixin, DashboardSyncMixin, DataLoaderMixin,
+    RuntimeStateMixin,
 ):
     """Main trading bot application"""
 
@@ -172,6 +174,7 @@ class TradingBot(
             account_value=account_value,
         )
         self.dashboard.position_cap_pct = limits.max_position_pct * 100
+        self.dashboard.daily_loss_limit_pct = limits.max_daily_loss_pct * 100
         logger.info(f"Risk manager initialized with account value: {account_value:,}")
         real_broker = getattr(
             self.broker, "_real_broker", self.broker,
@@ -662,14 +665,22 @@ class TradingBot(
                 try:
                     await asyncio.sleep(1)  # rate limit
                     bars = await self.broker.get_historical_bars(
-                        symbol=symbol, market=strategy.market_for(symbol), days=5,
+                        symbol=symbol, market=strategy.market_for(symbol),
+                        # The whole window, in the same one request: that is
+                        # where a split or another adjustment shows
+                        days=getattr(strategy, "history_window", 4) + 1,
                     )
+                    bars = [b for b in bars if has_price(b)]
                     if not bars:
+                        continue
+                    if self._replaced_adjusted_bars(strategy, symbol, bars):
+                        done.add((strategy, symbol))
                         continue
                     # All of them, oldest first: a day whose bar never came
                     # stayed a hole in the RSI until the next restart
-                    for bar in sorted(bars, key=lambda b: b.timestamp)[:-1]:
-                        strategy.confirm_daily_bar(symbol, bar)
+                    for bar in sorted(bars, key=lambda b: b.timestamp)[-5:-1]:
+                        if self._on_todays_scale(symbol, bar):
+                            strategy.confirm_daily_bar(symbol, bar)
                     if strategy.confirm_daily_bar(symbol, bars[-1]) == "appended":
                         done.add((strategy, symbol))
                 except Exception as e:
@@ -688,6 +699,34 @@ class TradingBot(
             )
         else:
             logger.info("Daily-bar confirmation poll complete (all slid)")
+
+    def _on_todays_scale(self, symbol: str, bar) -> bool:
+        """Whether a bar's close is anywhere near the last price seen."""
+        last_tick = self._guard_state()[0].get(symbol)
+        close = getattr(bar, "close", None)
+        if last_tick is None or not isinstance(close, Decimal):
+            return True
+        return last_tick / JUMP <= float(close) <= last_tick * JUMP
+
+    def _replaced_adjusted_bars(self, strategy, symbol: str, bars: list) -> bool:
+        """Load the broker's bars afresh when it has adjusted past ones. The
+        adjusted day on top of old bars is a cliff in the RSI for weeks."""
+        if not hasattr(strategy, "get_dataframe") or len(bars) < 6:
+            return False
+        ratio = bars_rescaled(strategy, symbol, bars)
+        if ratio is None or not self._on_todays_scale(symbol, bars[-1]):
+            return False
+        closes = [float(b.close) for b in bars]
+        if any(
+            max(a / b, b / a) > JUMP and max(a / b, b / a) > 0.9 * max(ratio, 1 / ratio)
+            for a, b in zip(closes, closes[1:])
+        ):
+            # The other way round: ours are adjusted already, the broker's
+            # still have the cliff in them
+            return False
+        logger.warning(f"[{symbol}] Past bars were adjusted (×{1 / ratio:.4f}): reloaded")
+        strategy.initialize({symbol: settled_bars(bars)})
+        return True
 
     async def _config_sync_loop(self) -> None:
         """Reconcile strategy symbols from the DB regardless of market hours.

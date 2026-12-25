@@ -42,7 +42,9 @@ def calculate_rsi(
 
     rs = avg_gain / avg_loss.replace(0, 1e-10)  # Avoid division by zero
     rsi = 100 - (100 / (1 + rs))
-    return rsi
+    # No gains and no losses is no direction: the division above made it 0,
+    # which is the deepest buy signal there is
+    return rsi.mask((avg_gain == 0) & (avg_loss == 0), 50.0)
 
 
 class RSIBase(NamedTuple):

@@ -22,7 +22,8 @@ def available_strategies() -> dict[str, str]:
         class_path = f"{cls.__module__}.{cls.__name__}"
         if class_path in result:
             continue
-        result[class_path] = cls.__name__
+        if getattr(cls, "selectable", True):
+            result[class_path] = cls.__name__
         stack.extend(cls.__subclasses__())
     return result
 

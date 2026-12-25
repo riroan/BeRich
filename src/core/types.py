@@ -145,6 +145,8 @@ class Fill:
     # rung that never sold its share. Defaults True so fills reconstructed
     # from the DB or built in tests keep the old behaviour.
     complete: bool = True
+    # Did it reach at least half of that quantity?
+    mostly: bool = False
 
 
 def realized_pct(pnl, price, quantity) -> float | None:

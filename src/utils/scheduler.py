@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime, time, timedelta, date
+from decimal import Decimal
 from enum import Enum
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -57,8 +58,14 @@ def is_us_early_close(d: date) -> bool:
         return False
 
 
+def has_price(bar) -> bool:
+    close = getattr(bar, "close", None)
+    return not (isinstance(close, (int, float, Decimal)) and close <= 0)
+
+
 def settled_bars(bars: list, now: datetime | None = None) -> list:
-    """Daily bars without one whose session has not closed yet.
+    """Daily bars without one whose session has not closed yet, nor any
+    without a price (one close of 0 bends the RSI for weeks).
 
     KIS lists today's bar while it is still forming. Loaded as a closed day,
     with the live price put on top of it, a bot restarted during the session
@@ -71,6 +78,8 @@ def settled_bars(bars: list, now: datetime | None = None) -> list:
     )
 
     def closed(bar) -> bool:
+        if not has_price(bar):
+            return False
         stamp = getattr(bar, "timestamp", None)
         if not isinstance(stamp, datetime):
             return True

@@ -222,7 +222,12 @@ class RSIMeanReversionStrategy(BaseStrategy):
     async def calculate_signal(self, symbol: str) -> Signal | None:
         # Use daily bars for RSI calculation
         df = self.get_daily_dataframe(symbol)
-        if len(df) < self.required_history:
+        # A new listing has too few days for an RSI, but its shares can fall
+        # like any others: the P&L ladders below need only price and basis
+        has_rsi = len(df) >= self.required_history
+        if not has_rsi and (
+            symbol not in self._live_price or self.get_position(symbol) <= 0
+        ):
             return None
 
         # Parameters
@@ -267,10 +272,13 @@ class RSIMeanReversionStrategy(BaseStrategy):
         ])
 
         # Calculate RSI
-        df["rsi"] = self._calculate_rsi(df["close"], rsi_period)
-
-        current_rsi = df["rsi"].iloc[-1]
-        current_price = Decimal(str(df["close"].iloc[-1]))
+        if has_rsi:
+            df["rsi"] = self._calculate_rsi(df["close"], rsi_period)
+            current_rsi = df["rsi"].iloc[-1]
+            current_price = Decimal(str(df["close"].iloc[-1]))
+        else:
+            current_rsi = float("nan")
+            current_price = Decimal(str(self._live_price[symbol]))
         current_position = self.get_position(symbol)
         current_buy_stage = self._buy_stages.get(symbol, 0)
         current_sell_stage = self._sell_stages.get(symbol, 0)
@@ -359,16 +367,20 @@ class RSIMeanReversionStrategy(BaseStrategy):
                     market=self.market_for(symbol),
                     strength=portion,
                     metadata={
-                        "rsi": float(current_rsi),
+                        "rsi": float(current_rsi) if has_rsi else None,
                         "reason": reason,
                         "pnl": pnl,
                         "pnl_pct": pnl_pct,
                         "avg_price": float(avg_price),
+                        "threshold": threshold,
                         "sell_portion": portion,
                         "stage": stage_idx + 1,
                         "total_stages": len(levels),
                     },
                 )
+
+        if not has_rsi:
+            return None
 
         # Staged selling: progress to the next stage immediately when its
         # threshold is hit. Cooldown resets the ladder back to stage 1.
@@ -537,6 +549,7 @@ class RSIMeanReversionStrategy(BaseStrategy):
                     "rsi": float(current_rsi),
                     "reason": f"avg_down_stage_{buy_stage_idx + 1}",
                     "entry_price": float(current_price),
+                    "held": int(current_position),
                     "avg_price": float(self._entry_prices.get(symbol, current_price)),
                     "stage": buy_stage_idx + 1,
                     "total_stages": len(avg_down_levels),
@@ -683,7 +696,12 @@ class RSIMeanReversionStrategy(BaseStrategy):
             # so the next tick re-sizes against what is actually still held.
             # Without this, one partial fill retires a one-rung ladder — any
             # scalar stop_loss — and the remainder is never sold.
-            if target_stage is not None and fill.complete:
+            # Money-taking rungs differ: sent again after most of it filled,
+            # a 50% rung sold 74 of 100 shares. Half is enough for those.
+            spent = fill.complete if reason == "stop_loss" else (
+                fill.complete or fill.mostly
+            )
+            if target_stage is not None and spent:
                 if reason == "stop_loss":
                     self._sl_stages[symbol] = target_stage
                     self._last_sl_time[symbol] = datetime.now()

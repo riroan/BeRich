@@ -223,6 +223,14 @@ class _Account:
     """The money every symbol in a run shares."""
     capital: float
     total_fees: float = 0.0
+    # The live daily loss limit, a fraction of the account; None: no limit
+    loss_limit: float | None = None
+    day: object = None
+    day_pnl: float = 0.0        # realized so far on ``day``
+
+    def halted(self, value: float) -> bool:
+        """Whether the day's losses stop further buys, as they do live."""
+        return self.loss_limit is not None and self.day_pnl < -self.loss_limit * value
 
 
 class _Book:
@@ -275,12 +283,16 @@ def _apply_bar(
     balance.
     """
     pos, strategy = book.pos, book.strategy
+    if account.day != date:
+        account.day, account.day_pnl = date, 0.0
     price = row["Close"]
     book.last_price = float(price)
 
     for signal in strategy.decide(date, row):
         base_price = signal.price if signal.price is not None else price
         if signal.side == "buy":
+            if account.halted(account_value()):
+                continue
             fill_price = base_price * (1 + slip)
             # Match the live sizing (OrderManager._calculate_buy_quantity):
             # buy_amount = (account value × max_weight − held value) ×
@@ -340,6 +352,7 @@ def _apply_bar(
         commission = proceeds * fee
         account.capital += proceeds - commission
         account.total_fees += commission
+        account.day_pnl += float(fill_price - avg_price) * shares_to_sell
         pos.cost -= avg_price * shares_to_sell
         pos.shares -= shares_to_sell
         if pos.shares == 0:
@@ -513,6 +526,7 @@ def run_portfolio_simulation(
     commission_pct: float = 0.0,
     slippage_pct: float = 0.0,
     position_cap: float = 1.0,
+    daily_loss_limit: float | None = None,
 ) -> dict:
     """Run several symbols against ONE account, as the live bot does.
 
@@ -522,6 +536,8 @@ def run_portfolio_simulation(
     limited by what is left, so a crowded day runs out of money exactly as
     the bot does. ``position_cap`` is the live risk limit on any one stock
     (risk.max_position_pct), which holds even where a weight is set higher.
+    ``daily_loss_limit`` is risk.max_daily_loss_pct: once a day's realized
+    losses pass it, nothing more is bought that day.
     On each date the symbols are processed in the order
     given, which is the order the live tick loop walks them.
 
@@ -535,7 +551,7 @@ def run_portfolio_simulation(
     """
     fee = commission_pct / 100.0
     slip = slippage_pct / 100.0
-    account = _Account(capital=initial_capital)
+    account = _Account(capital=initial_capital, loss_limit=daily_loss_limit)
 
     books: list[_Book] = []
     skipped: list[str] = []

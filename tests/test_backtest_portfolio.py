@@ -299,3 +299,44 @@ def test_the_risk_limit_on_one_stock_holds_in_the_backtest_too():
     assert capped["avg_invested_pct"] < _run({"A": df}, {"A": 0.8})["avg_invested_pct"]
     # below the limit it changes nothing
     assert _run({"A": df}, {"A": 0.2}, position_cap=0.25)["equity"] == _run({"A": df}, {"A": 0.2})["equity"]
+
+
+def test_a_day_of_losses_ends_the_days_buying_as_it_does_live():
+    """The bot refuses buys once the day's realized loss passes the limit
+    (risk.max_daily_loss_pct); the backtest bought on."""
+    from scripts.backtest_engine import BacktestSignal as Signal, _Account, _apply_bar, _Book
+
+    class Scripted:
+        def __init__(self, *signals):
+            self.signals = signals
+
+        def bind(self, pos):
+            self.pos = pos
+
+        def decide(self, date, row):
+            return self.signals
+
+        def on_fill(self, *args):
+            pass
+
+    def buys(limit, day_two=False):
+        account = _Account(capital=10_000, loss_limit=limit)
+        loser = _Book("A", Scripted(Signal("sell", 1.0, "stop_loss")), None)
+        loser.pos.shares, loser.pos.cost = 100, 10_000.0            # bought at 100
+        buyer = _Book("B", Scripted(Signal("buy", 0.5, "rsi")), None)
+        day = pd.Timestamp("2026-03-02")
+        books = [loser, buyer]
+
+        def value():
+            return account.capital + sum(b.pos.shares * b.last_price for b in books)
+
+        _apply_bar(loser, account, day, {"Close": 95.0}, value, 0, 0)      # -500, 2.6%
+        if day_two:
+            day += pd.Timedelta(days=1)
+        _apply_bar(buyer, account, day, {"Close": 10.0}, value, 0, 0)
+        return len(buyer.buy_events)
+
+    assert buys(limit=0.02) == 0
+    assert buys(limit=0.03) == 1
+    assert buys(limit=None) == 1
+    assert buys(limit=0.02, day_two=True) == 1
