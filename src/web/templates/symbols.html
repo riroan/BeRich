@@ -110,6 +110,14 @@
                     <span class="pct">%</span>
                     <button type="button" class="step-btn" tabindex="-1" onclick="stepWeight({{ s.id }}, {{ s.symbol|tojson|forceescape }}, 1)" aria-label="Increase {{ s.symbol }} weight">+</button>
                     <span class="sym-shares" aria-live="polite"></span>
+                    {# Who buys first when cash is short: the bot goes down the list #}
+                    <span class="sym-sheet-label">Buy priority</span>
+                    <span class="sym-order" role="group" aria-label="{{ s.symbol }} buy priority" title="When cash is short, symbols higher on the list buy first">
+                        <button type="button" onclick="stepOrder({{ s.id }}, {{ s.symbol|tojson|forceescape }}, -1)" aria-label="Move {{ s.symbol }} up">&uarr;</button>
+                        <span class="sym-order-at" aria-live="polite"></span>
+                        <button type="button" onclick="stepOrder({{ s.id }}, {{ s.symbol|tojson|forceescape }}, 1)" aria-label="Move {{ s.symbol }} down">&darr;</button>
+                    </span>
+                    <span class="sym-order-note">When cash is short, symbols higher on the list buy first.</span>
                     <button class="btn-danger" onclick="removeSymbol({{ s.id }}, {{ s.symbol|tojson|forceescape }})" aria-label="Delete {{ s.symbol }}"><span class="del-x" aria-hidden="true">&#x2715;</span><span class="del-text">Delete {{ s.symbol }}</span></button>
                 </div>
                 </fieldset>
@@ -329,10 +337,91 @@
         function flushAllWeightSaves(keepalive = false) {
             [...pendingWeightSaves.keys()].forEach(key => flushWeightSave(key, keepalive));
         }
+        // ---- Buy priority: a symbol's place in its strategy's list ----
+        const orderRows = id => [...document.querySelectorAll(`.strategy-group [data-id="${id}"]`)];
+        const pendingOrder = new Map();     // id|symbol -> {id, symbol, position, timer}
+        function showOrder(row, position, total) {
+            row.querySelector('.sym-order-at').textContent = `${position + 1} of ${total}`;
+            const [up, down] = row.querySelectorAll('.sym-order button');
+            up.disabled = position <= 0;
+            down.disabled = position >= total - 1;
+        }
+        function showAllOrders(id) {
+            const rows = orderRows(id);
+            rows.forEach((row, i) => showOrder(row, i, rows.length));
+        }
+        new Set([...document.querySelectorAll('.sym-row')].map(r => r.dataset.id)).forEach(showAllOrders);
+
+        // Several taps are one move, saved where they end
+        function stepOrder(id, symbol, dir) {
+            const rows = orderRows(id);
+            const at = rows.findIndex(r => r.dataset.symbol === symbol);
+            if (at < 0) return;
+            const key = id + '|' + symbol;
+            const from = pendingOrder.has(key) ? pendingOrder.get(key).position : at;
+            const position = Math.min(rows.length - 1, Math.max(0, from + dir));
+            showOrder(rows[at], position, rows.length);
+            clearTimeout((pendingOrder.get(key) || {}).timer);
+            pendingOrder.set(key, {id, symbol, position, timer: setTimeout(() => flushOrder(key), 600)});
+        }
+        // The rows in the order the server holds
+        function applyOrder(id, order) {
+            const rows = new Map(orderRows(id).map(r => [r.dataset.symbol, r]));
+            const present = order.map(s => rows.get(s)).filter(Boolean);
+            if (!present.length) return;
+            const focused = document.activeElement;
+            const group = present[0].parentElement;
+            present.forEach(r => group.appendChild(r));
+            if (focused && group.contains(focused)) focused.focus({preventScroll: true});
+            showAllOrders(id);
+        }
+        async function flushOrder(key, keepalive = false) {
+            const move = pendingOrder.get(key);
+            if (!move) return;
+            clearTimeout(move.timer);
+            pendingOrder.delete(key);
+            const {id, symbol, position} = move;
+            try {
+                const resp = await fetch(`/api/symbols/${id}/order?symbol=${encodeURIComponent(symbol)}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({position}),
+                    keepalive,
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const {order} = await resp.json();
+                if (pendingOrder.has(key)) return;      // tapped on: that move decides
+                applyOrder(id, order);
+                setSymbolStatus(`${symbol} buys ${order.indexOf(symbol) + 1} of ${order.length}.`, 'success');
+            } catch (e) {
+                const order = await storedOrder(id);
+                if (pendingOrder.has(key)) return;
+                if (!order) {
+                    showAllOrders(id);
+                    setSymbolStatus(`Could not confirm ${symbol}'s place. It is shown as it was — reload to check.`, 'error');
+                    return;
+                }
+                applyOrder(id, order);
+                if (order.indexOf(symbol) === position) setSymbolStatus(`${symbol} buys ${position + 1} of ${order.length}.`, 'success');
+                else setSymbolStatus(`${symbol} was not moved — the change did not go through.`, 'error');
+            }
+        }
+        async function storedOrder(id) {
+            try {
+                const resp = await fetch('/api/strategies');
+                if (!resp.ok) return null;
+                const config = ((await resp.json()).strategies || []).find(c => String(c.id) === String(id));
+                return config ? (config.symbols || []).map(e => (typeof e === 'string' ? e : e.symbol)) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
         // Leaving the page (or the app going to the background) must not drop an edit
-        window.addEventListener('pagehide', () => flushAllWeightSaves(true));
+        const flushAllOrders = () => [...pendingOrder.keys()].forEach(key => flushOrder(key, true));
+        window.addEventListener('pagehide', () => { flushAllWeightSaves(true); flushAllOrders(); });
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') flushAllWeightSaves(true);
+            if (document.visibilityState === 'hidden') { flushAllWeightSaves(true); flushAllOrders(); }
         });
 
         // Each row is locked behind its own fieldset so a stray tap can't move a
@@ -350,6 +439,7 @@
             document.getElementById('edit-backdrop').classList.toggle('show', editing);
             if (!editing) {
                 flushAllWeightSaves();
+                [...pendingOrder.keys()].forEach(key => flushOrder(key));
                 refreshSummary(row);
             }
         }
@@ -552,6 +642,7 @@
                         const group = row.closest('.strategy-group');
                         row.remove();
                         const left = group.querySelectorAll('.sym-row').length;
+                        showAllOrders(id);
                         if (left) group.querySelector('.section-title .count').textContent = `${left} symbol${left === 1 ? '' : 's'}`;
                         else group.remove();
                         if (!document.querySelector('.sym-row')) { location.reload(); return; }

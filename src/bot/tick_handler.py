@@ -198,6 +198,11 @@ class TickHandlerMixin:
                         f"[{name}] Symbols synced: "
                         f"{sorted(enabled)}"
                     )
+                elif (listed := list(dict.fromkeys(order[name]))) != strategy.symbols:
+                    # The same symbols in another order: who buys first when
+                    # cash is short
+                    strategy.symbols = listed
+                    logger.info(f"[{name}] Order is now {listed}")
 
             if changed:
                 # A symbol switched off has its ladder state only in memory

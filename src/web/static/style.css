@@ -4580,3 +4580,30 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
     .strategy-group .sym-row.is-off > :not(.sym-edit-btn):not(.sym-fields),
     .strategy-group .sym-row.is-off .sym-sum-weight { opacity: .6; }
 }
+
+/* Buy priority: shown while a row is edited. On a desktop between the weight
+   and the delete button, in the phone's sheet on a line of its own. */
+.sym-order { display: none; align-items: center; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sym-row.editing .sym-order { display: inline-flex; }
+.sym-order button {
+    width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 1px solid var(--field);
+    background: var(--bg); color: var(--text); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+}
+.sym-order button:disabled { opacity: .35; cursor: default; }
+.sym-order-at { min-width: 52px; text-align: center; color: var(--dim); white-space: nowrap; }
+.sym-order-note { display: none; }
+@media (max-width: 768px) {
+    .sym-row.editing .sym-order { flex: 1 0 100%; gap: 8px; }
+    .sym-order button { width: 40px; height: 40px; font-size: 16px; }
+    .sym-order-at { min-width: 70px; color: var(--text); font-size: 14px; font-weight: 600; }
+    .sym-order-note { display: block; flex: 1 0 100%; color: var(--dim); font-size: 12px; line-height: 1.4; }
+}
+@media (min-width: 769px) {
+    /* The controls need more than a row has left beside the name: they get
+       the next line, in the order they are read */
+    .strategy-group .sym-row.editing { flex-wrap: wrap; row-gap: 10px; }
+    .strategy-group .sym-row.editing .sym-controls { flex: 1 0 100%; justify-content: flex-start; gap: 10px; }
+    .strategy-group .sym-row.editing .sym-shares { width: auto; min-width: 64px; }
+    .strategy-group .sym-row.editing .btn-danger { margin-left: auto; }
+    .sym-order::before { content: "Priority"; color: var(--dim); margin-left: 8px; }
+}

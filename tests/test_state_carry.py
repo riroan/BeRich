@@ -401,3 +401,12 @@ async def test_symbols_keep_the_order_of_the_symbols_page():
     rsi = _rsi("rsi", names[3:7])
     await _sync(_sync_bot([rsi], [_cfg("rsi", names)]))
     assert rsi.symbols == names
+
+
+@pytest.mark.asyncio
+async def test_a_new_order_reaches_the_running_bot():
+    rsi = _rsi("rsi", ["AAPL", "MSFT"])
+    bot = _sync_bot([rsi], [_cfg("rsi", ["MSFT", "AAPL"])])
+    await _sync(bot)
+    assert rsi.symbols == ["MSFT", "AAPL"]
+    bot.reload_strategies.assert_not_awaited()

@@ -4216,6 +4216,49 @@ def create_app() -> FastAPI:
         finally:
             await storage.close()
 
+    class OrderUpdate(BaseModel):
+        # The place itself rather than "one up": a request whose reply is
+        # lost and that is sent again then changes nothing further
+        position: int = Field(..., ge=0)
+
+    @app.post("/api/symbols/{config_id}/order")
+    @_one_config_write_at_a_time
+    async def update_symbol_order(
+        config_id: int, body: OrderUpdate, symbol: str,
+    ):
+        """Put a symbol at a place (from 0) in its strategy's list. The bot
+        goes through the list from the top, so when cash is short the
+        symbols higher up buy first."""
+        storage = await _get_web_storage()
+        if not storage:
+            raise HTTPException(
+                status_code=503, detail="Storage not available",
+            )
+        try:
+            config = await storage.get_strategy_config_by_id(config_id)
+            if not config:
+                raise HTTPException(
+                    status_code=404, detail="Strategy config not found",
+                )
+
+            def name_of(entry) -> str:
+                return entry["symbol"] if isinstance(entry, dict) else entry
+
+            symbols = list(config["symbols"])
+            at = next(
+                (i for i, s in enumerate(symbols) if name_of(s) == symbol.upper()),
+                None,
+            )
+            if at is None:
+                raise HTTPException(
+                    status_code=404, detail="Symbol not found",
+                )
+            symbols.insert(min(body.position, len(symbols) - 1), symbols.pop(at))
+            await storage.update_strategy_config(config["name"], symbols=symbols)
+            return {"order": [name_of(s) for s in symbols]}
+        finally:
+            await storage.close()
+
     class SectorUpdate(BaseModel):
         sector: str
 

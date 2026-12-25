@@ -413,3 +413,41 @@ def test_toggle_without_a_wanted_state_still_flips(client):
 
     assert client.post(url).json()["enabled"] is True
     assert client.post(url).json()["enabled"] is False
+
+
+# ---- buy priority: a symbol's place in its strategy's list ----
+
+
+def _names(client, strategy="rsi"):
+    config = next(
+        c for c in client.get("/api/strategies").json()["strategies"]
+        if c["name"] == strategy
+    )
+    return config["id"], [s["symbol"] for s in config["symbols"]], config["symbols"]
+
+
+def test_a_symbol_can_be_put_at_another_place(client):
+    config_id, _, _ = _names(client)
+    for symbol in ("NVDA", "TSLA"):
+        assert client.post("/api/symbols", json={
+            "symbol": symbol, "market": "nasdaq", "strategy_name": "rsi",
+            "max_weight": 12.5, "sector": "",
+        }).status_code == 200
+    before = {s["symbol"]: s for s in _names(client)[2]}
+
+    def put(symbol, position):
+        resp = client.post(
+            f"/api/symbols/{config_id}/order?symbol={symbol}",
+            json={"position": position},
+        )
+        return resp.status_code, resp.json().get("order")
+
+    assert put("TSLA", 0) == (200, ["TSLA", "AAPL", "NVDA"])
+    assert put("TSLA", 0) == (200, ["TSLA", "AAPL", "NVDA"])     # sent twice
+    assert put("AAPL", 99) == (200, ["TSLA", "NVDA", "AAPL"])
+    assert put("ZZZ", 0)[0] == 404
+    assert put("AAPL", -1)[0] == 422
+
+    _, names, entries = _names(client)
+    assert names == ["TSLA", "NVDA", "AAPL"]
+    assert {s["symbol"]: s for s in entries} == before      # nothing else changed
