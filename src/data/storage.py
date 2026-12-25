@@ -3,7 +3,9 @@ from decimal import Decimal
 from typing import Any
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import Float, Integer, cast, delete, func, select, type_coerce
+from sqlalchemy import (
+    Float, Integer, cast, delete, func, select, type_coerce, update,
+)
 from sqlalchemy.exc import DBAPIError
 import logging
 
@@ -539,6 +541,29 @@ class Storage:
             ]
 
     # ==================== Price/RSI ====================
+
+    async def rescale_prices(self, symbol: str, ratio: float) -> int:
+        """Divide a symbol's stored prices by ``ratio``: 4 after a 4:1 split,
+        0.1 after a 1:10 merger. Its charts and today's change are drawn from
+        these. The same call with 1 / ratio undoes it. Trades keep the prices
+        they were made at. Returns the number of ticks changed."""
+        if not ratio > 0:
+            raise ValueError(f"ratio must be above zero, not {ratio}")
+        by = Decimal(str(ratio))
+        async with self.async_session() as session:
+            ticks = await session.execute(
+                update(PriceRSIModel).where(PriceRSIModel.symbol == symbol)
+                .values(price=PriceRSIModel.price / by)
+            )
+            days = DailyCloseRSIModel
+            await session.execute(
+                update(days).where(days.symbol == symbol).values(
+                    close=days.close / by, open=days.open / by,
+                    high=days.high / by, low=days.low / by,
+                )
+            )
+            await session.commit()
+        return ticks.rowcount or 0
 
     async def save_price_rsi(
         self,

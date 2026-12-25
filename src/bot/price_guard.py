@@ -55,6 +55,15 @@ def _near(a: float, b: float, within: float) -> bool:
     return a > 0 and b > 0 and max(a / b, b / a) <= 1 + within
 
 
+def _exact(ratio: float) -> float:
+    """The split ratio a measured one stands for: 3.98 is 4, 0.1003 is 1/10."""
+    size = max(ratio, 1 / ratio)
+    for k in (SMALL_SPLIT, *SPLIT_RATIOS):
+        if _near(size, k, 0.02):
+            return k if ratio > 1 else 1 / k
+    return ratio
+
+
 def _wait_for(ratio: float) -> timedelta | None:
     """How long a jump of this size may be a split KIS has not shown yet."""
     size = max(ratio, 1 / ratio)
@@ -94,6 +103,8 @@ class PriceGuardMixin:
 
     # Provided by TradingBot
     broker: Any
+    storage: Any
+    dashboard: Any
     notifier: Any
     strategy_engine: Any
 
@@ -102,6 +113,12 @@ class PriceGuardMixin:
         if state is None:
             state = self.__dict__["_price_guard"] = ({}, {})
         return state
+
+    def note_count_change(
+        self, symbol: str, before: int, after: int, at: datetime,
+    ) -> None:
+        """The broker's share count changed without a trade of ours."""
+        self.__dict__.setdefault("_count_changes", {})[symbol] = (after / before, at)
 
     async def price_is_plausible(
         self, strategy: Any, symbol: str, price: float, now: datetime | None = None,
@@ -193,6 +210,14 @@ class PriceGuardMixin:
                           position.quantity / held, 0.1)
             ):
                 by_count = position.quantity / held
+            elif position.quantity == held:
+                # Taken over already, as shares changed outside the bot,
+                # when the balance was split before the price was
+                ratio, at = self.__dict__.get("_count_changes", {}).get(
+                    symbol, (0.0, datetime.min),
+                )
+                if _near(ratio, last / price, 0.25) and datetime.now() - at < WAIT_SPLIT * 3:
+                    by_count = ratio
 
         if by_bars is None and by_count is None:
             return False
@@ -211,9 +236,11 @@ class PriceGuardMixin:
                     scaled = frame.copy()
                     scaled[cols] = scaled[cols] / by_count
                     getattr(strategy, attr)[symbol] = scaled
+        self.__dict__.get("_count_changes", {}).pop(symbol, None)
         what = reconcile_with_broker(strategy, symbol, position) if position else None
         logger.warning(f"[{symbol}] Split taken over: {last:g} → {price:g}; {what}")
         await self._after_fill(strategy, symbol)  # type: ignore[attr-defined]
+        charts = await self._rescale_history(symbol, _exact(by_count or by_bars or 1.0))
         if self.notifier:
             shares = (
                 f"보유: {held}주 @ ${float(basis or 0):,.2f} → {position.quantity}주 "
@@ -222,7 +249,18 @@ class PriceGuardMixin:
             await self.notifier.send(
                 f"ℹ️ **[{symbol}] 주식 분할(병합)을 반영했습니다**\n```\n"
                 f"시세: ${last:,.2f} → ${price:,.2f}\n{shares}"
-                f"RSI와 평단이 새 기준으로 바뀌었고 매매를 계속합니다. 차트의 과거 "
-                f"가격은 scripts/adjust_split.py 로 맞출 수 있습니다.\n```",
+                f"RSI와 평단이 새 기준으로 바뀌었고 매매를 계속합니다. {charts}\n```",
             )
         return True
+
+    async def _rescale_history(self, symbol: str, ratio: float) -> str:
+        """Put the stored prices, which the charts draw, on the new scale."""
+        try:
+            await self.storage.rescale_prices(symbol, ratio)
+        except Exception as e:
+            logger.warning(f"[{symbol}] Stored prices not rescaled: {e!r}")
+            return "차트의 과거 가격은 바꾸지 못했습니다(scripts/adjust_split.py)."
+        for name in ("price_history", "rsi_history"):
+            getattr(self.dashboard, name, {}).pop(symbol, None)
+        logger.warning(f"[{symbol}] Stored prices divided by {ratio:g}")
+        return "차트의 과거 가격도 함께 환산했습니다."

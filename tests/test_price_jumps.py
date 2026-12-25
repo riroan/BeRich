@@ -57,6 +57,8 @@ def make(monkeypatch):
         bot.broker = _Broker(_bars(), (held, avg) if held else None)
         bot.notifier = SimpleNamespace(send=AsyncMock())
         bot._after_fill = AsyncMock()
+        bot.storage = SimpleNamespace(rescale_prices=AsyncMock())
+        bot.dashboard = SimpleNamespace(price_history={"AAPL": [1]}, rsi_history={})
         return bot, strategy
 
     return build
@@ -111,6 +113,9 @@ async def test_a_split_the_bars_show_is_taken_over(make):
     assert 40 < strategy.get_current_rsi("AAPL") < 60
     assert await strategy.calculate_signal("AAPL") is None      # no stop, no buy
     bot._after_fill.assert_awaited_once()
+    bot.storage.rescale_prices.assert_awaited_once_with("AAPL", 4)
+    assert "환산했습니다" in bot.notifier.send.await_args.args[0]
+    assert bot.dashboard.price_history == {}
 
 
 @pytest.mark.asyncio
@@ -118,8 +123,20 @@ async def test_a_split_only_the_balance_shows_rescales_our_bars(make):
     bot, strategy = make(held=10)
     bot.broker.position = (1, 1000)                 # 1:10
     assert await _sees(bot, strategy, 1000)
+    bot.storage.rescale_prices.assert_awaited_once_with("AAPL", 0.1)
     assert strategy._daily_bars["AAPL"]["close"].iloc[-1] == pytest.approx(1005, abs=6)
     strategy.update_daily_close("AAPL", 1001)
+    assert 40 < strategy.get_current_rsi("AAPL") < 60
+
+
+@pytest.mark.asyncio
+async def test_the_balance_was_split_before_the_price(make):
+    """The new count was taken over as shares bought elsewhere by then."""
+    bot, strategy = make(held=40, avg=25)
+    assert not await _sees(bot, strategy, 25)       # nothing says so yet
+    bot.note_count_change("AAPL", 10, 40, datetime.now())
+    assert await _sees(bot, strategy, 25, minutes=2)
+    strategy.update_daily_close("AAPL", 25.1)
     assert 40 < strategy.get_current_rsi("AAPL") < 60
 
 
@@ -150,6 +167,30 @@ async def test_adjusted_past_bars_replace_ours_unless_theirs_have_the_cliff(make
     assert not bot._replaced_adjusted_bars(strategy, "AAPL", late)     # ... with a cliff
     assert not bot._on_todays_scale("AAPL", last)
     assert strategy._daily_bars["AAPL"]["close"].iloc[0] < 30
+
+
+@pytest.mark.asyncio
+async def test_stored_prices_move_to_the_new_scale_and_back(tmp_path):
+    from src.data.storage import Storage
+
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 's.db'}")
+    await storage.initialize()
+    for symbol in ("AAPL", "MSFT"):
+        await storage.save_price_rsi(symbol, Market.NASDAQ, Decimal("100"), 50.0)
+    assert await storage.rescale_prices("AAPL", 4) == 1
+
+    async def shown(symbol):
+        ticks = await storage.get_price_rsi_history(symbol, limit=5)
+        days = await storage.get_daily_close_rsi([symbol], limit=5)
+        return float(ticks[-1]["price"]), float(days[symbol][-1]["close"])
+
+    assert await shown("AAPL") == (25, 25)
+    assert await shown("MSFT") == (100, 100)
+    await storage.rescale_prices("AAPL", 1 / 4)
+    assert await shown("AAPL") == (100, 100)
+    with pytest.raises(ValueError):
+        await storage.rescale_prices("AAPL", 0)
+    await storage.close()
 
 
 # ---------- the price at the moment of the order ----------
