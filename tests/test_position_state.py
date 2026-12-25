@@ -210,7 +210,7 @@ def _sync_bot(strategies, configs, positions=None, broker=None):
     bot.broker = broker or SimpleNamespace(
         get_historical_bars=AsyncMock(return_value=_bars()),
     )
-    bot.dashboard = SimpleNamespace(positions=positions or {}, rsi_values={}, rsi_prices={})
+    bot.dashboard = SimpleNamespace(positions=positions or {}, rsi_values={}, rsi_prices={}, rsi_bases={})
     bot.notifier = None
     bot._parked_symbol_state = {}
     bot._history_retry = {}

@@ -169,7 +169,11 @@ class PositionInfo(BaseModel):
     next_buy_rsi: float | None = None
     next_buy_stage: int | None = None
     next_sell_rsi: float | None = None
+    next_sell_stage: int | None = None
     next_sell_portion: float | None = None
+    # Where today's price would have to be for those (see price_at_rsi)
+    next_buy_price: float | None = None
+    next_sell_price: float | None = None
     stop_price: float | None = None
 
 
@@ -827,6 +831,8 @@ class DashboardState:
         # plan. Filled from the DB by the web routes; the live strategy
         # instances are used when the bot runs in-process.
         self.symbol_params: dict[str, dict] = {}
+        # symbol -> what its RSI starts from today, kept by the bot
+        self.rsi_bases: dict[str, Any] = {}
         # Symbols switched on in a strategy that is on; None until read
         self.traded_symbols: set[str] | None = None
         # Optional display names (KRX codes say little: 005930 → 삼성전자)
@@ -1054,7 +1060,9 @@ class DashboardState:
                 self.positions[symbol] = pos.model_copy(update={
                     "traded": False,
                     "next_buy_rsi": None, "next_buy_stage": None,
-                    "next_sell_rsi": None, "next_sell_portion": None,
+                    "next_sell_rsi": None, "next_sell_stage": None,
+                    "next_sell_portion": None,
+                    "next_buy_price": None, "next_sell_price": None,
                     "stop_price": None,
                     "stop_loss_pct": NO_STOP_PCT,
                     "stop_loss_distance": pos.pnl_pct - NO_STOP_PCT,
@@ -1078,7 +1086,16 @@ class DashboardState:
             stop_pct = plan["stop_pct"]
             plan["stop_loss_pct"] = NO_STOP_PCT if stop_pct is None else stop_pct
             plan["stop_loss_distance"] = pos.pnl_pct - plan["stop_loss_pct"]
+            plan["next_buy_price"] = self.price_at_rsi(symbol, plan["next_buy_rsi"])
+            plan["next_sell_price"] = self.price_at_rsi(symbol, plan["next_sell_rsi"])
             self.positions[symbol] = pos.model_copy(update=plan)
+
+    def price_at_rsi(self, symbol: str, rsi: float | None) -> float | None:
+        """The price at which a symbol's RSI would be ``rsi`` today."""
+        from src.strategy.rsi_rules import price_at_rsi
+
+        base = self.rsi_bases.get(symbol)
+        return None if base is None or rsi is None else price_at_rsi(base, rsi)
 
     def replace_positions_from_records(
         self,
@@ -1147,8 +1164,13 @@ class DashboardState:
 
         self.last_update = datetime.now()
 
-    def update_rsi(self, symbol: str, rsi: float, price: float = None, market: str = None):
+    def update_rsi(
+        self, symbol: str, rsi: float, price: float = None, market: str = None,
+        base: Any = None,
+    ):
         self.rsi_values[symbol] = rsi
+        if base is not None:
+            self.rsi_bases[symbol] = base
         if price is not None:
             self.rsi_prices[symbol] = {"price": price, "market": market}
         if symbol in self.positions:
@@ -2634,9 +2656,8 @@ def create_app() -> FastAPI:
         # first rungs (where it would start buying / selling)
         from src.strategy.plan import position_plan
 
-        first = position_plan(
-            dashboard_state.symbol_params.get(symbol_upper, {}), 0, 0, 0, 0,
-        )
+        symbol_params = dashboard_state.symbol_params.get(symbol_upper, {})
+        first = position_plan(symbol_params, 0, 0, 0, 0)
         rsi_buy_line = (
             position.next_buy_rsi
             if position and position.next_buy_rsi is not None
@@ -2681,6 +2702,21 @@ def create_app() -> FastAPI:
             "prev_symbol": prev_symbol,
             "next_symbol": next_symbol,
             "position": position,
+            # What fires next, and the price that would do it today
+            "rungs": {
+                side: {
+                    "rsi": line,
+                    "price": dashboard_state.price_at_rsi(symbol_upper, line),
+                    "stage": stage,
+                    "of": len(symbol_params.get(levels) or []) or 3,
+                }
+                for side, line, stage, levels in (
+                    ("buy", position.next_buy_rsi if position else first["next_buy_rsi"],
+                     position.next_buy_stage if position else 1, "avg_down_levels"),
+                    ("sell", position.next_sell_rsi if position else first["next_sell_rsi"],
+                     position.next_sell_stage if position else 1, "sell_levels"),
+                )
+            },
             "rsi_buy_line": rsi_buy_line,
             "rsi_sell_line": rsi_sell_line,
             "rsi": rsi,
@@ -4546,6 +4582,8 @@ def create_app() -> FastAPI:
         # follow this order
         portfolio.sort(key=lambda row: -row["value"])
 
+        risk = risk_to_stops(positions)
+
         # Cash weight. Shown as Cash, but it is the main screen's Buying
         # Power (KIS 주문가능금액, else the 예수금): the 예수금 leaves out
         # sale proceeds until T+1, and they read as Invested meanwhile.
@@ -4590,6 +4628,7 @@ def create_app() -> FastAPI:
             "total_value": total_value,
             "cash_total": cash_total,
             "cash_weight": cash_weight,
+            "risk": risk,
             "bot_status": dashboard_state.bot_status,
             "trading_paused": dashboard_state.trading_paused,
             "last_update": dashboard_state.last_update,
@@ -5553,6 +5592,23 @@ def _candidates() -> tuple[list[dict], list[dict]]:
 def _planned_positions() -> list[dict]:
     dashboard_state.apply_position_plans()
     return [p.model_dump() for p in list(dashboard_state.positions.values())]
+
+
+def risk_to_stops(positions: list[PositionInfo]) -> dict[str, Any]:
+    """What it would cost if every holding fell from here to its stop.
+
+    ``loss`` counts all of a holding's shares at its next stop line, in USD;
+    one already past the line sells about where it stands, so it adds
+    nothing. ``without`` names the holdings no stop would ever sell."""
+    loss, without = 0.0, []
+    for p in positions:
+        if p.market.upper() == "KRX" or p.quantity <= 0:
+            continue
+        if not p.stop_armed or p.stop_price is None:
+            without.append(p.symbol)
+        else:
+            loss += p.quantity * max(p.current_price - p.stop_price, 0.0)
+    return {"loss": loss, "without": without}
 
 
 def position_cap_pct() -> float | None:

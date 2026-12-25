@@ -19,12 +19,14 @@ from src.core import decisions
 from src.core.types import Signal, SignalType
 from src.strategy.base import BaseStrategy
 from src.strategy.rsi_rules import (
+    RSIBase,
     calculate_rsi,
     as_levels,
     resolve_buy_stage,
     resolve_sell_stage,
     resolve_stop_loss_stage,
     resolve_take_profit_stage,
+    rsi_base,
 )
 
 logger = logging.getLogger(__name__)
@@ -603,6 +605,16 @@ class RSIMeanReversionStrategy(BaseStrategy):
         """Calculate RSI using the method configured in strategy params"""
         return calculate_rsi(
             prices, period, self.params.get("rsi_method", "wilder"),
+        )
+
+    def get_rsi_base(self, symbol: str) -> RSIBase | None:
+        """What price_at_rsi needs to say where this symbol's rungs are."""
+        df = self._daily_bars.get(symbol)
+        if df is None or len(df) + 1 < self.required_history:
+            return None
+        return rsi_base(
+            df["close"], self.params.get("rsi_period", 14),
+            self.params.get("rsi_method", "wilder"),
         )
 
     def get_current_rsi(self, symbol: str) -> float | None:

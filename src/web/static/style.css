@@ -4631,3 +4631,13 @@ body .btn, body .btn-save, body .pb-btn, body.page-backtest .bt-run-btn, body .s
 .sym-row.just-added { animation: just-added 2.4s ease-out; }
 @keyframes just-added { from { background: rgba(59, 130, 246, .28); } }
 @media (prefers-reduced-motion: reduce) { .sym-row.just-added { animation: none; } }
+
+/* "+3.1% RSI ≥ 65 rung 2/3": breaks between the parts, not inside one */
+.rung-note, .symbol-stat-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.rung-note > span, .symbol-stat-sub > span { white-space: nowrap; }
+
+.hero-risk { margin: 12px 0 0; padding-top: 4px; border-top: 1px solid var(--border); }
+.hero-risk > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-top: 8px; font-size: 13px; }
+.hero-risk dt { color: var(--dim); }
+.hero-risk dd { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hero-risk a { color: var(--text); }

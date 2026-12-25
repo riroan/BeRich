@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 import logging
 
-from src.bot._utils import extract_symbols, extract_symbol_markets
+from src.bot._utils import extract_symbols, extract_symbol_markets, rsi_base_of
 from src.bot.position_state import (
     apply_position_record, clear_symbol_state, snapshot_symbol_state,
 )
@@ -183,6 +183,7 @@ class TickHandlerMixin:
                         clear_symbol_state(strategy, symbol)
                         self.dashboard.rsi_values.pop(symbol, None)
                         self.dashboard.rsi_prices.pop(symbol, None)
+                        self.dashboard.rsi_bases.pop(symbol, None)
 
                     for symbol in added:
                         if apply_position_record(
@@ -402,7 +403,7 @@ class TickHandlerMixin:
             if rsi is not None:
                 self.dashboard.update_rsi(
                     symbol, rsi, price=float(price),
-                    market=market.value.upper(),
+                    market=market.value.upper(), base=rsi_base_of(strategy, symbol),
                 )
                 self.dashboard.add_rsi_point(symbol, datetime.now(), rsi)
                 self.dashboard.add_price_point(

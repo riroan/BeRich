@@ -52,7 +52,7 @@ def _sync_bot(strategies, configs, positions=None):
     bot.storage = SimpleNamespace(get_all_strategy_configs=AsyncMock(return_value=configs))
     bot.strategy_engine = SimpleNamespace(get_strategies=lambda: strategies)
     bot.broker = SimpleNamespace(get_historical_bars=AsyncMock(return_value=_bars()))
-    bot.dashboard = SimpleNamespace(positions=positions or {}, rsi_values={}, rsi_prices={})
+    bot.dashboard = SimpleNamespace(positions=positions or {}, rsi_values={}, rsi_prices={}, rsi_bases={})
     bot.notifier = None
     bot._parked_symbol_state = {}
     bot._history_retry = {}

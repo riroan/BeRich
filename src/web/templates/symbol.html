@@ -17,6 +17,15 @@
         {% set is_krx = (market_label|lower) == 'krx' %}
         {% set last_trade_raw = symbol_trades[0].timestamp|replace('T', ' ') if symbol_trades else '-' %}
         {% set last_trade_mobile = last_trade_raw[5:16] if last_trade_raw|length >= 16 and last_trade_raw[4:5] == '-' else last_trade_raw %}
+{# The next rung of a ladder as the price that would fire it today, which is
+   something to watch for; an RSI level alone is not. Value and small print. #}
+{% macro money(v) %}{% if is_krx %}{{ "{:,.0f}".format(v) }}{% else %}${{ "{:,.2f}".format(v) }}{% endif %}{% endmacro %}
+{% macro away(v) %}{% if detail_price %}<span>{{ "{:+.1f}%".format((v / detail_price - 1) * 100) }}</span> {% endif %}{% endmacro %}
+{% macro rung_value(side) %}{% set r = rungs[side] %}{% set hit = r.rsi is not none and rsi is not none and (rsi <= r.rsi if side == 'buy' else rsi >= r.rsi) %}{% if not symbol_traded %}Off{% elif r.rsi is none %}-{% elif hit %}<span class="{{ 'positive' if side == 'buy' else 'negative' }}">In zone</span>{% elif r.price %}{{ money(r.price) }}{% else %}RSI {{ '≤' if side == 'buy' else '≥' }} {{ "{:g}".format(r.rsi) }}{% endif %}{% endmacro %}
+{% macro rung_note(side) %}{% set r = rungs[side] %}{% if not symbol_traded %}Not traded by the bot{% elif r.rsi is none %}All rungs used{% else %}{% if r.price and not (rsi is not none and (rsi <= r.rsi if side == 'buy' else rsi >= r.rsi)) %}{{ away(r.price) }}{% endif %}<span>RSI {{ '≤' if side == 'buy' else '≥' }} {{ "{:g}".format(r.rsi) }}</span> <span>rung {{ r.stage }}/{{ r.of }}</span>{% endif %}{% endmacro %}
+{% macro stop_value() %}{% if not position.stop_armed %}Off{% elif position.stop_loss_distance <= 0 %}Past stop{% else %}{{ money(position.stop_price) }}{% endif %}{% endmacro %}
+{% macro stop_note() %}{% if not position.stop_armed %}{{ stop_off_note }}{% else %}{% if position.stop_loss_distance <= 0 %}<span>{{ money(position.stop_price) }}</span> {% else %}{{ away(position.stop_price) }}{% endif %}<span>{{ "{:g}".format(position.stop_loss_pct) }}% from avg</span>{% endif %}{% endmacro %}
+{% macro stop_class() %}{{ '' if not position or not position.stop_armed else ('stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '')) }}{% endmacro %}
         <div class="symbol-detail-page" data-stale-on-trade="{{ last_trade_key() or '' }}" data-stale-symbol="{{ symbol }}">
         <div class="section-title symbol-title">
             <span>{{ symbol }}</span>
@@ -84,39 +93,28 @@
                 <div class="symbol-stat-card">
                     <div class="symbol-label">RSI</div>
                     <div class="symbol-stat-value {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                    <div class="symbol-stat-sub">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
+                    <div class="symbol-stat-sub">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span> used{% else %}{{ "-" if rsi is none else ("Oversold" if rsi <= 30 else ("Overbought" if rsi >= 70 else "Neutral")) }}{% endif %}</div>
                 </div>
-                {% if not position %}
-                {# Not held: what matters is how far the RSI is from the first buy rung #}
-                {% set buy_line = rsi_buy_line if rsi_buy_line is not none else 35 %}
+                {% if position %}
                 <div class="symbol-stat-card">
-                    <div class="symbol-label">Buy Signal</div>
-                    {% if not symbol_traded %}
-                    <div class="symbol-stat-value">Off</div>
-                    <div class="symbol-stat-sub">Not traded by the bot</div>
-                    {% elif rsi is none %}
-                    <div class="symbol-stat-value">-</div>
-                    <div class="symbol-stat-sub">No RSI yet</div>
-                    {% elif rsi <= buy_line %}
-                    <div class="symbol-stat-value stage-b">In zone</div>
-                    <div class="symbol-stat-sub">{{ "{:.1f}".format(buy_line - rsi) }} below RSI {{ "{:g}".format(buy_line) }}</div>
-                    {% else %}
-                    <div class="symbol-stat-value">{{ "{:.1f}".format(rsi - buy_line) }} pts</div>
-                    <div class="symbol-stat-sub">above RSI {{ "{:g}".format(buy_line) }}</div>
-                    {% endif %}
+                    <div class="symbol-label">Stop Loss</div>
+                    <div class="symbol-stat-value {{ stop_class() }}">{{ stop_value() }}</div>
+                    <div class="symbol-stat-sub">{{ stop_note() }}</div>
                 </div>
                 {% endif %}
-                <div class="symbol-stat-card"{% if not position %} hidden{% endif %}>
-                    <div class="symbol-label">Stages</div>
-                    <div class="symbol-stat-value">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span>{% else %}-{% endif %}</div>
-                    <div class="symbol-stat-sub">{{ "Buy / sell rungs used" if position else "No position" }}</div>
+                <div class="symbol-stat-card">
+                    <div class="symbol-label">Next Buy</div>
+                    <div class="symbol-stat-value">{{ rung_value('buy') }}</div>
+                    <div class="symbol-stat-sub">{{ rung_note('buy') }}</div>
                 </div>
-                <div class="symbol-stat-card"{% if not position %} hidden{% endif %}>
-                    <div class="symbol-label">Stop Loss</div>
-                    <div class="symbol-stat-value {% if position and position.stop_armed %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if not position.stop_armed %}Off{% elif position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
-                    <div class="symbol-stat-sub">{% if position %}{% if not position.stop_armed %}{{ stop_off_note }}{% elif position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
+                {% if position %}
+                <div class="symbol-stat-card">
+                    <div class="symbol-label">Next Sell</div>
+                    <div class="symbol-stat-value">{{ rung_value('sell') }}</div>
+                    <div class="symbol-stat-sub">{{ rung_note('sell') }}</div>
                 </div>
-                <div class="symbol-stat-card{% if not position %} symbol-stat-wide{% endif %}">
+                {% endif %}
+                <div class="symbol-stat-card symbol-stat-wide">
                     <div class="symbol-label">Last Trade</div>
                     <div class="symbol-stat-value">{{ last_trade_mobile }}</div>
                     <div class="symbol-stat-sub">{% if symbol_trades %}{{ action_label(symbol_trades[0].action) }} · {{ symbol_trades[0].quantity }} × {% if is_krx %}{{ "{:,.0f}".format(symbol_trades[0].price) }}{% else %}${{ "{:,.2f}".format(symbol_trades[0].price) }}{% endif %}{% else %}No trades yet{% endif %}</div>
@@ -130,6 +128,7 @@
             <div class="card">
                 <div class="label">Current Price</div>
                 <div class="value small">{% if position.market == 'KRX' %}{{ "{:,.0f}".format(position.current_price) }}{% else %}${{ "{:,.2f}".format(position.current_price) }}{% endif %}</div>
+                {% if today_change is not none %}<div class="delta {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) }} <span class="dim">today</span></div>{% endif %}
             </div>
             <div class="card">
                 <div class="label">P&L</div>
@@ -139,7 +138,7 @@
             <div class="card">
                 <div class="label">RSI</div>
                 <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                <div class="delta dim">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
+                <div class="delta dim">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span> used{% else %}{{ "-" if rsi is none else ("Oversold" if rsi <= 30 else ("Overbought" if rsi >= 70 else "Neutral")) }}{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Quantity</div>
@@ -149,18 +148,19 @@
         </div>
         <div class="cards-row symbol-desktop-summary" >
             <div class="card">
-                <div class="label">Stages</div>
-                <div class="value small"><span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span></div>
-                <div class="delta dim">Buy / sell rungs used</div>
+                <div class="label">Next Buy</div>
+                <div class="value small">{{ rung_value('buy') }}</div>
+                <div class="delta dim rung-note">{{ rung_note('buy') }}</div>
+            </div>
+            <div class="card">
+                <div class="label">Next Sell</div>
+                <div class="value small">{{ rung_value('sell') }}</div>
+                <div class="delta dim rung-note">{{ rung_note('sell') }}</div>
             </div>
             <div class="card">
                 <div class="label">Stop Loss</div>
-                <div class="value small {{ '' if not position.stop_armed else ('stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '')) }}">{% if not position.stop_armed %}Off{% elif position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}</div>
-                <div class="delta dim">{% if not position.stop_armed %}{{ stop_off_note }}{% elif position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
-            </div>
-            <div class="card">
-                <div class="label">Today Change</div>
-                <div class="value {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</div>
+                <div class="value small {{ stop_class() }}">{{ stop_value() }}</div>
+                <div class="delta dim rung-note">{{ stop_note() }}</div>
             </div>
             <div class="card">
                 <div class="label">Last Trade</div>
@@ -172,34 +172,18 @@
         <div class="cards-row symbol-desktop-summary" >
             <div class="card">
                 <div class="label">Current Price</div>
-                <div class="value small">{% if current_price %}{% if symbol_market == 'krx' %}{{ "{:,.0f}".format(current_price) }}{% else %}${{ "{:,.2f}".format(current_price) }}{% endif %}{% else %}-{% endif %}</div>
-            </div>
-            <div class="card">
-                <div class="label">P&L</div>
-                <div class="value small dim">-</div>
+                <div class="value small">{% if current_price %}{{ money(current_price) }}{% else %}-{% endif %}</div>
+                {% if today_change is not none %}<div class="delta {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) }} <span class="dim">today</span></div>{% endif %}
             </div>
             <div class="card">
                 <div class="label">RSI</div>
                 <div class="value small {{ rsi_class(symbol, rsi) }}">{{ "{:.1f}".format(rsi) if rsi is not none else '-' }}</div>
-                <div class="delta dim">{% if symbol_traded %}Buy ≤ {{ "{:g}".format(rsi_buy_line if rsi_buy_line is not none else 35) }} · Sell ≥ {{ "{:g}".format(rsi_sell_line if rsi_sell_line is not none else 65) }}{% else %}Not traded{% endif %}</div>
+                <div class="delta dim">{% if position %}<span class="stage-b">B {{ position.buy_stage }}/{{ position.max_buy_stages }}</span> <span class="stage-s">S {{ position.sell_stage }}/{{ position.max_sell_stages }}</span> used{% else %}{{ "-" if rsi is none else ("Oversold" if rsi <= 30 else ("Overbought" if rsi >= 70 else "Neutral")) }}{% endif %}</div>
             </div>
             <div class="card">
-                <div class="label">Quantity</div>
-                <div class="value small dim">0</div>
-            </div>
-        </div>
-        <div class="cards-row symbol-desktop-summary" >
-            <div class="card">
-                <div class="label">Buy Stage</div>
-                <div class="value small dim">-</div>
-            </div>
-            <div class="card">
-                <div class="label">Stop Loss Dist</div>
-                <div class="value small dim">-</div>
-            </div>
-            <div class="card">
-                <div class="label">Today Change</div>
-                <div class="value {{ today_change|tone }}">{{ "{:+.2f}%".format(today_change) if today_change is not none else "-" }}</div>
+                <div class="label">Next Buy</div>
+                <div class="value small">{{ rung_value('buy') }}</div>
+                <div class="delta dim rung-note">{{ rung_note('buy') }}</div>
             </div>
             <div class="card">
                 <div class="label">Last Trade</div>
@@ -411,6 +395,17 @@
             wickDownColor: colors.candleDown,
         });
 
+        // Where the next rungs fire today, when that is in sight
+        {% for side, colour in (('buy', '#ef4444'), ('sell', '#3b82f6')) if symbol_traded and rungs[side].price %}
+        [priceSeries, dailySeries].forEach(s => s.createPriceLine({
+            price: {{ rungs[side].price }},
+            color: '{{ colour }}',
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: '{{ side|capitalize }}',
+        }));
+        {% endfor %}
         {% if position %}
         // My average cost, dashed. On both series since only one holds data.
         [priceSeries, dailySeries].forEach(s => s.createPriceLine({

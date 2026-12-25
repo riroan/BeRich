@@ -4,6 +4,7 @@
 
 {% block content %}
         <header class="page-mobile-title"><h1>Portfolio</h1></header>
+        {% set risk_text %}{% if risk.loss %}<span class="negative">{{ (-risk.loss)|usd_signed }}{% if total_value > 0 %} ({{ "{:.1f}".format(-risk.loss / total_value * 100) }}%){% endif %}</span>{% else %}$0.00{% endif %}{% endset %}
         <!-- Portfolio Summary — mobile hero (≤768px) -->
         <div class="mobile-hero" data-live-part="hero">
             <div class="hero-label">Total Value</div>
@@ -26,6 +27,13 @@
                     <div class="hero-stat-sub">holdings</div>
                 </div>
             </div>
+            {% if portfolio %}
+            {# What the stops leave at stake, and who has none #}
+            <dl class="hero-risk">
+                <div><dt>If every stop is hit</dt><dd>{{ risk_text }}</dd></div>
+                {% if risk.without %}<div><dt>No stop loss</dt><dd>{% for s in risk.without[:4] %}<a href="/symbol/{{ s }}">{{ s }}</a>{% endfor %}{% if risk.without|length > 4 %}<span class="dim">+{{ risk.without|length - 4 }}</span>{% endif %}</dd></div>{% endif %}
+            </dl>
+            {% endif %}
         </div>
 
         <!-- Portfolio Summary — desktop cards (>768px) -->
@@ -33,6 +41,7 @@
             <div class="card">
                 <div class="label">Total Value</div>
                 <div class="value small">${{ "{:,.2f}".format(total_value) }}</div>
+                {% if portfolio %}<div class="delta dim">{{ risk_text }} at the stops</div>{% endif %}
             </div>
             <div class="card">
                 <div class="label">Cash</div>
@@ -42,10 +51,12 @@
             <div class="card">
                 <div class="label">Invested</div>
                 <div class="value small">${{ "{:,.2f}".format(total_value - cash_total) }}</div>
+                <div class="delta dim">{{ "{:.1f}".format(100 - cash_weight) }}% of portfolio</div>
             </div>
             <div class="card">
                 <div class="label">Positions</div>
                 <div class="value small">{{ portfolio|length }}</div>
+                {% if risk.without %}<div class="delta dim" title="{{ risk.without|join(', ') }}">{{ risk.without|length }} without a stop loss</div>{% endif %}
             </div>
         </div>
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 import logging
 
-from src.bot._utils import extract_symbols
+from src.bot._utils import extract_symbols, rsi_base_of
 from src.bot.position_state import apply_position_record, reconcile_with_broker
 from src.core import decisions
 from src.core.types import Market, realized_pct, trade_action
@@ -34,6 +34,7 @@ class DataLoaderMixin:
 
         self.dashboard.rsi_values.clear()
         self.dashboard.rsi_prices.clear()
+        self.dashboard.rsi_bases.clear()
 
         for strategy in self.strategy_engine.get_strategies():
             for symbol in strategy.symbols:
@@ -45,7 +46,8 @@ class DataLoaderMixin:
                             market = strategy.market_for(symbol).value.upper()
 
                             self.dashboard.update_rsi(
-                                symbol, rsi, price=price, market=market
+                                symbol, rsi, price=price, market=market,
+                                base=rsi_base_of(strategy, symbol),
                             )
                             logger.info(f"  [{symbol}] RSI: {rsi:.1f}")
                 except Exception as e:

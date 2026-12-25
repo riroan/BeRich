@@ -57,3 +57,9 @@ def build_strategy(cfg: dict) -> Any:
         params=cfg["params"],
         config_name=cfg["name"],
     )
+
+
+def rsi_base_of(strategy: Any, symbol: str) -> Any:
+    """The strategy's RSI base for a symbol, None for one without an RSI."""
+    get = getattr(strategy, "get_rsi_base", None)
+    return get(symbol) if callable(get) else None

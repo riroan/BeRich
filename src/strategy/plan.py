@@ -48,6 +48,7 @@ def position_plan(
         "next_buy_rsi": None,
         "next_buy_stage": None,
         "next_sell_rsi": None,
+        "next_sell_stage": None,
         "next_sell_portion": None,
         "stop_price": None,
         "stop_pct": None,
@@ -57,6 +58,7 @@ def position_plan(
         plan["next_buy_stage"] = buy_stage + 1
     if 0 <= sell_stage < len(sell_levels):
         plan["next_sell_rsi"] = float(sell_levels[sell_stage][0])
+        plan["next_sell_stage"] = sell_stage + 1
         plan["next_sell_portion"] = float(sell_levels[sell_stage][1])
     if avg_price > 0 and 0 <= sl_stage < len(sl_levels):
         pct = float(sl_levels[sl_stage][0])

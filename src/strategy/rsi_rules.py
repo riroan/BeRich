@@ -10,7 +10,7 @@ is measured (wall clock vs bar dates), fills, sizing, and state tracking.
 """
 
 import operator
-from typing import Callable
+from typing import Callable, NamedTuple
 
 import pandas as pd
 
@@ -43,6 +43,48 @@ def calculate_rsi(
     rs = avg_gain / avg_loss.replace(0, 1e-10)  # Avoid division by zero
     rsi = 100 - (100 / (1 + rs))
     return rsi
+
+
+class RSIBase(NamedTuple):
+    """What today's RSI starts from: the last closed day's price, and the
+    gains and losses that today's move is added to."""
+    close: float
+    gains: float
+    losses: float
+
+
+def rsi_base(
+    closes: pd.Series, period: int = 14, method: str = "wilder",
+) -> RSIBase | None:
+    """The base for ``price_at_rsi`` from the closed days (today left out)."""
+    if len(closes) <= period:
+        return None
+    delta = closes.diff()
+    gain = delta.where(delta > 0, 0)
+    loss = -delta.where(delta < 0, 0)
+    if method == "cutler":
+        # Today's window is these period - 1 days and today
+        gains, losses = (float(s.iloc[1 - period:].sum()) for s in (gain, loss))
+    else:
+        gains, losses = (
+            float(s.ewm(alpha=1/period, adjust=False).mean().iloc[-1]) * (period - 1)
+            for s in (gain, loss)
+        )
+    return RSIBase(float(closes.iloc[-1]), gains, losses)
+
+
+def price_at_rsi(base: RSIBase, target: float) -> float | None:
+    """The price that would make today's RSI exactly ``target``: the inverse
+    of calculate_rsi for the live day. None when no price above zero does."""
+    if not 0 < target < 100:
+        return None
+    ratio = target / (100 - target)     # gains to losses at the target
+    if ratio * base.losses >= base.gains:
+        move = ratio * base.losses - base.gains
+    else:
+        move = base.losses - base.gains / ratio
+    price = base.close + move
+    return price if price > 0 else None
 
 
 def _resolve_stage(

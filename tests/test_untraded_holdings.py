@@ -87,3 +87,28 @@ def test_switches_know_what_is_held(client):
     # KORU is off already: switching the strategy off changes nothing for it
     assert 'STRATEGY_HELD = { "RSI": ["AAPL"], }' in settings
     assert 'STRATEGY_BACKTEST = { "RSI": "rsi", }' in settings
+
+
+def test_portfolio_adds_up_what_the_stops_leave_at_stake():
+    from src.web.app import PositionInfo, risk_to_stops
+
+    def held(symbol, price, stop, **kw):
+        return PositionInfo(
+            symbol=symbol, market="NASDAQ", quantity=10, avg_price=100,
+            current_price=price, pnl=0, pnl_pct=price - 100,
+            stop_price=stop, stop_loss_pct=-10, **kw,
+        )
+
+    risk = risk_to_stops([
+        held("UP", 120, 90),            # 300 down to its stop
+        held("PAST", 85, 90),           # sells where it is
+        held("BARE", 100, None).model_copy(update={"stop_loss_pct": web_app.NO_STOP_PCT}),
+    ])
+    assert risk == {"loss": 300.0, "without": ["BARE"]}
+
+
+def test_portfolio_page_names_holdings_without_a_stop(client):
+    page = client.get("/portfolio").text
+    assert "If every stop is hit" in page
+    hero = page[page.index("No stop loss"):page.index("</dl>")]
+    assert "KORU" in hero and "BYHAND" in hero and "AAPL" not in hero
