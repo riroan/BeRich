@@ -322,6 +322,7 @@ class TestDashboardSyncMixin:
         mock_strategy._sell_stages = {"AAPL": 0}
         mock_strategy._last_buy_time = {}
         mock_strategy._last_sell_time = {}
+        mock_strategy._sl_stages = {}
         mock_strategy.params = {}
 
         mock_engine = MagicMock()

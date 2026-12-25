@@ -147,6 +147,7 @@ class DashboardWebSocket {
             const message = JSON.parse(data);
 
             if (message.type === 'init' || message.type === 'tick' || message.type === 'update') {
+                this.liveAt = Date.now();
                 this.updateDashboard(message.data);
             }
         } catch (error) {
@@ -155,8 +156,8 @@ class DashboardWebSocket {
     }
 
     updateDashboard(data) {
-        if (data.rsi_thresholds) this.rsiThresholds = data.rsi_thresholds;
         if (!data) return;
+        if (data.rsi_thresholds) this.rsiThresholds = data.rsi_thresholds;
         if (data.symbol_names) this.symbolNames = data.symbol_names;
 
         // Update balance cards
@@ -166,6 +167,10 @@ class DashboardWebSocket {
         if (data.positions) {
             this.updatePositionsTable(data.positions);
         }
+
+        if (data.risk_alerts) this.updateRiskCard(data.risk_alerts);
+        if (data.buy_candidates) this.updateCandidates('buy', data.buy_candidates);
+        if (data.sell_candidates) this.updateCandidates('sell', data.sell_candidates);
 
         if (data.decisions) this.updateActivity(data.decisions);
         if ('trading_paused' in data && typeof syncPauseState === 'function') syncPauseState(data.trading_paused);
@@ -311,6 +316,12 @@ class DashboardWebSocket {
         const tbody = document.querySelector('#positions-table tbody');
         if (!tbody) return;
 
+        const count = document.getElementById('positions-count');
+        if (count) count.textContent = positions.length;
+        document.querySelectorAll('[data-position-count]').forEach(el => {
+            el.textContent = `${positions.length} position${positions.length === 1 ? '' : 's'}`;
+        });
+
         if (positions.length === 0) {
             tbody.innerHTML = '<tr><td colspan="6" class="empty">No positions</td></tr>';
             return;
@@ -377,6 +388,45 @@ class DashboardWebSocket {
     nameTag(symbol, tag = 'span') {
         const name = (this.symbolNames || {})[String(symbol).toUpperCase()];
         return name ? `<${tag} class="sym-name">${this.escapeHTML(name)}</${tag}>` : '';
+    }
+
+    // Redraw a list only when it reads differently: an update comes every
+    // few seconds, and replacing the links each time drops the focus and
+    // the press of whoever is on one.
+    _setList(list, html) {
+        if (!list || list._html === html) return;
+        list._html = html;
+        list.innerHTML = html;
+    }
+
+    // Near Stop Loss (same rows as index.html); gone when nothing is near
+    updateRiskCard(alerts) {
+        const card = document.getElementById('risk-card');
+        if (!card) return;
+        card.hidden = !alerts.length;
+        const count = card.querySelector('.count');
+        if (count) count.textContent = alerts.length;
+        this._setList(document.getElementById('risk-list'), alerts.map(a => {
+            const past = a.distance <= 0;
+            return `
+                <a class="risk-row${past ? ' past' : ''}" href="/symbol/${encodeURIComponent(a.symbol)}">
+                    <span class="sym-badge">${this.escapeHTML(a.symbol)}</span>
+                    <span class="risk-pnl negative">${a.pnl_pct >= 0 ? '+' : ''}${a.pnl_pct.toFixed(1)}%</span>
+                    <span class="risk-note">${past ? '<b>Past stop</b>' : `<b>${a.distance.toFixed(1)}%p</b> to stop`} <span class="risk-line">${Number(a.stop_loss_pct)}%</span></span>
+                </a>`;
+        }).join(''));
+    }
+
+    updateCandidates(side, items) {
+        const list = document.getElementById(`${side}-candidates`);
+        if (!list) return;
+        const count = list.parentElement.querySelector('.count');
+        if (count) { count.textContent = items.length; count.hidden = !items.length; }
+        this._setList(list, items.length ? items.map(c => `
+                <a class="signal-item two-col" href="/symbol/${encodeURIComponent(c.symbol)}">
+                    <span class="sym-badge">${this.escapeHTML(c.symbol)}</span>
+                    <span class="signal-tag ${side}"><span class="cand-rsi-label">RSI </span>${Number(c.rsi).toFixed(1)}</span>
+                </a>`).join('') : '<div class="empty-state">None right now</div>');
     }
 
     updateActivity(items) {
@@ -450,6 +500,8 @@ class DashboardWebSocket {
         if (!grid) return;
 
         const symbols = Object.keys(rsiValues);
+        const count = document.getElementById('rsi-count');
+        if (count) count.textContent = symbols.length;
         if (symbols.length === 0) {
             grid.innerHTML = '<p class="empty">No RSI data</p>';
             return;
@@ -640,11 +692,47 @@ class DashboardWebSocket {
             indicator.title = 'OFFLINE';
         }
 
+        this.showNotLive(!connected);
+
         const stickyWs = document.getElementById('sticky-ws-value');
         if (stickyWs) {
             stickyWs.textContent = connected ? 'LIVE' : 'OFFLINE';
             stickyWs.className = `sticky-value ${connected ? 'positive' : 'negative'}`;
         }
+    }
+
+    // A dropped connection leaves the last figures on the page looking
+    // current. After a few seconds without one, say so and say from when
+    // they are; a tap tries again now.
+    showNotLive(lost) {
+        if (!lost) {
+            clearTimeout(this.notLiveTimer);
+            this.notLiveTimer = null;
+            if (this.notLive) this.notLive.remove();
+            this.notLive = null;
+            return;
+        }
+        if (this.notLiveTimer || this.notLive) return;
+        this.notLiveTimer = setTimeout(() => {
+            this.notLiveTimer = null;
+            if (this.isConnected) return;
+            const from = new Date(this.liveAt || Number(document.body.dataset.drawn) || Date.now());
+            const today = from.toDateString() === new Date().toDateString();
+            const when = (today ? '' : `${from.getMonth() + 1}/${from.getDate()} `)
+                + `${String(from.getHours()).padStart(2, '0')}:${String(from.getMinutes()).padStart(2, '0')}`;
+            const bar = document.createElement('button');
+            bar.type = 'button';
+            bar.className = 'not-live';
+            bar.innerHTML = `<span class="not-live-dot" aria-hidden="true"></span><span>Not connected · as of ${when}</span>`;
+            bar.setAttribute('aria-label', `Not connected. Figures are from ${when}. Try again`);
+            bar.addEventListener('click', () => {
+                bar.classList.add('is-trying');
+                setTimeout(() => bar.classList.remove('is-trying'), 1500);
+                this.reconnectNow();
+            });
+            document.body.appendChild(bar);
+            this.notLive = bar;
+        }, 3000);
     }
 
     startPing() {

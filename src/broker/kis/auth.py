@@ -4,6 +4,11 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# The socket key is asked for again after this long. KIS documents a day; a
+# key kept for the life of the process would then be refused on the first
+# reconnect after that, and every one following it.
+WEBSOCKET_KEY_TTL = timedelta(hours=6)
+
 
 class KISAuth:
     """KIS API Authentication Manager"""
@@ -23,6 +28,7 @@ class KISAuth:
         self._access_token: str | None = None
         self._token_expires_at: datetime | None = None
         self._websocket_key: str | None = None
+        self._websocket_key_at: datetime | None = None
 
     @property
     def is_authenticated(self) -> bool:
@@ -57,7 +63,11 @@ class KISAuth:
 
     async def get_websocket_key(self, session: aiohttp.ClientSession) -> str:
         """Get WebSocket approval key"""
-        if self._websocket_key:
+        if (
+            self._websocket_key
+            and self._websocket_key_at is not None
+            and datetime.now() - self._websocket_key_at < WEBSOCKET_KEY_TTL
+        ):
             return self._websocket_key
 
         endpoint = "/oauth2/Approval"
@@ -75,6 +85,7 @@ class KISAuth:
 
             data = await resp.json()
             self._websocket_key = data["approval_key"]
+            self._websocket_key_at = datetime.now()
             return self._websocket_key
 
     async def ensure_authenticated(self, session: aiohttp.ClientSession) -> None:

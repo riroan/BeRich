@@ -12,7 +12,6 @@ import asyncio
 import logging
 import time
 from datetime import date, datetime
-from functools import lru_cache
 
 import pandas as pd
 import yfinance as yf
@@ -43,13 +42,11 @@ def _fill_date(timestamp) -> date | None:
     return timestamp.date()
 
 
-@lru_cache(maxsize=8)
 def _fetch_usdkrw(start_year: int, end_year: int) -> dict[date, float]:
     """Daily USD/KRW, carried onto every calendar day in the range.
 
-    ponytail: cached for the process lifetime, so a long-running server keeps
-    the current year's last rate until restart. Fine for an estimate; add a
-    TTL if the number drifts visibly.
+    Not cached here: usdkrw_rates() keeps the answer for RATES_TTL. A cache
+    without an end on this function kept January's rate until a restart.
     """
     df = yf.download(
         "KRW=X",
@@ -99,9 +96,6 @@ async def usdkrw_rates(fills: list[dict]) -> dict[date, float]:
     except Exception as e:
         logger.warning(f"USD/KRW fetch failed, tax shown as unavailable: {e}")
         rates = {}
-    if not rates:
-        # lru_cache would keep an empty answer for the process lifetime
-        getattr(_fetch_usdkrw, "cache_clear", lambda: None)()
     _rates_cache[span] = (now, rates)
     return rates
 

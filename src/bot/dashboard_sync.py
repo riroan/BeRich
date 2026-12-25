@@ -10,12 +10,16 @@ import logging
 from src.bot.position_state import stage_fields
 from src.core.types import Market, Position
 from src.strategy.rsi_rules import as_levels
-from src.web.app import broadcast_update
+from src.web.app import NO_STOP_PCT, broadcast_update
 
 if TYPE_CHECKING:
     from src.bot.core import TradingBot
 
 logger = logging.getLogger(__name__)
+
+# How far from the stop line (points of P&L) a position has to get before
+# "손절 임박" may be sent for it again; it is sent at 2
+STOP_ALERT_REARM = 4.0
 
 
 class DashboardSyncMixin:
@@ -153,7 +157,6 @@ class DashboardSyncMixin:
                     _sl_levels = as_levels(
                         strategy.params.get("stop_loss", -10),
                     )
-                _sl_pct = _sl_levels[0][0] if _sl_levels else -1000.0
                 _buy_levels = strategy.params.get(
                     "avg_down_levels", [(30, 0.5), (25, 0.3), (20, 0.2)]
                 )
@@ -161,6 +164,17 @@ class DashboardSyncMixin:
                     "sell_levels", [(70, 0.3), (75, 0.4), (80, 0.5)]
                 )
                 for symbol in strategy.symbols:
+                    # The rung that stops this symbol out next. The first
+                    # one stayed on show after it had fired: the position
+                    # read "Past stop" for good, and nothing warned of the
+                    # second. With every rung used no stop is armed until
+                    # the ladder's cooldown has passed.
+                    _sl_stage = getattr(strategy, "_sl_stages", {}).get(symbol, 0)
+                    _sl_pct = (
+                        _sl_levels[_sl_stage][0]
+                        if _sl_levels and _sl_stage < len(_sl_levels)
+                        else NO_STOP_PCT
+                    )
                     strategy_states[symbol] = {
                         # First rungs of each ladder — the dashboard's buy/sell
                         # candidate bands sit ±5 RSI around them.
@@ -177,13 +191,12 @@ class DashboardSyncMixin:
                         "tp_stage": getattr(
                             strategy, "_tp_stages", {},
                         ).get(symbol, 0),
-                        "sl_stage": getattr(
-                            strategy, "_sl_stages", {},
-                        ).get(symbol, 0),
+                        "sl_stage": _sl_stage,
                         "max_buy_stages": len(_buy_levels),
                         "max_sell_stages": len(_sell_levels),
-                        "stage_cooldown_days": int(
-                            strategy.params.get("cooldown_days", 1)
+                        # At least a day, as the strategy counts it
+                        "stage_cooldown_days": max(
+                            int(strategy.params.get("cooldown_days", 1)), 1,
                         ),
                         "last_buy_time": strategy._last_buy_time.get(symbol),
                         "last_sell_time": getattr(
@@ -272,9 +285,11 @@ class DashboardSyncMixin:
                     distance_pct=distance_to_stop,
                 )
                 setattr(self, alert_attr, True)
-        else:
-            if hasattr(self, alert_attr):
-                delattr(self, alert_attr)
+        elif distance_to_stop > STOP_ALERT_REARM and hasattr(self, alert_attr):
+            # Only once it has moved clear of the line. Re-arming at the
+            # same 2 points sent the alert again on every wobble across it:
+            # thirty messages in an hour for one position.
+            delattr(self, alert_attr)
 
     async def _fetch_and_apply_balance(
         self: "TradingBot", market: Market,

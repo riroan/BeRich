@@ -38,17 +38,24 @@
     <div class="offline-wrap">
         <div class="offline-card">
             <h1>Be<span>Rich</span></h1>
-            <p>You are offline.<br>The dashboard comes back by itself when the connection does.</p>
+            <p>Can't reach the dashboard.<br>It comes back by itself when the connection does.</p>
             <button class="retry-btn" onclick="location.reload()">Try again</button>
             <p class="offline-note" id="offline-note" role="status"></p>
         </div>
     </div>
     <script>
-        // No button to find in the dark: reload as soon as the network is back
-        window.addEventListener('online', () => {
+        // No button to find in the dark: reload as soon as it can be reached.
+        // "online" covers a lost network; a server that is restarting never
+        // fires it, so ask every few seconds as well.
+        function back() {
             document.getElementById('offline-note').textContent = 'Back online — loading…';
             location.reload();
-        });
+        }
+        window.addEventListener('online', back);
+        setInterval(() => {
+            if (document.hidden) return;
+            fetch('/healthz', { cache: 'no-store' }).then(r => { if (r.ok) back(); }).catch(() => {});
+        }, 5000);
     </script>
 </body>
 </html>

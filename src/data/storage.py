@@ -441,7 +441,13 @@ class Storage:
                 price=fill.price,
                 commission=fill.commission,
                 pnl=fill.pnl,
-                rsi=fill.rsi,
+                # MySQL refuses NaN, and with it the whole fill: a symbol
+                # with less history than the RSI period has no RSI, but it
+                # can still be stopped out
+                rsi=(
+                    fill.rsi if fill.rsi is not None and fill.rsi == fill.rsi
+                    else None
+                ),
                 reason=fill.reason,
                 timestamp=fill.timestamp,
             )

@@ -8,7 +8,7 @@
         <section class="symbols-section">
             <div class="panel">
                 <h2>Portfolio Correlation</h2>
-                <p class="corr-note">For each holding, the other holding it moved most alike over the last 60 days (0 = unrelated, 1 = always together).</p>
+                <p class="corr-note">For each holding, the other holding it moved most alike over the last 60 days (0 = unrelated, 1 = always together, below 0 = opposite ways).</p>
 
                 {% if symbol_count < 3 %}
                 <p class="corr-note">Correlation needs at least 3 holdings.</p>
@@ -28,7 +28,7 @@
                             <i style="background:{{ c.color }}" data-tip="{{ c.symbol }} × {{ c.with_symbol }}: {{ c.max_corr }}"></i>
                             <b>{{ c.symbol }}</b> with {{ c.with_symbol }}
                         </span>
-                        <span class="summary-val">{{ "%.2f"|format(c.max_corr) }}</span>
+                        <span class="summary-val">{{ "%.2f"|format(c.max_corr + 0) }}</span>
                     </div>
                     {% endfor %}
                 </div>
@@ -67,7 +67,7 @@
                                 {% elif cell.value is number %}
                                 <td class="{{ 'neg' if cell.value < 0 }}" style="--v: {{ (cell.value|abs * 100)|round|int }}%" data-tip="{{ row.symbol }} × {{ cell.other }}: {{ cell.value }}">{{ ("%.2f"|format(cell.value|abs))[1:] if cell.value|abs < 0.995 else "1" }}</td>
                                 {% else %}
-                                <td class="self" data-tip="{{ row.symbol }} × {{ cell.other }}: {{ cell.value }}">–</td>
+                                <td class="self" data-tip="{{ row.symbol }} × {{ cell.other }}: not enough days in common">–</td>
                                 {% endif %}
                                 {% endfor %}
                             </tr>

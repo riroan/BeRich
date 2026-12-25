@@ -872,15 +872,19 @@
                 stop_loss_reentry_days: parseInt(form.querySelector('[name="stop_loss_reentry_days"]').value),
             };
 
-            // PnL ladders. A row counts only when both cells are filled; an
+            // PnL ladders. A row counts when both cells are filled. With one
+            // it is refused: it used to be dropped without a word, so a
+            // take profit typed without its portion was "Saved" and off. An
             // empty table is sent as [] so the backend reads it as "off"
             // rather than falling back to the scalar default.
+            let halfFilled = false;
             function pnlLevels(containerId, pctType, portionType) {
                 const rows = [];
                 document.getElementById(containerId).querySelectorAll('tr').forEach(row => {
                     const pct = row.querySelector(`[data-type="${pctType}"]`).value.trim();
                     const portion = row.querySelector(`[data-type="${portionType}"]`).value.trim();
-                    if (pct === '' || portion === '') return;
+                    if (pct === '' && portion === '') return;
+                    if (pct === '' || portion === '') { halfFilled = true; return; }
                     rows.push([parseFloat(pct), parseInt(portion) / 100]);
                 });
                 return rows;
@@ -890,6 +894,10 @@
                 'sl-levels-' + strategyName, 'sl-pct', 'sl-portion');
             params.take_profit_levels = pnlLevels(
                 'tp-levels-' + strategyName, 'tp-pct', 'tp-portion');
+
+            if (halfFilled) {
+                return {error: 'A stop loss or take profit level needs both its P&L and its portion'};
+            }
 
             // Thresholds must deepen as the ladder progresses, or a later
             // stage can never fire and the portion is stranded.

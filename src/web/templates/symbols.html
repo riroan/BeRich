@@ -521,7 +521,17 @@
                 // the row belongs under a different group heading now
                 location.reload();
             } catch (e) {
-                setSymbolStatus('Error: ' + e.message, 'error');
+                // No answer is not "nothing happened": ask where it is now
+                try {
+                    const page = await fetch('/symbols', {headers: {'Accept': 'text/html'}, cache: 'no-store'});
+                    const row = page.ok && new DOMParser().parseFromString(await page.text(), 'text/html')
+                        .querySelector(`.sym-row[data-symbol="${symbol}"] .sym-strategy option[selected]`);
+                    if (row && row.value === strategyName) { location.reload(); return; }
+                    if (!row) throw new Error('unknown');
+                    setSymbolStatus(`${symbol} was not moved — the change did not go through.`, 'error');
+                } catch (e2) {
+                    setSymbolStatus(`Could not confirm where ${symbol} is now. Check the connection, then reload.`, 'error');
+                }
                 restoreSelect(el);
                 el.disabled = false;
             }

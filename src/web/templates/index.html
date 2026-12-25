@@ -44,7 +44,7 @@
                 <div class="hero-stat">
                     <div class="hero-stat-label">Unrealized P&L</div>
                     <div class="hero-stat-value {{ pnl_usd|tone }}" id="hero-pnl">{{ pnl_usd|usd_signed(2, true) }}</div>
-                    <div class="hero-stat-sub"><span class="{{ pnl_usd|tone }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · {{ position_count|plural('position') }}</div>
+                    <div class="hero-stat-sub"><span class="{{ pnl_usd|tone }}" id="hero-pnl-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span> · <span data-position-count>{{ position_count|plural('position') }}</span></div>
                 </div>
                 <div class="hero-stat">
                     <div class="hero-stat-label">Buying Power</div>
@@ -73,32 +73,23 @@
             <div class="card">
                 <div class="label">Unrealized P&L</div>
                 <div class="value small {{ pnl_usd|tone }}" id="pnl-usd">{{ pnl_usd|usd_signed(2, true) }}</div>
-                <div class="delta"><span class="{{ pnl_usd|tone }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · {{ position_count|plural('position') }}</span></div>
+                <div class="delta"><span class="{{ pnl_usd|tone }}" id="pnl-usd-pct">{{ "{:+.2f}%".format(pnl_usd / balance_usd * 100) if balance_usd else '—' }}</span><span class="dim"> · <span data-position-count>{{ position_count|plural('position') }}</span></span></div>
             </div>
         </div>
 
         <!-- Risk Alerts: one line per position at or near its stop line -->
-        {% if risk_alerts %}
-        <div class="card risk-card" data-fold="risk">
+        <div class="card risk-card" id="risk-card" data-fold="risk"{% if not risk_alerts %} hidden{% endif %}>
             <div class="section-title"><span>Near Stop Loss <span class="count">{{ risk_alerts|length }}</span></span></div>
-            <div class="risk-list">
+            <div class="risk-list" id="risk-list">
             {% for alert in risk_alerts %}
-                {% if alert.distance is defined %}
                 <a class="risk-row{{ ' past' if alert.distance <= 0 }}" href="/symbol/{{ alert.symbol }}">
                     <span class="sym-badge">{{ alert.symbol }}</span>
                     <span class="risk-pnl negative">{{ "{:+.1f}%".format(alert.pnl_pct) }}</span>
                     <span class="risk-note">{% if alert.distance <= 0 %}<b>Past stop</b>{% else %}<b>{{ "{:.1f}".format(alert.distance) }}%p</b> to stop{% endif %} <span class="risk-line">{{ "{:g}".format(alert.stop_loss_pct) }}%</span></span>
                 </a>
-                {% else %}
-                <div class="alert {{ alert.severity }}">
-                    <span class="alert-type">{{ alert.type | replace('_', ' ') | title }}</span>
-                    <span class="alert-message">{{ alert.message }}</span>
-                </div>
-                {% endif %}
             {% endfor %}
             </div>
         </div>
-        {% endif %}
 
         <div class="dash-layout">
         <div class="dash-main">
@@ -106,7 +97,7 @@
         <div class="two-col">
             <div class="card positions-card" data-fold="positions">
                 <div class="section-title">
-                    <span>Positions <span class="count">{{ position_count }}</span></span>
+                    <span>Positions <span class="count" id="positions-count">{{ position_count }}</span></span>
                     <span class="sort-controls">
                         <select id="positions-sort" class="sort-select" aria-label="Sort positions by">
                             <option value="pnl">P&L</option>
@@ -175,7 +166,7 @@
             </div>
             <div class="card rsi-card" data-fold="rsi">
                 <div class="section-title">
-                    <span>RSI Monitor <span class="count">{{ rsi_with_prices|length }}</span></span>
+                    <span>RSI Monitor <span class="count" id="rsi-count">{{ rsi_with_prices|length }}</span></span>
                     <span class="sort-controls">
                         <select id="rsi-sort" class="sort-select" aria-label="Sort RSI monitor by">
                             <option value="rsi">RSI</option>
@@ -232,7 +223,8 @@
         <!-- 3. Signals -->
         <div class="three-col signals-grid">
             <div class="signal-card cand-card cand-buy" data-fold="buy-candidates">
-                <h3 aria-level="2">Buy Candidates{% if buy_candidates %} <span class="count">{{ buy_candidates|length }}</span>{% endif %}</h3>
+                <h3 aria-level="2">Buy Candidates <span class="count"{% if not buy_candidates %} hidden{% endif %}>{{ buy_candidates|length }}</span></h3>
+                <div class="cand-list" id="buy-candidates">
                 {% for c in buy_candidates %}
                 <a class="signal-item two-col" href="/symbol/{{ c.symbol }}">
                     <span class="sym-badge">{{ c.symbol }}</span>
@@ -241,9 +233,11 @@
                 {% else %}
                 <div class="empty-state">None right now</div>
                 {% endfor %}
+                </div>
             </div>
             <div class="signal-card cand-card cand-sell" data-fold="sell-candidates">
-                <h3 aria-level="2">Sell Candidates{% if sell_candidates %} <span class="count">{{ sell_candidates|length }}</span>{% endif %}</h3>
+                <h3 aria-level="2">Sell Candidates <span class="count"{% if not sell_candidates %} hidden{% endif %}>{{ sell_candidates|length }}</span></h3>
+                <div class="cand-list" id="sell-candidates">
                 {% for c in sell_candidates %}
                 <a class="signal-item two-col" href="/symbol/{{ c.symbol }}">
                     <span class="sym-badge">{{ c.symbol }}</span>
@@ -252,6 +246,7 @@
                 {% else %}
                 <div class="empty-state">None right now</div>
                 {% endfor %}
+                </div>
             </div>
             <div class="signal-card recent-trades-card" data-fold="recent-trades" data-last-trade="{{ last_trade_key() or '' }}">
                 <h3 aria-level="2">Recent Trades</h3>

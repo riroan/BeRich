@@ -3,6 +3,7 @@
 {% block title %}{{ symbol }} - BeRich Dashboard{% endblock %}
 
 {% block content %}
+        {% set stop_off_note = 'All levels used' if position and position.sl_stage else 'No level set' %}
 {% macro symbol_pager() %}
             {% if prev_symbol and next_symbol %}
             <nav class="symbol-pager" aria-label="Other symbols">
@@ -108,8 +109,8 @@
                 </div>
                 <div class="symbol-stat-card"{% if not position %} hidden{% endif %}>
                     <div class="symbol-label">Stop Loss</div>
-                    <div class="symbol-stat-value {% if position %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
-                    <div class="symbol-stat-sub">{% if position %}{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
+                    <div class="symbol-stat-value {% if position and position.stop_armed %}{{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}{% endif %}">{% if position %}{% if not position.stop_armed %}Off{% elif position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}{% else %}-{% endif %}</div>
+                    <div class="symbol-stat-sub">{% if position %}{% if not position.stop_armed %}{{ stop_off_note }}{% elif position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}{% else %}No position{% endif %}</div>
                 </div>
                 <div class="symbol-stat-card{% if not position %} symbol-stat-wide{% endif %}">
                     <div class="symbol-label">Last Trade</div>
@@ -149,8 +150,8 @@
             </div>
             <div class="card">
                 <div class="label">Stop Loss</div>
-                <div class="value small {{ 'stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '') }}">{% if position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}</div>
-                <div class="delta dim">{% if position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
+                <div class="value small {{ '' if not position.stop_armed else ('stop-danger' if position.stop_loss_distance <= 2 else ('warning' if position.stop_loss_distance <= 5 else '')) }}">{% if not position.stop_armed %}Off{% elif position.stop_loss_distance <= 0 %}Past stop{% else %}{{ "{:.1f}%p".format(position.stop_loss_distance) }}{% endif %}</div>
+                <div class="delta dim">{% if not position.stop_armed %}{{ stop_off_note }}{% elif position.stop_loss_distance <= 0 %}{{ "{:.1f}%p".format(-position.stop_loss_distance) }} below {{ "{:g}".format(position.stop_loss_pct) }}%{% else %}to stop {{ "{:g}".format(position.stop_loss_pct) }}%{% endif %}</div>
             </div>
             <div class="card">
                 <div class="label">Today Change</div>

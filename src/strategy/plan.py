@@ -20,12 +20,20 @@ def position_plan(
     sell_stage: int,
     sl_stage: int,
     avg_price: float,
+    buy_ready: bool = False,
+    sell_ready: bool = False,
 ) -> dict:
     """Next rung of each ladder for a held position.
 
-    A ladder that is spent reports None for its rung; it re-arms after the
-    strategy's cooldown, which the stage-reset countdown already shows.
+    ``buy_ready`` / ``sell_ready``: the ladder's cooldown has passed, so the
+    strategy starts it over (see rsi_rules._resolve_stage). The first rung is
+    then the next one to fire, whatever stage the counter still shows. Before
+    that, a ladder that is spent reports None for its rung.
     """
+    if buy_ready:
+        buy_stage = 0
+    if sell_ready:
+        sell_stage = 0
     # A ladder saved empty is switched off, as the strategy treats it; only
     # a missing key means "the defaults". Showing the default rungs for an
     # emptied ladder promised buys and sells that would never happen.

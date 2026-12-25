@@ -63,6 +63,9 @@ logger = logging.getLogger(__name__)
 class OrderManager:
     """Order manager - converts signals to orders"""
 
+    # Why _signal_to_order had nothing to send, when not the usual reason
+    _no_order_note: str | None = None
+
     def __init__(
         self,
         event_bus: EventBus,
@@ -295,7 +298,9 @@ class OrderManager:
         order = await self._signal_to_order(signal)
         if not order:
             logger.debug("No order generated for signal")
-            if action == "buy":
+            if self._no_order_note:
+                note(decisions.BLOCKED, self._no_order_note)
+            elif action == "buy":
                 note(
                     decisions.BLOCKED, "매수 여유 비중·현금이 없어 주문 수량 0",
                     repeat_after=decisions.FUNDS_REPEAT_AFTER,
@@ -373,7 +378,9 @@ class OrderManager:
             return False
 
     async def _signal_to_order(self, signal: Signal) -> Order | None:
-        """Convert signal to order"""
+        """Convert signal to order. None when there is nothing to send;
+        ``_no_order_note`` then says why, if it was not the usual reason."""
+        self._no_order_note = None
         # Determine order side
         if signal.signal_type == SignalType.ENTRY_LONG:
             side = OrderSide.BUY
@@ -387,6 +394,7 @@ class OrderManager:
             price = await self.broker.get_current_price(signal.symbol, signal.market)
         except Exception as e:
             logger.error(f"Failed to get price for {signal.symbol}: {e}")
+            self._no_order_note = "시세 조회 실패로 주문 보류"
             return None
 
         # Calculate buy quantity based on portfolio weight
@@ -798,7 +806,12 @@ class OrderManager:
                 # partial fill as "전량 매도". sell_portion is on every
                 # exit reason's metadata (stop_loss/take_profit/staged_sell
                 # all set it in rsi_mean_reversion.py) — use it directly.
-                is_partial=float(meta.get("sell_portion", 1.0)) < 1.0,
+                # And an "everything" order cancelled after 4 of its 20
+                # shares sold did not sell everything.
+                is_partial=(
+                    float(meta.get("sell_portion", 1.0)) < 1.0
+                    or (not submitted and quantity < order.quantity)
+                ),
                 market=market_type,
                 submitted=submitted,
             )
@@ -898,6 +911,10 @@ class OrderManager:
         Fill, and send the fill notification. Caller guarantees this runs
         exactly once per order via _accounted_orders.
         """
+        if (rsi := meta.get("rsi")) is not None and rsi != rsi:
+            # NaN: too little history for an RSI. "None" is how every
+            # reader of a fill knows that.
+            meta = {**meta, "rsi": None}
         realized: Decimal | None = None
         if order.side == OrderSide.SELL and order.filled_avg_price:
             avg_cost = meta.get("avg_price")

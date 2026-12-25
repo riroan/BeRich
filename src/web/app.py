@@ -40,6 +40,27 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).parent
 
 
+def _finite(value: Any) -> Any:
+    """The same data with NaN and infinities as None."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
+def _ws_json(message: dict) -> str:
+    """JSON a browser can read. Python writes NaN as a bare word, and one of
+    them (the RSI of a symbol with too little history) made the page throw
+    away every live update that carried it."""
+    try:
+        return json.dumps(message, default=str, allow_nan=False)
+    except ValueError:
+        return json.dumps(_finite(message), default=str)
+
+
 class ConnectionManager:
     """WebSocket connection manager"""
 
@@ -82,7 +103,7 @@ class ConnectionManager:
         await self._broadcast(message)
 
     async def _broadcast(self, message: dict):
-        message_json = json.dumps(message, default=str)
+        message_json = _ws_json(message)
         disconnected = []
 
         for connection in self.active_connections:
@@ -135,6 +156,11 @@ class PositionInfo(BaseModel):
     sell_stage_reset_remaining: str | None = None
     stop_loss_pct: float = -10.0
     stop_loss_distance: float = 0.0  # how far from stop loss
+
+    @property
+    def stop_armed(self) -> bool:
+        """False with an empty stop ladder, or one whose rungs are all used."""
+        return self.stop_loss_pct > NO_STOP_PCT
     # Next rung of each ladder (see src.strategy.plan); None = spent/unknown
     next_buy_rsi: float | None = None
     next_buy_stage: int | None = None
@@ -899,6 +925,23 @@ class DashboardState:
         return f"{minutes}m"
 
     @staticmethod
+    def _cooldown_passed(
+        last_date: str | None, cooldown_days: int, *, unknown: bool,
+    ) -> bool:
+        """Whether a ladder starts over, by the strategy's own rule: at least
+        a day after its last fill. ``unknown`` is the answer when no fill
+        time is on record — ready for buys, not for sells."""
+        if not last_date:
+            return unknown
+        try:
+            started = datetime.fromisoformat(last_date.replace("Z", "+00:00"))
+        except ValueError:
+            return unknown
+        return datetime.now(started.tzinfo) - started >= timedelta(
+            days=max(cooldown_days, 1),
+        )
+
+    @staticmethod
     def _position_from_record(record: dict[str, Any] | PositionInfo) -> PositionInfo:
         if isinstance(record, PositionInfo):
             return record
@@ -975,7 +1018,18 @@ class DashboardState:
             plan = position_plan(
                 params, pos.buy_stage, pos.sell_stage, pos.sl_stage,
                 pos.avg_price,
+                buy_ready=self._cooldown_passed(
+                    pos.last_buy_date, pos.stage_cooldown_days, unknown=True,
+                ),
+                sell_ready=self._cooldown_passed(
+                    pos.last_sell_date, pos.stage_cooldown_days, unknown=False,
+                ),
             )
+            # The stop line everything else measures from is this rung, not
+            # the first one: after that one has fired the next is what counts
+            stop_pct = plan["stop_pct"]
+            plan["stop_loss_pct"] = NO_STOP_PCT if stop_pct is None else stop_pct
+            plan["stop_loss_distance"] = pos.pnl_pct - plan["stop_loss_pct"]
             self.positions[symbol] = pos.model_copy(update=plan)
 
     def replace_positions_from_records(
@@ -1711,6 +1765,9 @@ def _avg_rsi() -> float | None:
 
 
 templates.env.globals["avg_rsi"] = _avg_rsi
+# When a page was made: a page shown from the phone's own copy while the
+# server is out of reach tells how old its numbers are (script.js)
+templates.env.globals["drawn_at"] = lambda: int(time.time() * 1000)
 
 
 def _rsi_class(symbol: str, rsi: float | None) -> str:
@@ -1861,6 +1918,25 @@ _csp = (
     .frame_ancestors("'none'")
 )
 secure_headers = secure.Secure(csp=_csp)
+
+
+def _with_security_headers(request: Request, response):
+    """The headers every answer carries, whichever way it was made."""
+    secure_headers.set_headers(response)
+    https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+    )
+    for name, value in security.security_headers(https=https).items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+# stop_loss_pct of a position with no stop armed. No real P&L reaches it.
+NO_STOP_PCT = -1000.0
+
+# Days two holdings must share before their correlation means anything
+CORRELATION_MIN_DAYS = 20
 
 
 def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -2014,8 +2090,13 @@ def create_app() -> FastAPI:
             and not path.startswith(("/api/", "/static/", "/ws", "/oauth2/"))
             and "text/html" in request.headers.get("accept", "")
         ):
-            return HTMLResponse(_SERVER_ERROR_PAGE, status_code=500)
-        return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+            response = HTMLResponse(_SERVER_ERROR_PAGE, status_code=500)
+        else:
+            response = JSONResponse(
+                {"detail": "Internal Server Error"}, status_code=500,
+            )
+        # This answer is made outside the security middleware
+        return _with_security_headers(request, response)
 
     @app.exception_handler(StarletteHTTPException)
     async def _page_not_found(request: Request, exc: StarletteHTTPException):
@@ -2121,13 +2202,7 @@ def create_app() -> FastAPI:
                     f"[AUDIT] {_signed_in_as(request)} {request.method} {path} "
                     f"-> {response.status_code}"
                 )
-        secure_headers.set_headers(response)
-        https = (
-            request.url.scheme == "https"
-            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
-        )
-        for name, value in security.security_headers(https=https).items():
-            response.headers.setdefault(name, value)
+        _with_security_headers(request, response)
         if path.startswith("/static/") and response.status_code == 200:
             # A URL carrying ?v= changes whenever the file does, so it can
             # be kept for good; the rest are revalidated after a day.
@@ -2189,17 +2264,7 @@ def create_app() -> FastAPI:
         buying_power_usd = _buying_power_usd()
         day_base = await _day_start_equity_for_web()
 
-        # Separate buy/sell candidates. The page shows the RSI, so that is the
-        # order to read them in: the most extreme first. Sorted by distance to
-        # a rung, the numbers looked shuffled.
-        buy_candidates = sorted(
-            (c for c in dashboard_state.signal_candidates if "buy" in c.signal_type),
-            key=lambda c: c.rsi,
-        )
-        sell_candidates = sorted(
-            (c for c in dashboard_state.signal_candidates if c.signal_type == "sell_candidate"),
-            key=lambda c: -c.rsi,
-        )
+        buy_candidates, sell_candidates = _candidates()
         stop_loss_alerts = [c for c in dashboard_state.signal_candidates if c.signal_type == "stop_loss_alert"]
 
         context = {
@@ -2248,8 +2313,8 @@ def create_app() -> FastAPI:
             "recent_orders": list(dashboard_state.recent_orders[:20]),
             "trade_logs": [log.model_dump() for log in dashboard_state.trade_logs[:20]],
             # Signal candidates
-            "buy_candidates": [c.model_dump() for c in buy_candidates[:10]],
-            "sell_candidates": [c.model_dump() for c in sell_candidates[:10]],
+            "buy_candidates": buy_candidates,
+            "sell_candidates": sell_candidates,
             "stop_loss_alerts": [c.model_dump() for c in stop_loss_alerts],
             # Status
             "bot_status": dashboard_state.bot_status,
@@ -4391,7 +4456,9 @@ def create_app() -> FastAPI:
 
             if len(closes) >= 3:
                 df = pd.DataFrame(closes).sort_index().pct_change().dropna(how="all")
-                corr = df.corr().abs()
+                # A pair needs a month of days in common: two days always
+                # line up, and a symbol bought this week showed 1.00
+                corr = df.corr(min_periods=CORRELATION_MIN_DAYS)
                 seen_pairs: set[frozenset[str]] = set()
                 for sym in corr.columns:
                     others = corr[sym].drop(sym).dropna()
@@ -4424,9 +4491,7 @@ def create_app() -> FastAPI:
                         value = float(corr.loc[sym, other])
                         cells.append({
                             "other": other,
-                            "value": round(value, 2),
-                            "color": "var(--card)" if sym == other else corr_color(value),
-                            "dim": sym == other,
+                            "value": round(value, 2) if math.isfinite(value) else None,
                         })
                     matrix_rows.append({"symbol": sym, "cells": cells})
 
@@ -5164,10 +5229,10 @@ def create_app() -> FastAPI:
         await ws_manager.connect(websocket)
         try:
             # Send initial data on connect
-            await websocket.send_text(json.dumps({
+            await websocket.send_text(_ws_json({
                 "type": "init",
                 "data": get_dashboard_snapshot()
-            }, default=str))
+            }))
 
             # Keep connection alive and handle incoming messages
             while True:
@@ -5202,6 +5267,24 @@ def _recent_decisions() -> list[dict]:
     return decisions.recent(10)
 
 
+def _candidates() -> tuple[list[dict], list[dict]]:
+    """(buy, sell) candidates as the dashboard lists them.
+
+    The page shows the RSI, so that is the order to read them in: the most
+    extreme first. Sorted by distance to a rung, the numbers looked shuffled.
+    """
+    found = dashboard_state.signal_candidates
+    buys = sorted((c for c in found if "buy" in c.signal_type), key=lambda c: c.rsi)
+    sells = sorted(
+        (c for c in found if c.signal_type == "sell_candidate"),
+        key=lambda c: -c.rsi,
+    )
+    return (
+        [{"symbol": c.symbol, "rsi": c.rsi} for c in buys[:10]],
+        [{"symbol": c.symbol, "rsi": c.rsi} for c in sells[:10]],
+    )
+
+
 def _planned_positions() -> list[dict]:
     dashboard_state.apply_position_plans()
     return [p.model_dump() for p in dashboard_state.positions.values()]
@@ -5229,8 +5312,11 @@ templates.env.globals["position_cap_pct"] = position_cap_pct
 
 def get_dashboard_snapshot() -> dict:
     """Get current dashboard state as a snapshot for WebSocket"""
+    positions = _planned_positions()     # sets the stop lines the lists below use
     dashboard_state.update_signal_candidates()
     dashboard_state.update_market_status()
+    dashboard_state.update_risk_alerts()
+    buy_candidates, sell_candidates = _candidates()
 
     return {
         # The day "today" is measured over, by the server's clock: an open
@@ -5247,7 +5333,13 @@ def get_dashboard_snapshot() -> dict:
         ),
         "pnl_krw": float(dashboard_state.pnl_krw),
         "pnl_usd": float(dashboard_state.pnl_usd),
-        "positions": _planned_positions(),
+        "positions": positions,
+        "buy_candidates": buy_candidates,
+        "sell_candidates": sell_candidates,
+        "risk_alerts": [
+            {k: a[k] for k in ("symbol", "pnl_pct", "stop_loss_pct", "distance")}
+            for a in dashboard_state.risk_alerts
+        ],
         "decisions": _recent_decisions(),
         "symbol_names": dict(dashboard_state.symbol_names),
         "rsi_values": dict(dashboard_state.rsi_values),

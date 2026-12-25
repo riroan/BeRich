@@ -5,7 +5,7 @@
  *   - /api/*, /ws, websockets                     → bypass (always network)
  *   - /login, /logout, /oauth2/* (Google login)   → bypass (auth-sensitive)
  */
-const CACHE_VERSION = "berich-v19";
+const CACHE_VERSION = "berich-v20";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const HTML_CACHE = `${CACHE_VERSION}-html`;
 
@@ -67,6 +67,12 @@ function isBypassed(url) {
     );
 }
 
+// The page as it was last seen, else the "can't connect" page. An open page
+// says by itself that it is not live and from when its numbers are.
+function lastGoodPage(req) {
+    return caches.match(req).then((hit) => hit || caches.match("/static/offline.html"));
+}
+
 self.addEventListener("fetch", (event) => {
     const req = event.request;
     if (req.method !== "GET") return;
@@ -101,11 +107,15 @@ self.addEventListener("fetch", (event) => {
                         const clone = resp.clone();
                         caches.open(HTML_CACHE).then((c) => c.put(req, clone));
                     }
+                    // The proxy answers for a server that is not there (every
+                    // deploy stops the old one before the new one starts):
+                    // the last good page beats its "502 Bad Gateway"
+                    if (resp.status >= 502 && resp.status <= 504) {
+                        return lastGoodPage(req).then((page) => page || resp);
+                    }
                     return resp;
                 })
-                .catch(() =>
-                    caches.match(req).then((hit) => hit || caches.match("/static/offline.html"))
-                )
+                .catch(() => lastGoodPage(req))
         );
     }
 });

@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
     {% block head_extra %}{% endblock %}
 </head>
-<body class="page-{{ active_page|default('') }}">
+<body class="page-{{ active_page|default('') }}" data-drawn="{{ drawn_at() }}">
     {% include "_header.html" %}
     {% include "_nav.html" %}
     <main id="main-content" class="container" tabindex="-1">
