@@ -343,8 +343,16 @@ class DataLoaderMixin:
                 known.pop(symbol, None)
         # Kept for the traded ones as well: once switched off, a change is
         # one from what they had, not from nothing
+        off, self._was_off = self.__dict__.get("_was_off", set()), {*known, *broker} - traded
         for symbol in traded:
-            if (row := broker.get(symbol)) and int(row["quantity"]):
+            row, before = broker.get(symbol), known.get(symbol)
+            quantity = int(row["quantity"]) if row else 0
+            if symbol in off and before and before[0] != quantity:
+                # Switched on again just then: it starts with the count of now
+                await self.book_outside_trades(
+                    symbol, Market(before[2]), before[0], quantity, before[1] or None,
+                )
+            if row and quantity:
                 known[symbol] = [
                     int(row["quantity"]), float(row["avg_price"]), str(row["market"]).lower(),
                 ]

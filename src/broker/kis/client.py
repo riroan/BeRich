@@ -709,7 +709,8 @@ class KISBroker:
         filled quantity, average price and time (Korean, None if unclear)."""
         known = {_canon_odno(k) for k in [*self._orders, *known_ids]}
         found = []
-        for row in await self._recent_order_rows(symbol, market):
+        # Over a weekend: a sale just before Friday's close shows on Monday
+        for row in await self._recent_order_rows(symbol, market, days=4):
             number = str(row.get("odno") or "").strip()
             if not number or _canon_odno(number) in known:
                 continue
@@ -726,10 +727,12 @@ class KISBroker:
         # KIS lists the newest first; those without a usable time stay behind
         return sorted(found, key=lambda o: o["at"] or datetime.min, reverse=True)
 
-    async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
-        """Yesterday's and today's orders for one symbol."""
+    async def _recent_order_rows(
+        self, symbol: str, market: Market, days: int = 1,
+    ) -> list[dict]:
+        """One symbol's orders of today and the ``days`` before it."""
         return await self._retry_on_token_expiry(
-            self._order_rows, symbol, market, datetime.now() - timedelta(days=1),
+            self._order_rows, symbol, market, datetime.now() - timedelta(days=days),
         )
 
     async def _order_rows(

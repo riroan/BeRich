@@ -374,6 +374,12 @@ async def test_a_holding_switched_off_and_sold_by_hand_is_booked(tmp_path):
         await after.follow_outside_trades(rows(4), now + timedelta(seconds=seconds))
     assert [f.order_id for f in await after.storage.get_all_fills()] == ["72", "71"][::-1]
     assert after._untraded["AAPL"][0] == 4
+    # Sold, and the symbol switched on before that was noticed
+    after.broker._recent_order_rows.return_value = [_order_row("73", "sell", 1, 99, 1)]
+    after.strategy_engine = SimpleNamespace(get_strategies=lambda: [_rsi(qty=3)])
+    for seconds in (600, 660):
+        await after.follow_outside_trades(rows(3), now + timedelta(seconds=seconds))
+    assert [f.order_id for f in await after.storage.get_all_fills()].count("73") == 1
     await bot.storage.close()
     await after.storage.close()
 
