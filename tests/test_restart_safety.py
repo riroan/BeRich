@@ -601,3 +601,56 @@ async def test_an_order_number_used_again_on_another_day(tmp_path):
     ids = await storage.get_order_ids_since(datetime(2026, 11, 1))
     assert sorted(ids) == ["77", "77@20261201"]
     await storage.close()
+
+
+@pytest.mark.asyncio
+async def test_a_fill_is_booked_once_the_database_is_back(tmp_path):
+    """The connection was lost as the fill came in: no row in the history, no
+    P&L in the day's limits and no message, for good."""
+    from sqlalchemy.exc import OperationalError
+
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 'f.db'}")
+    await storage.initialize()
+    manager = _manager(SimpleNamespace(), storage)
+    down = {"on": True, "after": False}
+    save_fill, save_order = storage.save_fill, storage.save_order
+
+    def gone():
+        return OperationalError("INSERT", {}, Exception("server has gone away"))
+
+    async def fill(record):
+        if down["after"]:           # lost during the commit: it got through
+            down["after"] = False
+            await save_fill(record)
+            raise gone()
+        if down["on"]:
+            raise gone()
+        await save_fill(record)
+
+    async def order_row(record):
+        if down["on"]:
+            raise gone()
+        await save_order(record)
+
+    storage.save_fill, storage.save_order = fill, order_row
+    orders = [_order(str(n), OrderSide.SELL, 5, 5, metadata={"avg_price": 100.0}) for n in (1, 2)]
+    for order in orders:
+        order.filled_avg_price, order.status = Decimal("90"), OrderStatus.FILLED
+        manager._order_meta[order.order_id] = dict(order.metadata)
+        await manager._on_fill(_fill(order))
+    booked = [c.args[0] for c in manager.risk_manager.record_trade.call_args_list]
+    assert booked == [Decimal("-50"), Decimal("-50")]       # the day's limits know at once
+    assert await storage.get_all_fills() == []
+
+    down.update(on=False, after=True)
+    await manager.flush_unsaved()
+    await manager.flush_unsaved()
+    assert [f.order_id for f in await storage.get_all_fills()] == ["1", "2"]
+    assert not manager._unsaved
+    # The number of the first one, on another day
+    again = _order("1", OrderSide.BUY, 3, 3)
+    await manager._after_submit(again, "1", {"stage": 1})
+    again.filled_avg_price, again.status = Decimal("90"), OrderStatus.FILLED
+    await manager._on_fill(_fill(again))
+    assert len(await storage.get_all_fills()) == 3
+    await storage.close()

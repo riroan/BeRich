@@ -474,6 +474,18 @@ class Storage:
             session.add(fill_model)
             await session.commit()
 
+    async def has_fill(self, fill: Fill) -> bool:
+        """Whether this very fill is there already"""
+        async with self.async_session() as session:
+            found = await session.execute(
+                select(FillModel.id).where(
+                    FillModel.order_id == fill.order_id,
+                    FillModel.symbol == fill.symbol,
+                    FillModel.timestamp == fill.timestamp,
+                ).limit(1)
+            )
+            return found.first() is not None
+
     async def get_fills_signature(self) -> tuple:
         """A cheap fingerprint of the fills table, different whenever a
         fill has been added, removed or corrected.

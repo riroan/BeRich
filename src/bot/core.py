@@ -936,6 +936,8 @@ class TradingBot(
         if getattr(self, "_state_restored", True):
             await step("saving the ladder state", self.persist_all_symbol_states)
         await self.save_runtime_state()
+        if self.order_manager:
+            await step("writing what was still waiting", self.order_manager.flush_unsaved)
 
         if self.broker:
             await step("disconnecting the broker", self.broker.disconnect)

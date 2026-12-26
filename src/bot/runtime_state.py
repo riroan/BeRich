@@ -476,6 +476,8 @@ class RuntimeStateMixin:
                 await asyncio.sleep(SAVE_INTERVAL)
                 if not getattr(self, "_state_restored", True):
                     self._state_restored = await self._read_runtime_state()
+                if self.order_manager:
+                    await self.order_manager.flush_unsaved()
                 await self.save_runtime_state()
             except asyncio.CancelledError:
                 break

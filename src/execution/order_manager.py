@@ -1,9 +1,12 @@
-from typing import Callable
+from collections import deque
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 import asyncio
 import json
 import logging
+
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, ProgrammingError
 
 from src.core.types import (
     Order,
@@ -120,8 +123,49 @@ class OrderManager:
         # Buys the last cash reading does not know of yet: [order, cash per
         # share it takes, when the broker had answered it]. See _cash_promised.
         self._buys_sent: list[list] = []
+        # Orders and fills the database did not take yet, oldest first
+        self._unsaved: deque[Callable[[bool], Awaitable[None]]] = deque()
+        self._retrying: Callable | None = None      # the first of them, once it failed
+        self._saving = asyncio.Lock()
         # When a fill of ours last came in for a symbol
         self.last_fill_at: dict[str, datetime] = {}
+
+    async def _save(self, write: Callable[[bool], Awaitable[None]]) -> None:
+        """Write an order or a fill, now or once the database is back.
+
+        A connection lost at that moment used to end the handler: no fill
+        row, no P&L in the day's limits, no message, for good.
+        ``write`` is told whether it was tried before.
+        """
+        self._unsaved.append(write)
+        await self.flush_unsaved()
+
+    async def flush_unsaved(self) -> None:
+        """Write what is still waiting, in order. Called with every new
+        write and every half minute by the bot."""
+        async with self._saving:
+            while self._unsaved:
+                write = self._unsaved[0]
+                again, self._retrying = self._retrying is write, write
+                try:
+                    await write(again)
+                except (DBAPIError, OSError, TimeoutError) as e:
+                    if isinstance(e, (IntegrityError, DataError, ProgrammingError)):
+                        logger.error(f"A record the database will never take: {e!r}")
+                    else:
+                        logger.warning(
+                            f"Database not reachable, {len(self._unsaved)} "
+                            f"record(s) to be written later: {e!r}"
+                        )
+                        return
+                except Exception as e:
+                    logger.error(f"Could not record an order or fill: {e!r}")
+                self._unsaved.popleft()
+
+    async def _save_order(self, order: Order) -> None:
+        async def write(again: bool) -> None:
+            await self.storage.save_order(order)
+        await self._save(write)
 
     def _touch(self, symbol: str) -> None:
         self._touched[symbol] = datetime.now()
@@ -793,10 +837,13 @@ class OrderManager:
         try:
             self._active_orders[order_id] = order
             self._order_meta[order_id] = signal_metadata or {}
+            # KIS numbers orders per day: this may be the number of one booked
+            # long ago, and its fill would pass for that one's
+            self._accounted_orders.discard(order_id)
             # It went through, so the next failure for it is news again
             if self.notifier:
                 self.notifier.reset_order_failures(order.symbol, order.side.value)
-            await self.storage.save_order(order)
+            await self._save_order(order)
             logger.info(f"Order submitted: {order_id}")
 
             # Not in the trade log yet: that lists trades, and this is only an
@@ -1033,7 +1080,7 @@ class OrderManager:
             # cancel event (_on_order_closed), which needs the metadata
             if not (order.filled_quantity or 0):
                 self._order_meta.pop(order_id, None)
-            await self.storage.save_order(order)
+            await self._save_order(order)
         return success
 
     async def _try_cancel(self, order_id: str) -> bool:
@@ -1141,7 +1188,7 @@ class OrderManager:
         filled_at = datetime.now().replace(microsecond=0)
         quantity = order.filled_quantity or order.quantity
         price = order.filled_avg_price or order.price or Decimal("0")
-        await self.storage.save_fill(Fill(
+        fill = Fill(
             order_id=order.order_id or "",
             symbol=order.symbol,
             market=order.market,
@@ -1153,7 +1200,14 @@ class OrderManager:
             pnl=realized,
             rsi=meta.get("rsi"),
             reason=meta.get("reason"),
-        ))
+        )
+
+        async def write(again: bool) -> None:
+            # Lost during the commit, the first try may have got through
+            if again and await self.storage.has_fill(fill):
+                return
+            await self.storage.save_fill(fill)
+        await self._save(write)
         # The trade log entry is what tells an open page that there is a new
         # trade to load (last_trade_key), so it is made here, once the row it
         # would load exists — not when the order was sent, or refused.
@@ -1203,7 +1257,7 @@ class OrderManager:
         self._touch(order.symbol)
         if oid in self._active_orders:
             del self._active_orders[oid]
-        await self.storage.save_order(order)
+        await self._save_order(order)
 
         if oid in self._accounted_orders:
             return  # duplicate / redelivered ORDER_FILLED
@@ -1221,7 +1275,7 @@ class OrderManager:
         order: Order = event.data
         self._touch(order.symbol)
         self.last_fill_at[order.symbol] = datetime.now()
-        await self.storage.save_order(order)
+        await self._save_order(order)
 
     async def _on_order_closed(self, event: Event) -> None:
         """Broker-side CANCELLED/REJECTED: free per-order state, but
@@ -1233,7 +1287,7 @@ class OrderManager:
         self._touch(order.symbol)
         if oid in self._active_orders:
             del self._active_orders[oid]
-        await self.storage.save_order(order)
+        await self._save_order(order)
 
         meta = self._order_meta.pop(oid, None)
         if (
