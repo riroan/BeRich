@@ -28,6 +28,19 @@ BALANCE_TRAILS = timedelta(minutes=15)
 BOOKING_TRIES = timedelta(hours=2)
 
 
+def _adding_up_to(change: int, orders: list[dict]) -> list[dict]:
+    """The newest orders in a row (of a list that starts with the newest)
+    that together change a holding by ``change``."""
+    for first in range(len(orders)):
+        left = change
+        for last in range(first, len(orders)):
+            order = orders[last]
+            left -= order["quantity"] if order["side"] == "buy" else -order["quantity"]
+            if left == 0:
+                return orders[first:last + 1]
+    return []
+
+
 class DataLoaderMixin:
     """Mixin for data loading methods"""
 
@@ -367,20 +380,16 @@ class DataLoaderMixin:
             booked: dict[str, int] = {}
             for old in await self.storage.get_fills(now - timedelta(days=5), now, symbol):
                 booked[old.order_id] = booked.get(old.order_id, 0) + old.quantity
-            trades, left = [], change
-            for order in await finder(symbol, market, ids):
-                # A part of it may have been taken over before the rest filled
-                quantity = order["quantity"] - booked.get(order["order_id"], 0)
-                if quantity <= 0:
-                    continue
-                trades.append({**order, "quantity": quantity})
-                left -= quantity if order["side"] == "buy" else -quantity
-                if left == 0:
-                    break
-            else:
-                if trades:
+            # A part of one may have been taken over before the rest filled
+            others = [
+                {**order, "quantity": left} for order in await finder(symbol, market, ids)
+                if (left := order["quantity"] - booked.get(order["order_id"], 0)) > 0
+            ]
+            trades = _adding_up_to(change, others)
+            if not trades:
+                if others:
                     seen = ", ".join(
-                        f"{t['order_id']} {t['side']} {t['quantity']}" for t in trades
+                        f"{t['order_id']} {t['side']} {t['quantity']}" for t in others
                     )
                     logger.info(
                         f"[{symbol}] Changed by {change:+d}, not explained by the "

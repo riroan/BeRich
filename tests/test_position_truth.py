@@ -376,3 +376,19 @@ async def test_a_holding_switched_off_and_sold_by_hand_is_booked(tmp_path):
     assert after._untraded["AAPL"][0] == 4
     await bot.storage.close()
     await after.storage.close()
+
+
+def test_which_orders_explain_a_change():
+    from src.bot.data_loader import _adding_up_to
+
+    orders = [
+        {"order_id": n, "side": side, "quantity": q}
+        for n, side, q in (("d", "buy", 3), ("c", "sell", 7), ("b", "buy", 5), ("a", "sell", 7))
+    ]
+    def names(change):
+        return [o["order_id"] for o in _adding_up_to(change, orders)]
+    assert names(3) == ["d"]
+    assert names(-4) == ["d", "c"]
+    assert names(-7) == ["c"]           # "d" came after it, and is told by its own change
+    assert names(-9) == ["c", "b", "a"]
+    assert names(50) == []
