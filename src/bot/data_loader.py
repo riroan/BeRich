@@ -22,6 +22,8 @@ EQUITY_MEMORY_POINTS = 1000
 # with no order of ours open, before it is taken over. Long enough for a
 # balance that trails a fill, and for one odd answer to pass.
 OUTSIDE_TRADE_AFTER = timedelta(minutes=2)
+# Longest a balance can trail a fill of ours and be waited for
+BALANCE_TRAILS = timedelta(minutes=15)
 
 
 class DataLoaderMixin:
@@ -242,10 +244,15 @@ class DataLoaderMixin:
                 if asked_at - seen[2] < OUTSIDE_TRADE_AFTER:
                     continue
                 filled_at = orders.last_fill_at.get(symbol)
-                if filled_at and ours >= 0 and (moved_at is None or moved_at < filled_at):
+                if (
+                    filled_at and ours >= 0 and asked_at - filled_at < BALANCE_TRAILS
+                    and (moved_at is None or moved_at < filled_at)
+                ):
                     # The broker's count has not moved since our own fill: it
                     # may just not show it yet. Taking it over would bring
-                    # shares back that we sold, or drop ones we bought.
+                    # shares back that we sold, or drop ones we bought. Not
+                    # for ever: a sale by hand just before we heard of ours
+                    # moves the count only once, and looked like this for good.
                     continue
                 self._position_mismatch.pop(symbol, None)
                 what = reconcile_with_broker(

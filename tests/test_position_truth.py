@@ -224,6 +224,21 @@ async def test_a_balance_that_has_not_caught_up_with_our_sale_is_not_believed():
     assert strategy.get_position("AAPL") == 35
 
 
+@pytest.mark.asyncio
+async def test_a_sale_by_hand_just_before_we_hear_of_ours_is_not_missed():
+    """55 held, 16 sold by the bot and 23 by hand before its order poll came
+    round. The count never moved again, and the bot stayed on 39 for good."""
+    strategy = _rsi(qty=39)
+    bot = _bot([strategy])
+    start = datetime.now()
+    await bot.follow_outside_trades(_rows(16), start - timedelta(seconds=60))
+    bot.order_manager.last_fill_at["AAPL"] = start
+    await _watch(bot, 16, start, ticks=(0, 60, 121, 600))
+    assert strategy.get_position("AAPL") == 39              # may still be on its way
+    await _watch(bot, 16, start, ticks=(901,))
+    assert strategy.get_position("AAPL") == 16
+
+
 def test_a_symbol_sold_by_hand_is_not_bought_straight_back():
     strategy = _rsi(qty=20)
     reconcile_with_broker(strategy, "AAPL", None)
