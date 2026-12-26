@@ -243,8 +243,9 @@ def capital_gains_tax(
     """Estimate one calendar year's overseas capital-gains tax, in KRW.
 
     Losses net against gains (손익통산). A year that nets out below the
-    deduction owes nothing, and `deduction_left` is how much more gain fits
-    under it — the number that decides year-end 익절 timing. Every amount is
+    deduction owes nothing, and `room` is how much more gain can be taken
+    this year untaxed — the number that decides year-end 익절 timing: the
+    deduction less the gains so far, or plus the losses. Every amount is
     None when `rates` is empty, meaning the FX lookup failed.
     """
     if not rates:
@@ -253,8 +254,8 @@ def capital_gains_tax(
             "realized_pnl": None,
             "realized_pnl_usd": None,
             "fx_rate": None,
-            "deduction_left": None,
-            "deduction_left_usd": None,
+            "room": None,
+            "room_usd": None,
             "taxable": None,
             "tax": None,
             "tax_usd": None,
@@ -268,10 +269,9 @@ def capital_gains_tax(
     turned_krw = sum(abs(sale.usd) * sale.rate for sale in sales)
 
     taxable = max(realized - DEDUCTION_KRW, 0.0)
-    # A losing year does not grow the allowance — the deduction is a fixed
-    # annual cap with no carry-over, so only gains consume it.
-    used = min(max(realized, 0.0), DEDUCTION_KRW)
-    deduction_left = DEDUCTION_KRW - used
+    # Losses carry nothing over to the next year, but within this one a gain
+    # is first set off against them
+    room = max(DEDUCTION_KRW - realized, 0.0)
 
     # The rate applied, weighted by each fill's size, whichever way it went.
     # Dividing the net amounts instead gave no average once gains met losses:
@@ -289,8 +289,8 @@ def capital_gains_tax(
         "realized_pnl": realized,
         "realized_pnl_usd": realized_usd,
         "fx_rate": fx_rate,
-        "deduction_left": deduction_left,
-        "deduction_left_usd": deduction_left / fx_rate,
+        "room": room,
+        "room_usd": room / fx_rate,
         "taxable": taxable,
         "tax": taxable * TAX_RATE,
         "tax_usd": taxable * TAX_RATE / fx_rate,

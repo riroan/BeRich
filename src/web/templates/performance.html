@@ -173,6 +173,7 @@ Both measured at the close of US sessions">?</span></div>
 ① Gain = proceeds × FX when the sale settled − cost × FX when the shares were bought
 ② Tax base = max(① − ₩2,500,000, 0)
 ③ Tax = ② × 22% (20% + 2% local income tax)
+Room: the gain that can still be taken this year without tax, ₩2,500,000 − ①
 A sale counts in the year it settles, one US session after the trade
 Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                 <div class="table-wrap">
@@ -183,7 +184,7 @@ Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                                 <th>Realized P&L</th>
                                 <th>Gain in KRW</th>
                                 <th>Est. Tax</th>
-                                <th>Deduction Left</th>
+                                <th>Tax-free Room</th>
                             </tr>
                         </thead>
                         <tbody id="tax-rows"{% if tax_pending %} data-pending{% endif %}>
@@ -195,14 +196,14 @@ Losses offset gains; nothing carries over; fees are not deducted">?</span></div>
                                 <td data-label="Realized P&L" class="dim">…</td>
                                 <td data-label="Gain in KRW" class="dim">…</td>
                                 <td data-label="Est. Tax" class="dim">…</td>
-                                <td data-label="Deduction Left" class="dim">…</td>
+                                <td data-label="Tax-free Room" class="dim">…</td>
                                 {% elif t.tax is none %}
                                 <td data-label="Realized P&L" class="dim" colspan="4">FX rate unavailable</td>
                                 {% else %}
                                 <td data-label="Realized P&L" class="{{ 'positive' if t.realized_pnl_usd > 0 else ('negative' if t.realized_pnl_usd < 0 else '') }}">{{ t.realized_pnl_usd|usd_signed }}</td>
                                 <td data-label="Gain in KRW" class="{{ t.realized_pnl|tone }}">{{ "+" if t.realized_pnl > 0 else ("-" if t.realized_pnl < 0) }}₩{{ "{:,.0f}".format(t.realized_pnl|abs) }}</td>
                                 <td data-label="Est. Tax" class="{{ 'negative' if t.tax_usd > 0 else 'dim' }}">${{ "{:,.2f}".format(t.tax_usd) }}</td>
-                                <td data-label="Deduction Left" class="{{ 'positive' if t.deduction_left_usd > 0 else 'dim' }}">${{ "{:,.2f}".format(t.deduction_left_usd) }}</td>
+                                <td data-label="Tax-free Room" class="{{ 'dim' if t.year != tax_years[0].year or not t.room_usd }}">{% if t.year != tax_years[0].year %}-{% else %}${{ "{:,.2f}".format(t.room_usd) }}{% endif %}</td>
                                 {% endif %}
                             </tr>
                             {% endfor %}

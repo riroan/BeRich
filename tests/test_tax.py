@@ -40,14 +40,14 @@ class TestCapitalGainsTax:
         result = capital_gains_tax([_fill(1000.0)], 2026, _rates())
         assert result["realized_pnl"] == 1_000_000.0
         assert result["tax"] == 0.0
-        assert result["deduction_left"] == DEDUCTION_KRW - 1_000_000.0
+        assert result["room"] == DEDUCTION_KRW - 1_000_000.0
 
     def test_over_deduction_taxes_the_excess_only(self):
         # 3,000 USD * 1,000 = 3,000,000 KRW, 500,000 over the deduction
         result = capital_gains_tax([_fill(3000.0)], 2026, _rates())
         assert result["taxable"] == 500_000.0
         assert result["tax"] == 500_000.0 * TAX_RATE
-        assert result["deduction_left"] == 0.0
+        assert result["room"] == 0.0
 
     def test_losses_net_against_gains(self):
         fills = [_fill(3000.0), _fill(-2000.0)]
@@ -55,12 +55,15 @@ class TestCapitalGainsTax:
         assert result["realized_pnl"] == 1_000_000.0
         assert result["tax"] == 0.0
 
-    def test_losing_year_does_not_grow_the_deduction(self):
-        """No carry-over: the allowance is capped at the annual amount."""
+    def test_losses_make_room_for_gains_in_the_same_year(self):
+        """800,000 won lost: gains of 3,300,000 can follow untaxed. Taking
+        them is what the figure is for, so check that they are."""
         result = capital_gains_tax([_fill(-800.0)], 2026, _rates())
         assert result["realized_pnl"] == -800_000.0
-        assert result["deduction_left"] == DEDUCTION_KRW
+        assert result["room"] == DEDUCTION_KRW + 800_000
         assert result["tax"] == 0.0
+        taken = capital_gains_tax([_fill(-800.0), _fill(3300.0)], 2026, _rates())
+        assert (taken["tax"], taken["room"]) == (0.0, 0.0)
 
     def test_krx_is_not_taxed(self):
         fills = [_fill(9999.0, market="krx")]
@@ -75,7 +78,7 @@ class TestCapitalGainsTax:
         ]
         result = capital_gains_tax(fills, 2026, _rates())
         assert result["realized_pnl"] == 0.0
-        assert result["deduction_left"] == DEDUCTION_KRW
+        assert result["room"] == DEDUCTION_KRW
 
     def test_bad_timestamp_is_skipped(self):
         fills = [{"market": "nasdaq", "pnl": 9999.0, "timestamp": "not-a-date"}]
@@ -127,15 +130,15 @@ class TestCapitalGainsTax:
         ]
         result = capital_gains_tax(fills, 2026, rates)
         assert 1300.0 < result["fx_rate"] < 1400.0
-        assert result["deduction_left_usd"] > 0
+        assert result["room_usd"] > 0
 
     def test_usd_display_round_trips_the_krw_assessment(self):
         result = capital_gains_tax([_fill(3000.0)], 2026, _rates())
         # KRW is the assessment; USD is that divided by the applied rate
         assert result["realized_pnl_usd"] == 3000.0
         assert result["tax_usd"] == result["tax"] / result["fx_rate"]
-        assert result["deduction_left_usd"] == (
-            result["deduction_left"] / result["fx_rate"]
+        assert result["room_usd"] == (
+            result["room"] / result["fx_rate"]
         )
 
     def test_no_rates_reports_unavailable_instead_of_guessing(self):
@@ -227,7 +230,7 @@ class TestCapitalGainsTaxByYear:
     def test_current_year_shown_even_with_no_fills(self):
         rows = capital_gains_tax_by_year([], _rates())
         assert [r["year"] for r in rows] == [datetime.now().year]
-        assert rows[0]["deduction_left"] == DEDUCTION_KRW
+        assert rows[0]["room"] == DEDUCTION_KRW
 
     def test_krx_only_year_gets_no_row(self):
         rows = capital_gains_tax_by_year(
