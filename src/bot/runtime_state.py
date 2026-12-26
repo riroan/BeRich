@@ -199,6 +199,8 @@ class RuntimeStateMixin:
             "decisions": decisions.export(),
             **self._collect_unanswered(),
             **self._collect_price_guard(),
+            # Holdings no strategy trades, as last listed (data_loader)
+            **({"untraded": self._untraded} if "_untraded" in self.__dict__ else {}),
             "parked_positions": {
                 symbol: state_to_json(state)
                 for symbol, state in _dict_attr(self, "_parked_symbol_state").items()
@@ -338,6 +340,10 @@ class RuntimeStateMixin:
                     backoff[sym] = when
 
         decisions.restore(state.get("decisions") or [])
+        if isinstance(untraded := state.get("untraded"), dict):
+            kept = self.__dict__.setdefault("_untraded", {})
+            for symbol, (quantity, average, market) in untraded.items():
+                kept.setdefault(symbol, [int(quantity), float(average), str(market)])
         self._restore_parked_positions(state.get("parked_positions") or {})
         restore_day = getattr(getattr(self, "risk_manager", None), "restore_day", None)
         if callable(restore_day) and state.get("risk_day"):

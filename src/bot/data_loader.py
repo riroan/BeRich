@@ -282,11 +282,50 @@ class DataLoaderMixin:
                     symbol, strategy.market_for(symbol), ours, theirs, basis,
                 )
                 lines.append(f"{symbol}: {ours}주 → {theirs}주{booked}")
+        await self._follow_untraded(broker, asked_at)
         if lines and self.notifier:
             await self.notifier.send(
                 "ℹ️ **봇 밖에서 보유 수량이 바뀐 종목을 증권사 잔고에 맞췄습니다**\n```\n"
                 + "\n".join(lines[:15]) + "\n```",
             )
+
+    async def _follow_untraded(
+        self: "TradingBot", broker: dict[str, dict], asked_at: datetime,
+    ) -> None:
+        """Book trades by hand in holdings no strategy trades: switched off,
+        or on no list. Nothing here counts their shares, so what the broker
+        listed last time is compared with what it lists now."""
+        assert self.strategy_engine is not None
+        traded = {
+            symbol for strategy in self.strategy_engine.get_strategies()
+            for symbol in strategy.symbols
+        }
+        # Nothing noted yet: whatever is held now was held before
+        first = "_untraded" not in self.__dict__
+        known: dict[str, list] = self.__dict__.setdefault("_untraded", {})
+        since: dict[str, datetime] = self.__dict__.setdefault("_untraded_since", {})
+        for symbol in {*known, *broker} - traded:
+            row = broker.get(symbol)
+            quantity = int(row["quantity"]) if row else 0
+            before = known.get(symbol)
+            if before is None and row and not first:
+                before = [0, 0.0, str(row["market"]).lower()]       # new in the account
+            if before is None or before[0] == quantity:
+                since.pop(symbol, None)
+            else:
+                # As above: not on the first sight of it
+                if asked_at - since.setdefault(symbol, asked_at) < OUTSIDE_TRADE_AFTER:
+                    continue
+                since.pop(symbol)
+                await self.book_outside_trades(
+                    symbol, Market(before[2]), before[0], quantity, before[1] or None,
+                )
+            if row and quantity:
+                known[symbol] = [quantity, float(row["avg_price"]), str(row["market"]).lower()]
+            else:
+                known.pop(symbol, None)
+        for symbol in traded & set(known):
+            del known[symbol]
 
     async def book_outside_trades(
         self: "TradingBot", symbol: str, market: Market, ours: int, theirs: int, basis,
@@ -321,7 +360,13 @@ class DataLoaderMixin:
                     break
             else:
                 if trades:
-                    logger.info(f"[{symbol}] Orders not ours do not add up to {change:+d}")
+                    seen = ", ".join(
+                        f"{t['order_id']} {t['side']} {t['quantity']}" for t in trades
+                    )
+                    logger.info(
+                        f"[{symbol}] Changed by {change:+d}, not explained by the "
+                        f"orders that are not ours: {seen}"
+                    )
                 return ""
 
             held, cost = max(ours, 0), Decimal(str(basis)) if basis else None

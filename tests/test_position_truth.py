@@ -334,3 +334,39 @@ def test_a_time_kis_cannot_mean_is_not_used():
     now = datetime.now().replace(microsecond=0)
     row = {"dmst_ord_dt": now.strftime("%Y%m%d"), "thco_ord_tmd": now.strftime("%H%M%S")}
     assert _placed_at(row) == now
+
+
+@pytest.mark.asyncio
+async def test_a_holding_switched_off_and_sold_by_hand_is_booked(tmp_path):
+    """Nothing counts the shares of a symbol no strategy trades, and those
+    are the ones most likely sold by hand."""
+    bot = await _booking_bot(tmp_path, _rsi(symbols=("MSFT",)), [
+        _order_row("71", "sell", 12, 105, 3),
+    ])
+
+    def rows(quantity):
+        return [{"symbol": "AAPL", "quantity": quantity, "avg_price": 95.0,
+                 "market": "NASDAQ"}] if quantity else []
+
+    now = datetime.now()
+    await bot.follow_outside_trades(rows(12), now)
+    saved = json.loads(json.dumps(bot.collect_runtime_state()))
+    after = await _booking_bot(tmp_path, _rsi(symbols=("MSFT",)), [
+        _order_row("71", "sell", 12, 105, 3),
+    ])
+    after.apply_runtime_state({"untraded": saved["untraded"]})      # restarted meanwhile
+    await after.follow_outside_trades(rows(0), now + timedelta(seconds=60))
+    assert await after.storage.get_all_fills() == []
+    for seconds in (181, 240, 300):
+        await after.follow_outside_trades(rows(0), now + timedelta(seconds=seconds))
+    (sale,) = await after.storage.get_all_fills()
+    assert (sale.quantity, float(sale.pnl), sale.reason) == (12, 120.0, "manual")
+    assert after._untraded == {}
+    # A symbol new in the account was bought by hand as well
+    after.broker._recent_order_rows.return_value = [_order_row("72", "buy", 4, 90, 1)]
+    for seconds in (400, 530):
+        await after.follow_outside_trades(rows(4), now + timedelta(seconds=seconds))
+    assert [f.order_id for f in await after.storage.get_all_fills()] == ["72", "71"][::-1]
+    assert after._untraded["AAPL"][0] == 4
+    await bot.storage.close()
+    await after.storage.close()
