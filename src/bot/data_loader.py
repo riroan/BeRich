@@ -24,8 +24,9 @@ EQUITY_MEMORY_POINTS = 1000
 OUTSIDE_TRADE_AFTER = timedelta(minutes=2)
 # Longest a balance can trail a fill of ours and be waited for
 BALANCE_TRAILS = timedelta(minutes=15)
-# How long KIS is asked again about a trade made outside the bot
-BOOKING_TRIES = timedelta(hours=2)
+# How long KIS is asked again about a trade made outside the bot: over the
+# hours the market is closed, and as far back as its orders are listed
+BOOKING_TRIES = timedelta(hours=20)
 
 
 def _adding_up_to(change: int, orders: list[dict]) -> list[dict]:
