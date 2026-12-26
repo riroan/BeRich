@@ -723,8 +723,8 @@ class KISBroker:
                 "order_id": number, "side": side, "quantity": filled,
                 "price": price, "at": _placed_at(row),
             })
-        now = datetime.now()
-        return sorted(found, key=lambda o: o["at"] or now, reverse=True)
+        # KIS lists the newest first; those without a usable time stay behind
+        return sorted(found, key=lambda o: o["at"] or datetime.min, reverse=True)
 
     async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
         """Yesterday's and today's orders for one symbol."""

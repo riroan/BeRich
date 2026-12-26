@@ -199,7 +199,7 @@ class RuntimeStateMixin:
             "decisions": decisions.export(),
             **self._collect_unanswered(),
             **self._collect_price_guard(),
-            # Holdings no strategy trades, as last listed (data_loader)
+            # The holdings as KIS last listed them (data_loader)
             **({"untraded": self._untraded} if "_untraded" in self.__dict__ else {}),
             "parked_positions": {
                 symbol: state_to_json(state)

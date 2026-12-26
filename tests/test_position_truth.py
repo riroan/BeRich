@@ -143,7 +143,9 @@ def test_a_snapshot_without_a_cost_basis_round_trips():
 
 
 def _rows(qty):
-    return [{"symbol": "AAPL", "quantity": qty, "avg_price": 95.0}] if qty else []
+    return [
+        {"symbol": "AAPL", "quantity": qty, "avg_price": 95.0, "market": "NASDAQ"},
+    ] if qty else []
 
 
 async def _watch(bot, qty, start=None, ticks=(0, 60, 121)):
@@ -309,9 +311,13 @@ async def test_orders_that_do_not_explain_the_change_are_not_booked(tmp_path):
     assert strategy.get_position("AAPL") == 40
     assert await bot.storage.get_all_fills() == []
     # Nor does a failing lookup stop the count from being right
-    bot.broker._recent_order_rows = AsyncMock(side_effect=TimeoutError)
+    rows = [_order_row("51", "sell", 3, 110, 9)]
+    bot.broker._recent_order_rows = AsyncMock(side_effect=[TimeoutError, TimeoutError, rows])
     await _watch(bot, 37, datetime.now() + timedelta(minutes=5))
     assert strategy.get_position("AAPL") == 37
+    assert await bot.storage.get_all_fills() == []
+    await _watch(bot, 37, datetime.now() + timedelta(minutes=9), ticks=(0, 30, 60))
+    assert [f.order_id for f in await bot.storage.get_all_fills()] == ["51"]     # once asked
     await bot.storage.close()
 
 

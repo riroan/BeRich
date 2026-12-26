@@ -24,6 +24,8 @@ EQUITY_MEMORY_POINTS = 1000
 OUTSIDE_TRADE_AFTER = timedelta(minutes=2)
 # Longest a balance can trail a fill of ours and be waited for
 BALANCE_TRAILS = timedelta(minutes=15)
+# How long KIS is asked again about a trade made outside the bot
+BOOKING_TRIES = timedelta(hours=2)
 
 
 class DataLoaderMixin:
@@ -283,6 +285,7 @@ class DataLoaderMixin:
                 )
                 lines.append(f"{symbol}: {ours}주 → {theirs}주{booked}")
         await self._follow_untraded(broker, asked_at)
+        await self._book_again(asked_at)
         if lines and self.notifier:
             await self.notifier.send(
                 "ℹ️ **봇 밖에서 보유 수량이 바뀐 종목을 증권사 잔고에 맞췄습니다**\n```\n"
@@ -324,11 +327,27 @@ class DataLoaderMixin:
                 known[symbol] = [quantity, float(row["avg_price"]), str(row["market"]).lower()]
             else:
                 known.pop(symbol, None)
-        for symbol in traded & set(known):
-            del known[symbol]
+        # Kept for the traded ones as well: once switched off, a change is
+        # one from what they had, not from nothing
+        for symbol in traded:
+            if (row := broker.get(symbol)) and int(row["quantity"]):
+                known[symbol] = [
+                    int(row["quantity"]), float(row["avg_price"]), str(row["market"]).lower(),
+                ]
+            else:
+                known.pop(symbol, None)
+
+    async def _book_again(self: "TradingBot", now: datetime) -> None:
+        """Trades by hand KIS could not be asked about when they were seen."""
+        waiting: list[tuple] = self.__dict__.setdefault("_outside_unbooked", [])
+        self._outside_unbooked = []
+        for since, *change in waiting:
+            if now - since < BOOKING_TRIES:
+                await self.book_outside_trades(*change, since=since)
 
     async def book_outside_trades(
         self: "TradingBot", symbol: str, market: Market, ours: int, theirs: int, basis,
+        since: datetime | None = None,
     ) -> str:
         """Put trades made in the KIS app into the trade history.
 
@@ -400,7 +419,10 @@ class DataLoaderMixin:
                 )
             return f" ({'; '.join(words)})"
         except Exception as e:
-            logger.warning(f"[{symbol}] Trades outside the bot not recorded: {e!r}")
+            logger.warning(f"[{symbol}] Trades outside the bot not recorded yet: {e!r}")
+            self.__dict__.setdefault("_outside_unbooked", []).append(
+                (since or now, symbol, market, ours, theirs, basis),
+            )
             return ""
 
     async def load_fills(self: "TradingBot") -> None:
