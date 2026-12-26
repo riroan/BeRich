@@ -6,6 +6,7 @@ import math
 import time
 import weakref
 import os
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal, ROUND_DOWN
 from typing import Any
@@ -3177,12 +3178,65 @@ def create_app() -> FastAPI:
     ):
         """Backtest several symbols sharing one account. Each row trades by
         a saved strategy, read from the DB so its params are the live ones."""
-        from scripts.backtest_engine import (
-            load_price_history, run_portfolio_simulation,
-        )
-        from scripts.backtest_registry import (
-            backtest_key_for_class_path, build_backtest,
-        )
+        from scripts.backtest_engine import run_portfolio_simulation
+        from scripts.backtest_registry import build_backtest
+
+        async def simulate(inputs: dict) -> dict:
+            # In a thread: seconds of arithmetic would hold every other page
+            result = await asyncio.to_thread(
+                run_portfolio_simulation,
+                inputs["frames"],
+                {
+                    s: build_backtest(inputs["keys"][s], inputs["params"][s])
+                    for s in inputs["frames"]
+                },
+                inputs["weights"],
+                initial_capital=body.initial_capital,
+                **inputs["options"],
+            )
+            result["skipped"] = sorted(set(result["skipped"]) | set(inputs["missing"]))
+            for row in result["symbols"]:
+                row["market"] = inputs["markets"][row["symbol"]]
+            return result
+
+        return await _portfolio_backtest(body, simulate)
+
+    # One comparison at a time: each is the work of eight backtests, in the
+    # process that also trades
+    nearby_running = asyncio.Lock()
+
+    @app.post("/api/backtest/portfolio/nearby")
+    @limiter.limit("4/minute")
+    async def run_nearby_backtests(
+        request: Request,
+        body: PortfolioBacktestRequest,
+        _: None = Depends(require_auth),
+    ):
+        """The same backtest with settings a little to each side."""
+        from scripts.backtest_nearby import compare_nearby
+
+        if nearby_running.locked():
+            return JSONResponse({"error": "busy"}, status_code=409)
+
+        async def compare(inputs: dict) -> dict:
+            return {"rows": await asyncio.to_thread(
+                compare_nearby, inputs["frames"], inputs["keys"], inputs["params"],
+                inputs["weights"], body.initial_capital, **inputs["options"],
+            )}
+
+        async with nearby_running:
+            return await _portfolio_backtest(body, compare)
+
+    # The prices of the last run: a comparison follows the run it is about,
+    # and downloading twenty histories again takes longer than the comparison
+    _last_prices: dict[str, Any] = {}
+
+    async def _portfolio_backtest(
+        body: PortfolioBacktestRequest,
+        work: Callable[[dict], Awaitable[dict]],
+    ):
+        from scripts.backtest_engine import load_price_history
+        from scripts.backtest_registry import backtest_key_for_class_path
 
         storage = await _get_web_storage()
         if storage is None:
@@ -3192,7 +3246,7 @@ def create_app() -> FastAPI:
             configs = {
                 c["name"]: c for c in await storage.get_all_strategy_configs()
             }
-            strategies, weights, markets = {}, {}, {}
+            keys, params, weights, markets = {}, {}, {}, {}
             for item in body.items:
                 cfg = configs.get(item.strategy)
                 key = backtest_key_for_class_path(cfg.get("class_path")) if cfg else None
@@ -3202,9 +3256,10 @@ def create_app() -> FastAPI:
                         status_code=422,
                     )
                 symbol = item.symbol.strip().upper()
-                params = dict(cfg.get("params") or {})
-                params["intrabar_exits"] = body.intrabar_exits
-                strategies[symbol] = build_backtest(key, params)
+                keys[symbol] = key
+                params[symbol] = {
+                    **(cfg.get("params") or {}), "intrabar_exits": body.intrabar_exits,
+                }
                 weights[symbol] = item.weight / 100.0
                 markets[symbol] = item.market.lower()
 
@@ -3218,34 +3273,42 @@ def create_app() -> FastAPI:
                         storage,
                     )
 
-            loaded = await asyncio.gather(*(load(s) for s in strategies))
-            frames, missing = {}, []
-            for symbol, (df, source) in loaded:
-                if source in ("none", "timeout") or df.empty:
-                    missing.append(symbol)
-                else:
-                    frames[symbol] = df
+            wanted = (tuple(markets.items()), body.start_date, body.end_date)
+            kept = _last_prices.get("prices")
+            if (
+                kept is not None and _last_prices["for"] == wanted
+                and time.monotonic() - _last_prices["at"] < 600
+            ):
+                frames, missing = kept
+            else:
+                frames, missing = {}, []
+                for symbol, (df, source) in await asyncio.gather(*(load(s) for s in keys)):
+                    if source in ("none", "timeout") or df.empty:
+                        missing.append(symbol)
+                    else:
+                        frames[symbol] = df
+                if not missing:
+                    _last_prices.update(
+                        {"for": wanted, "at": time.monotonic(), "prices": (frames, missing)},
+                    )
             if not frames:
                 return JSONResponse({"error": "ticker_not_found"}, status_code=422)
 
-            result = run_portfolio_simulation(
-                frames,
-                {s: strategies[s] for s in frames},
-                {s: weights[s] for s in frames},
-                initial_capital=body.initial_capital,
-                start=datetime.fromisoformat(body.start_date),
-                commission_pct=body.commission_pct,
-                slippage_pct=body.slippage_pct,
-                position_cap=(dashboard_state.position_cap_pct or 100.0) / 100,
-                daily_loss_limit=(
-                    dashboard_state.daily_loss_limit_pct / 100
-                    if dashboard_state.daily_loss_limit_pct else None
-                ),
-            )
-            result["skipped"] = sorted(set(result["skipped"]) | set(missing))
-            for row in result["symbols"]:
-                row["market"] = markets[row["symbol"]]
-            return result
+            return await work({
+                "frames": frames, "missing": missing, "markets": markets,
+                "keys": keys, "params": params,
+                "weights": {s: weights[s] for s in frames},
+                "options": {
+                    "start": datetime.fromisoformat(body.start_date),
+                    "commission_pct": body.commission_pct,
+                    "slippage_pct": body.slippage_pct,
+                    "position_cap": (dashboard_state.position_cap_pct or 100.0) / 100,
+                    "daily_loss_limit": (
+                        dashboard_state.daily_loss_limit_pct / 100
+                        if dashboard_state.daily_loss_limit_pct else None
+                    ),
+                },
+            })
         except ValueError as e:
             logger.warning(f"Portfolio backtest validation error: {e}")
             return JSONResponse(

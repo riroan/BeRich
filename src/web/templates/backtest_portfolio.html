@@ -58,6 +58,14 @@
         .pb-table tr > :last-child { padding-right: 0; }
         .pb-table tbody tr:last-child td { border-bottom: 0; }
         .pb-table-wrap { overflow-x: auto; }
+        .pb-near-run { margin-top: 12px; }
+        .pb-near { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+        .pb-near th { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .4px; font-weight: 600; }
+        .pb-near th, .pb-near td { padding: 9px 0 9px 12px; text-align: right; border-bottom: 1px solid var(--card); white-space: nowrap; }
+        .pb-near th:first-child, .pb-near td:first-child { text-align: left; padding-left: 0; }
+        .pb-near tbody tr:last-child td { border-bottom: 0; }
+        .pb-near .pb-mine td { font-weight: 700; }
+        .pb-near .pb-mine td:first-child { color: var(--blue); }
         .pb-table .h-short { display: none; }
 .pb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         /* room for the rows before the script draws them (one line each here, two on a phone) */
@@ -125,6 +133,20 @@
             .pb-row { padding-bottom: 6px; border-bottom: 1px solid var(--card); }
             .pb-chart { height: 260px; }
             .pb-count { margin-left: 0; width: 100%; }
+            .pb-near-run { width: 100%; }
+            /* Two lines a setting: its name over the two halves, and the
+               figures that matter most beside them */
+            .pb-near, .pb-near thead, .pb-near tbody { display: block; min-width: 0; }
+            .pb-near th:nth-child(n + 4) { display: none; }
+            .pb-near tr { display: grid; grid-template-columns: minmax(0, 1fr) 72px 62px; padding: 9px 0; border-bottom: 1px solid var(--card); }
+            .pb-near tbody tr:last-child { border-bottom: 0; }
+            .pb-near th, .pb-near td { padding: 0; border: 0; }
+            .pb-near td:nth-child(4), .pb-near td:nth-child(5) { grid-row: 2; font-size: 12px; text-align: left; font-weight: 400; margin-top: 3px; }
+            .pb-near td:nth-child(4) { grid-column: 1; }
+            .pb-near td:nth-child(5) { grid-column: 2 / -1; text-align: right; }
+            .pb-near td:nth-child(4)::before { content: "1st half "; color: var(--dim); }
+            .pb-near td:nth-child(5)::before { content: "2nd half "; color: var(--dim); }
+            .pb-near td:nth-child(6) { display: none; }
         }
     </style>
 {% endblock %}
@@ -218,6 +240,18 @@
                 </div>
                 <div class="pb-chart" id="pb-chart"></div>
                 {% include "_chart_credit.html" %}
+            </div>
+            <div class="panel">
+                <div class="section-title">Nearby Settings</div>
+                <div class="pb-note">The same symbols and dates with one setting moved at a time. A result that falls apart a step to either side, or comes from only one half of the time, is more luck than setting.</div>
+                <button type="button" class="pb-btn pb-near-run" id="pb-near-run">Compare nearby settings</button>
+                <div class="pb-error" id="pb-near-error"></div>
+                <div class="pb-table-wrap" id="pb-near-wrap" hidden>
+                    <table class="pb-near">
+                        <thead><tr><th>Setting</th><th>Return</th><th>Max DD</th><th>1st half</th><th>2nd half</th><th>Trades</th></tr></thead>
+                        <tbody id="pb-near"></tbody>
+                    </table>
+                </div>
             </div>
             <div class="panel">
                 <div class="section-title">By Symbol</div>
@@ -351,6 +385,7 @@
 
             // ---- results ----
             const pct = (v, signed = true) => `${signed && v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+            const pct1 = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
             const money = v => `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
             const signClass = v => (v > 0 ? 'positive' : v < 0 ? 'negative' : '');
             const setValue = (id, text, v) => {
@@ -424,7 +459,49 @@
                 strategy_invalid: 'A row uses a strategy that is not saved or cannot be simulated.',
                 market_invalid: 'A row has an unknown market.',
                 internal_error: 'The backtest failed. Check the server log.',
+                busy: 'Another comparison is still running. Try again shortly.',
             };
+
+            // ---- nearby settings: of the run shown, not of what the form says now ----
+            let lastRun = null;
+            function clearNearby() {
+                $('pb-near-wrap').hidden = true;
+                $('pb-near-run').hidden = false;
+                $('pb-near-error').classList.remove('shown');
+            }
+            $('pb-near-run').addEventListener('click', async () => {
+                const btn = $('pb-near-run'), err = $('pb-near-error'), asked = lastRun;
+                const fail = msg => { err.textContent = msg; err.classList.add('shown'); };
+                err.classList.remove('shown');
+                btn.disabled = true; btn.textContent = 'Comparing… up to half a minute';
+                try {
+                    const resp = await fetch('/api/backtest/portfolio/nearby', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: asked,
+                    });
+                    const data = await resp.json().catch(() => ({}));
+                    if (asked !== lastRun) return;      // another backtest is on show by now
+                    if (!resp.ok) {
+                        fail(resp.status === 429 ? 'Too many comparisons. Wait a minute.'
+                            : ERRORS[data.error] || `Request failed (${resp.status})`);
+                        return;
+                    }
+                    $('pb-near').innerHTML = data.rows.map((r, i) => `
+                        <tr${i ? '' : ' class="pb-mine"'}>
+                            <td>${escapeHtml(r.label)}</td>
+                            <td class="${signClass(r.return_pct)}">${pct1(r.return_pct)}</td>
+                            <td>${r.max_drawdown_pct > 0 ? '-' : ''}${r.max_drawdown_pct.toFixed(1)}%</td>
+                            <td class="${signClass(r.first_half_pct)}">${pct1(r.first_half_pct)}</td>
+                            <td class="${signClass(r.second_half_pct)}">${pct1(r.second_half_pct)}</td>
+                            <td>${r.num_trades.toLocaleString('en-US')}</td>
+                        </tr>`).join('');
+                    $('pb-near-wrap').hidden = false;
+                    btn.hidden = true;
+                } catch (e) {
+                    fail('Network error while comparing.');
+                } finally {
+                    btn.disabled = false; btn.textContent = 'Compare nearby settings';
+                }
+            });
 
             $('pb-run').addEventListener('click', async () => {
                 clearError();
@@ -435,17 +512,17 @@
                 }
                 const btn = $('pb-run');
                 btn.disabled = true; btn.textContent = 'Running…';
+                const body = JSON.stringify({
+                    start_date: $('pb-start').value, end_date: $('pb-end').value,
+                    initial_capital: parseCapital(),
+                    commission_pct: parseFloat($('pb-commission').value) || 0,
+                    slippage_pct: parseFloat($('pb-slippage').value) || 0,
+                    intrabar_exits: $('pb-intrabar').checked,
+                    items,
+                });
                 try {
                     const resp = await fetch('/api/backtest/portfolio', {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({
-                            start_date: $('pb-start').value, end_date: $('pb-end').value,
-                            initial_capital: parseCapital(),
-                            commission_pct: parseFloat($('pb-commission').value) || 0,
-                            slippage_pct: parseFloat($('pb-slippage').value) || 0,
-                            intrabar_exits: $('pb-intrabar').checked,
-                            items,
-                        }),
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body,
                     });
                     const data = await resp.json().catch(() => ({}));
                     if (!resp.ok) {
@@ -453,6 +530,8 @@
                         showError(ERRORS[data.error] || detail || `Request failed (${resp.status})`);
                         return;
                     }
+                    lastRun = body;
+                    clearNearby();
                     renderResult(data);
                 } catch (e) {
                     showError('Network error while running the backtest.');

@@ -340,3 +340,70 @@ def test_a_day_of_losses_ends_the_days_buying_as_it_does_live():
     assert buys(limit=0.03) == 1
     assert buys(limit=None) == 1
     assert buys(limit=0.02, day_two=True) == 1
+
+
+def test_nearby_settings_change_one_thing_at_a_time():
+    from scripts.backtest_nearby import compare_nearby
+
+    frames = {"A": _frame(_dip()), "B": _frame(_dip(offset=4)), "H": _frame(_dip())}
+    params = {
+        "A": dict(PARAMS), "H": {},
+        # -100 is how a stop is switched off
+        "B": {k: v for k, v in PARAMS.items() if k != "stop_loss_levels"} | {"stop_loss": -100},
+    }
+    before = repr(params)
+    rows = compare_nearby(
+        frames, {"A": "rsi", "B": "rsi", "H": "ha"}, params,
+        {"A": 0.3, "B": 0.3, "H": 0.3}, 100_000,
+    )
+    assert [r["label"] for r in rows] == [
+        "Your settings", "Buy RSI 5 lower", "Buy RSI 5 higher", "Sell RSI 5 lower",
+        "Sell RSI 5 higher", "No stop loss", "Stop loss -10%", "Stop loss -20%",
+    ]
+    assert repr(params) == before
+    mine = run_portfolio_simulation(
+        frames,
+        {"A": RSIMeanReversionBacktest(params["A"]), "B": RSIMeanReversionBacktest(params["B"]),
+         "H": __import__("scripts.backtest_ha", fromlist=["x"]).HeikinAshiFlipBacktest({})},
+        {"A": 0.3, "B": 0.3, "H": 0.3}, initial_capital=100_000,
+    )
+    assert rows[0]["return_pct"] == mine["total_return_pct"]
+    for r in rows:
+        whole = (1 + r["first_half_pct"] / 100) * (1 + r["second_half_pct"] / 100) - 1
+        assert whole * 100 == pytest.approx(r["return_pct"], abs=0.01)
+    assert len({r["return_pct"] for r in rows}) > 3
+
+
+def test_a_variant_that_is_the_setting_in_use_is_left_out():
+    from scripts.backtest_nearby import compare_nearby
+
+    def labels(params):
+        rows = compare_nearby(
+            {"A": _frame(_dip())}, {"A": "rsi"}, {"A": params}, {"A": 1.0}, 1000,
+        )
+        return [r["label"] for r in rows][5:]
+
+    assert labels({"stop_loss": -10}) == ["No stop loss", "Stop loss -20%"]
+    assert labels({"stop_loss": -100}) == ["Stop loss -10%", "Stop loss -20%"]
+    assert labels({"stop_loss_levels": [[-20, 1.0]]}) == ["No stop loss", "Stop loss -10%"]
+
+
+def test_api_compares_nearby_settings_on_the_prices_of_the_run(client, monkeypatch):
+    from src.web import app as web_app
+
+    # Every app the suite creates adds its limit to the shared limiter
+    monkeypatch.setattr(web_app.limiter, "enabled", False)
+    frames = {
+        "AAA": _frame(_dip(n=260, offset=130), start="2023-06-01"),
+        "BBB": _frame(_dip(n=260, depth=0.025, offset=130), start="2023-06-01"),
+    }
+    with patch("scripts.backtest_engine.yf.download", side_effect=_download(frames)) as asked:
+        run = client.post("/api/backtest/portfolio", json=_body()).json()
+        downloads = asked.call_count
+        near = client.post("/api/backtest/portfolio/nearby", json=_body())
+        assert asked.call_count == downloads        # not a second time
+    assert near.status_code == 200, near.text
+    rows = near.json()["rows"]
+    assert rows[0]["label"] == "Your settings"
+    assert rows[0]["return_pct"] == run["total_return_pct"]
+    assert len(rows) > 4
