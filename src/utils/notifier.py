@@ -474,13 +474,16 @@ class DiscordNotifier:
     ) -> bool:
         """Notify cash ratio too low"""
         message = (
-            f"⚠️ **현금 비중 부족**\n"
+            f"⚠️ **매수에 쓸 수 있는 돈이 계좌의 {min_ratio:.0f}% 아래입니다**\n"
             f"```\n"
-            f"현재 비중  : {cash_ratio:.1f}%\n"
-            f"최소 권장  : {min_ratio:.1f}%\n"
+            f"주문가능금액 : 계좌의 {cash_ratio:.1f}%\n"
+            f"새 매수는 남은 돈만큼만 나갑니다.\n"
             f"```"
         )
-        return await self.send(message, color=COLOR_YELLOW)
+        # Kept over a restart: until it recovers, it is the same news
+        return await self.send_throttled(
+            ("low_cash",), message, COLOR_YELLOW, window=timedelta(days=7),
+        )
 
     # ==================== 3. System Alerts ====================
 

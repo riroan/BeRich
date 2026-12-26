@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 # How far from the stop line (points of P&L) a position has to get before
 # "손절 임박" may be sent for it again; it is sent at 2
 STOP_ALERT_REARM = 4.0
+# Less than this share of the account left to buy with is worth a message
+LOW_CASH_PCT = 10.0
 
 
 class DashboardSyncMixin:
@@ -445,26 +447,30 @@ class DashboardSyncMixin:
         if len(self.dashboard.equity_history) > 1000:
             self.dashboard.equity_history = self.dashboard.equity_history[-1000:]
 
+    _low_cash_told: bool | None = None      # None: not known since the start
+
     async def _check_low_cash_alert(self: "TradingBot") -> None:
-        """Check and send low cash ratio alerts"""
-        if self.dashboard.balance_usd <= 0:
+        """Say once when hardly anything is left to buy with"""
+        if self.dashboard.balance_usd <= 0 or not self.notifier:
             return
 
-        cash_ratio = float(
-            self.dashboard.cash_usd / self.dashboard.balance_usd * 100
-        )
-        min_cash_ratio = 10.0
+        # What KIS lets a buy use. The settled cash alone leaves out sales of
+        # the last days, and read "short" with a fifth of the account free.
+        usable = self.dashboard.buying_power_usd
+        if usable is None:
+            usable = self.dashboard.cash_usd
+        ratio = float(usable / self.dashboard.balance_usd * 100)
 
-        if cash_ratio < min_cash_ratio:
-            if self.notifier and not hasattr(self, "_low_cash_alert"):
+        if ratio < LOW_CASH_PCT:
+            if not self._low_cash_told:
+                self._low_cash_told = True
                 await self.notifier.notify_low_cash_ratio(
-                    cash_ratio=cash_ratio,
-                    min_ratio=min_cash_ratio,
+                    cash_ratio=ratio, min_ratio=LOW_CASH_PCT,
                 )
-                self._low_cash_alert = True
-        else:
-            if hasattr(self, "_low_cash_alert"):
-                delattr(self, "_low_cash_alert")
+        elif ratio >= LOW_CASH_PCT + 2 and self._low_cash_told is not False:
+            # Clearly over it: the next time is news, after a restart as well
+            self._low_cash_told = False
+            self.notifier.reset_throttle("low_cash")
 
     async def update_dashboard_status(self: "TradingBot") -> None:
         """Update dashboard with current bot status"""

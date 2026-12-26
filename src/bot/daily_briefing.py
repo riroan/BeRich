@@ -150,8 +150,8 @@ async def collect_briefing(
     if isinstance(throttle, dict):
         for key, state in throttle.items():
             seen = state.get("last_seen")
-            if not _in(start, end, seen):
-                continue
+            if not _in(start, end, seen) or key[0] == "low_cash":
+                continue        # the last one is no failure
             kind = _ALERT_KIND.get(str(key[0]), str(key[0]))
             parts = [str(k) for k in key[1:] if k and not str(k).startswith("code:")]
             # order_failed keys are (kind, symbol, side, signature);
