@@ -17,6 +17,7 @@ from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response,
 )
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
@@ -2232,6 +2233,15 @@ def create_app() -> FastAPI:
             )
         # This answer is made outside the security middleware
         return _with_security_headers(request, response)
+
+    @app.exception_handler(RequestValidationError)
+    async def _refused(request: Request, exc: RequestValidationError):
+        """What was wrong and where. The default answer repeats what was
+        sent, and fails itself over a number JSON has no form for."""
+        return JSONResponse({"detail": [
+            {"type": e.get("type"), "loc": list(e.get("loc") or ()), "msg": str(e.get("msg"))}
+            for e in exc.errors()
+        ]}, status_code=422)
 
     @app.exception_handler(StarletteHTTPException)
     async def _page_not_found(request: Request, exc: StarletteHTTPException):

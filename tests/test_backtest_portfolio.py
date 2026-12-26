@@ -407,3 +407,13 @@ def test_api_compares_nearby_settings_on_the_prices_of_the_run(client, monkeypat
     assert rows[0]["label"] == "Your settings"
     assert rows[0]["return_pct"] == run["total_return_pct"]
     assert len(rows) > 4
+
+
+def test_a_number_json_cannot_carry_is_refused_not_an_error(client):
+    answer = client.post(
+        "/api/backtest/portfolio", content='{"start_date": [1e999]}',
+        headers={"content-type": "application/json"},
+    )
+    assert answer.status_code == 422
+    first = answer.json()["detail"][0]
+    assert first["loc"] == ["body", "start_date"] and first["msg"]
