@@ -48,6 +48,7 @@ def _bot(strategies, dashboard=None):
     bot._position_mismatch = {}
     bot._broker_counts = {}
     bot._after_fill = AsyncMock()
+    bot.broker = bot.storage = None
     bot.order_manager = OrderManager(
         event_bus=MagicMock(), broker=MagicMock(), risk_manager=MagicMock(),
         storage=AsyncMock(),
@@ -243,3 +244,93 @@ def test_a_symbol_sold_by_hand_is_not_bought_straight_back():
     strategy = _rsi(qty=20)
     reconcile_with_broker(strategy, "AAPL", None)
     assert strategy._last_stop_exit_time["AAPL"] and strategy._last_exit_time["AAPL"]
+
+
+# ---------- ... and their place in the trade history ----------
+
+
+def _order_row(number, side, quantity, price, minutes_ago, **kw):
+    at = datetime.now() - timedelta(minutes=minutes_ago)
+    return {
+        "odno": number, "pdno": "AAPL", "sll_buy_dvsn_cd": {"sell": "01", "buy": "02"}[side],
+        "ft_ccld_qty": str(quantity), "nccs_qty": "0", "ft_ccld_unpr3": str(price),
+        "dmst_ord_dt": at.strftime("%Y%m%d"), "thco_ord_tmd": at.strftime("%H%M%S"), **kw,
+    }
+
+
+async def _booking_bot(tmp_path, strategy, rows):
+    from src.broker.kis.client import KISBroker
+    from src.data.storage import Storage
+
+    storage = Storage(f"sqlite+aiosqlite:///{tmp_path / 'b.db'}")
+    await storage.initialize()
+    bot = _bot([strategy])
+    bot.storage = storage
+    bot.dashboard.add_trade_log = MagicMock()
+    bot.broker = KISBroker.__new__(KISBroker)
+    bot.broker._orders = {"0000000050": object()}
+    bot.broker._recent_order_rows = AsyncMock(return_value=rows)
+    return bot
+
+
+@pytest.mark.asyncio
+async def test_a_sale_in_the_kis_app_is_in_the_history_with_its_profit(tmp_path):
+    strategy = _rsi(qty=39)
+    rows = [
+        _order_row("50", "sell", 16, 120, 5),               # the bot's own
+        _order_row("51", "sell", 3, 110, 9),
+        _order_row("52", "sell", 20, 111.5, 4),
+        _order_row("40", "buy", 7, 90, 3000),               # days ago, known by then
+        _order_row("53", "sell", 0, 0, 2),                  # not filled
+    ]
+    bot = await _booking_bot(tmp_path, strategy, rows)
+    await _watch(bot, 16)
+    assert strategy.get_position("AAPL") == 16
+
+    fills = await bot.storage.get_all_fills()
+    assert [(f.order_id, f.quantity, float(f.pnl), f.reason) for f in fills] == [
+        ("51", 3, 30.0, "manual"), ("52", 20, 230.0, "manual"),
+    ]
+    said = bot.notifier.send.await_args.args[0]
+    assert "39주 → 16주" in said and "매도 20주 @ $111.50, 손익 +$230.00" in said
+
+    # The rest of an order seen half filled is booked as the rest
+    rows[2]["ft_ccld_qty"] = "25"
+    await _watch(bot, 11, datetime.now() + timedelta(minutes=5))
+    assert [(f.order_id, f.quantity) for f in await bot.storage.get_all_fills()][-1] == ("52", 5)
+    await bot.storage.close()
+
+
+@pytest.mark.asyncio
+async def test_orders_that_do_not_explain_the_change_are_not_booked(tmp_path):
+    strategy = _rsi(qty=10)
+    bot = await _booking_bot(tmp_path, strategy, [_order_row("51", "sell", 3, 110, 9)])
+    await _watch(bot, 40)                                   # a transfer, or a split
+    assert strategy.get_position("AAPL") == 40
+    assert await bot.storage.get_all_fills() == []
+    # Nor does a failing lookup stop the count from being right
+    bot.broker._recent_order_rows = AsyncMock(side_effect=TimeoutError)
+    await _watch(bot, 37, datetime.now() + timedelta(minutes=5))
+    assert strategy.get_position("AAPL") == 37
+    await bot.storage.close()
+
+
+@pytest.mark.asyncio
+async def test_bought_and_sold_by_hand_uses_the_new_average(tmp_path):
+    strategy = _rsi(qty=10)                                 # at 100
+    rows = [_order_row("60", "buy", 10, 80, 20), _order_row("61", "sell", 5, 95, 10)]
+    bot = await _booking_bot(tmp_path, strategy, rows)
+    await _watch(bot, 15)
+    buy, sale = await bot.storage.get_all_fills()
+    assert (buy.pnl, float(sale.pnl)) == (None, 25.0)       # 95 against 90
+    await bot.storage.close()
+
+
+def test_a_time_kis_cannot_mean_is_not_used():
+    from src.broker.kis.client import _placed_at
+
+    assert _placed_at({"dmst_ord_dt": "20200101", "thco_ord_tmd": "101010"}) is None
+    assert _placed_at({}) is None
+    now = datetime.now().replace(microsecond=0)
+    row = {"dmst_ord_dt": now.strftime("%Y%m%d"), "thco_ord_tmd": now.strftime("%H%M%S")}
+    assert _placed_at(row) == now

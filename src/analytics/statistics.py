@@ -211,6 +211,8 @@ class TradeStatistics:
         action = trade_action("sell", reason)
         if action in ("stop_loss", "take_profit"):
             return "Stop loss" if action == "stop_loss" else "Take profit"
+        if reason == "manual":
+            return "By hand"        # sold in the KIS app
         # Sales from before the reason was recorded have none
         return "Signal" if reason else "Not recorded"
 

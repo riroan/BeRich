@@ -1,6 +1,6 @@
 import aiohttp
 import asyncio
-from typing import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_EVEN
 from zoneinfo import ZoneInfo
@@ -61,6 +61,19 @@ class _UnusableAnswer(Exception):
 
 # How recent an order has to be to be the one that just went unanswered
 _UNANSWERED_ORDER_WINDOW = timedelta(minutes=10)
+
+
+def _placed_at(row: dict) -> datetime | None:
+    """When an order was placed, in Korean time. None when the row does not
+    say, or says something that cannot be (KIS mixes the two clocks)."""
+    day = str(row.get("dmst_ord_dt") or "").strip()
+    clock = str(row.get("thco_ord_tmd") or "").strip()
+    try:
+        at = datetime.strptime(day + clock[:6], "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    now = datetime.now()
+    return at if now - timedelta(days=4) < at <= now + timedelta(minutes=5) else None
 
 
 def _placed_just_now(row: dict, now: datetime | None = None) -> bool:
@@ -687,6 +700,31 @@ class KISBroker:
             await self._emit_order_event(order)
             return odno
         return None
+
+    async def orders_of_others(
+        self, symbol: str, market: Market, known_ids: Iterable[str],
+    ) -> list[dict]:
+        """Filled orders of the last days that are not ours: sent in the KIS
+        app or by another program. Newest first, each with its number, side,
+        filled quantity, average price and time (Korean, None if unclear)."""
+        known = {_canon_odno(k) for k in [*self._orders, *known_ids]}
+        found = []
+        for row in await self._recent_order_rows(symbol, market):
+            number = str(row.get("odno") or "").strip()
+            if not number or _canon_odno(number) in known:
+                continue
+            if str(row.get("pdno") or "").strip().upper() != symbol.upper():
+                continue
+            side = {"01": "sell", "02": "buy"}.get(str(row.get("sll_buy_dvsn_cd") or "").strip())
+            filled, _, price = _fill_numbers(row)
+            if side is None or filled <= 0 or price <= 0:
+                continue
+            found.append({
+                "order_id": number, "side": side, "quantity": filled,
+                "price": price, "at": _placed_at(row),
+            })
+        now = datetime.now()
+        return sorted(found, key=lambda o: o["at"] or now, reverse=True)
 
     async def _recent_order_rows(self, symbol: str, market: Market) -> list[dict]:
         """Yesterday's and today's orders for one symbol."""

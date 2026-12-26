@@ -9,7 +9,7 @@ import logging
 from src.bot._utils import extract_symbols, rsi_base_of
 from src.bot.position_state import apply_position_record, reconcile_with_broker
 from src.core import decisions
-from src.core.types import Market, realized_pct, trade_action
+from src.core.types import Fill, Market, OrderSide, realized_pct, trade_action
 
 if TYPE_CHECKING:
     from src.bot.core import TradingBot
@@ -189,6 +189,14 @@ class DataLoaderMixin:
             for symbol in strategy.symbols:
                 if strategy.market_for(symbol) not in engine.synced_markets:
                     continue
+                ours = int(strategy._positions.get(symbol, 0) or 0)
+                basis = getattr(strategy, "_entry_prices", {}).get(symbol)
+                position = engine.synced_positions.get(symbol)
+                theirs = int(position.quantity) if position else 0
+                if ours != theirs:
+                    self.__dict__.setdefault("_changed_while_down", []).append(
+                        (symbol, strategy.market_for(symbol), ours, theirs, basis),
+                    )
                 what = reconcile_with_broker(
                     strategy, symbol, engine.synced_positions.get(symbol),
                 )
@@ -255,6 +263,9 @@ class DataLoaderMixin:
                     # moves the count only once, and looked like this for good.
                     continue
                 self._position_mismatch.pop(symbol, None)
+                basis = getattr(strategy, "_entry_prices", {}).get(symbol)
+                if basis is None and (shown := self.dashboard.positions.get(symbol)):
+                    basis = getattr(shown, "avg_price", None)
                 what = reconcile_with_broker(
                     strategy, symbol, None if row is None else SimpleNamespace(
                         quantity=theirs,
@@ -266,13 +277,86 @@ class DataLoaderMixin:
                     symbol, decisions.BLOCKED, "sell" if theirs < ours else "buy",
                     f"봇 밖에서 수량이 바뀜 — 보유 {ours}주 → {theirs}주로 맞춤",
                 )
-                lines.append(f"{symbol}: {ours}주 → {theirs}주")
                 await self._after_fill(strategy, symbol)
+                booked = await self.book_outside_trades(
+                    symbol, strategy.market_for(symbol), ours, theirs, basis,
+                )
+                lines.append(f"{symbol}: {ours}주 → {theirs}주{booked}")
         if lines and self.notifier:
             await self.notifier.send(
                 "ℹ️ **봇 밖에서 보유 수량이 바뀐 종목을 증권사 잔고에 맞췄습니다**\n```\n"
                 + "\n".join(lines[:15]) + "\n```",
             )
+
+    async def book_outside_trades(
+        self: "TradingBot", symbol: str, market: Market, ours: int, theirs: int, basis,
+    ) -> str:
+        """Put trades made in the KIS app into the trade history.
+
+        They only ever showed in the share count: no row, no profit or loss,
+        and nothing in the tax estimate. KIS lists every order of the
+        account; the newest ones that are not ours and add up to the change
+        are what happened. When none do (shares moved in, a split), nothing
+        is recorded. Returns a few words for the message.
+        """
+        finder = getattr(self.broker, "orders_of_others", None)
+        change = theirs - ours
+        if not callable(finder) or not self.storage or not change:
+            return ""
+        now = datetime.now()
+        try:
+            ids = await self.storage.get_order_ids_since(now - timedelta(days=5))
+            booked: dict[str, int] = {}
+            for old in await self.storage.get_fills(now - timedelta(days=5), now, symbol):
+                booked[old.order_id] = booked.get(old.order_id, 0) + old.quantity
+            trades, left = [], change
+            for order in await finder(symbol, market, ids):
+                # A part of it may have been taken over before the rest filled
+                quantity = order["quantity"] - booked.get(order["order_id"], 0)
+                if quantity <= 0:
+                    continue
+                trades.append({**order, "quantity": quantity})
+                left -= quantity if order["side"] == "buy" else -quantity
+                if left == 0:
+                    break
+            else:
+                if trades:
+                    logger.info(f"[{symbol}] Orders not ours do not add up to {change:+d}")
+                return ""
+
+            held, cost = max(ours, 0), Decimal(str(basis)) if basis else None
+            words = []
+            for trade in reversed(trades):
+                price, quantity = Decimal(str(trade["price"])), trade["quantity"]
+                sold = trade["side"] == "sell"
+                pnl = (price - cost) * quantity if sold and cost else None
+                if not sold:
+                    cost = (cost * held + price * quantity) / (held + quantity) if cost else price
+                held = max(held + (-quantity if sold else quantity), 0)
+                fill = Fill(
+                    order_id=trade["order_id"], symbol=symbol, market=market,
+                    side=OrderSide.SELL if sold else OrderSide.BUY,
+                    quantity=quantity, price=price, commission=Decimal("0"),
+                    timestamp=(trade["at"] or now).replace(microsecond=0),
+                    pnl=pnl, reason="manual",
+                )
+                await self.storage.save_fill(fill)
+                self.dashboard.add_trade_log(
+                    symbol=symbol, market=market.value.upper(),
+                    action=trade_action(trade["side"], "manual"),
+                    price=float(price), quantity=quantity, trigger_rule="manual",
+                    pnl=float(pnl) if pnl is not None else None,
+                    pnl_pct=realized_pct(pnl, price, quantity),
+                    timestamp=fill.timestamp,
+                )
+                words.append(
+                    f"{'매도' if sold else '매수'} {quantity}주 @ ${price:,.2f}"
+                    + (f", 손익 {'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}" if pnl is not None else "")
+                )
+            return f" ({'; '.join(words)})"
+        except Exception as e:
+            logger.warning(f"[{symbol}] Trades outside the bot not recorded: {e!r}")
+            return ""
 
     async def load_fills(self: "TradingBot") -> None:
         """Load fills from database for performance calculation and trade logs"""

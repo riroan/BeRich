@@ -116,6 +116,9 @@ class TradingBot(
         self._reload_not_before: datetime = datetime.min
         self._reload_lock: asyncio.Lock = asyncio.Lock()
         self._orders_filled_while_down: list = []
+        # Share counts the broker had otherwise at the start: (symbol, market,
+        # ours, the broker's, our cost basis)
+        self._changed_while_down: list[tuple] = []
 
     async def initialize(self) -> None:
         """Initialize all components"""
@@ -804,7 +807,13 @@ class TradingBot(
         # The rows above are from before the last shutdown; where the broker
         # disagrees on what is held, the broker is right
         adjusted = self.reconcile_strategies_with_broker()
+        own = {order.symbol for order in self._orders_filled_while_down}
         await self._apply_fills_missed_while_down()
+        for symbol, *change in self._changed_while_down:
+            # With an order of ours in it the difference is not all theirs
+            if symbol not in own and (what := await self.book_outside_trades(symbol, *change)):
+                adjusted.append(f"{symbol}:{what}")
+        self._changed_while_down = []
         if adjusted and self.notifier:
             # Worth a look: it means something traded while the bot was down
             await self.notifier.send(
@@ -937,7 +946,9 @@ class TradingBot(
             await step("saving the ladder state", self.persist_all_symbol_states)
         await self.save_runtime_state()
         if self.order_manager:
-            await step("writing what was still waiting", self.order_manager.flush_unsaved)
+            await step(
+                "writing what was still waiting", lambda: self.order_manager.flush_unsaved(),
+            )
 
         if self.broker:
             await step("disconnecting the broker", self.broker.disconnect)
