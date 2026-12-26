@@ -314,9 +314,9 @@ GitHub 러너가 API 서버에 접속할 수 없는 네트워크라도 이 저�
 | `/portfolio` | 포트폴리오 비중 차트 |
 | `/portfolio/correlation` | 보유 종목 간 상관관계 히트맵 |
 | `/portfolio/rsi-trend` | 종목별 RSI 추이 |
-| `/trades` | 거래 내역 |
+| `/trades` | 거래 내역 (전체 CSV 내려받기 포함) |
 | `/backtest` | 전략 백테스트 (종목·기간·파라미터 지정, 캔들/HA 차트) |
-| `/backtest/portfolio` | 여러 종목을 한 계좌로 돌리는 포트폴리오 백테스트 |
+| `/backtest/portfolio` | 여러 종목을 한 계좌로 돌리는 포트폴리오 백테스트. 매수·매도 RSI와 손절선을 조금씩 바꾼 결과와 비교할 수 있다 |
 | `/performance` | DB 기반 equity curve, 성과 분석, 연도별 양도소득세 |
 | `/analytics` | 리포트, 드로우다운, 연속 손익, 종목별 통계 |
 | `/symbol/{symbol}` | 종목 상세 차트 (가격 + RSI) |
