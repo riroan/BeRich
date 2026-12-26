@@ -602,3 +602,22 @@ async def test_a_three_for_two_split_that_passed_as_a_fall(make):
     assert await _sees(bot, strategy, 78, minutes=PREMARKET)
     strategy.sync_position("AAPL", 15, Decimal("66.6667"))
     assert await _sees(bot, strategy, 77, minutes=PREMARKET + 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("portion, still_armed", [(1.0, True), (0.5, False)])
+async def test_shares_left_after_a_full_stop_are_still_stopped(portion, still_armed):
+    """One bought by hand as the stop went out had no stop for days."""
+    strategy = RSIMeanReversionStrategy(symbols=["AAPL"], market=Market.NASDAQ, params={
+        "stop_loss_levels": [[-10, portion]],
+    })
+    strategy.initialize({"AAPL": _bars()})
+    strategy.sync_position("AAPL", 11, Decimal("100"))
+    await strategy.on_fill(Fill(
+        "1", "AAPL", Market.NASDAQ, OrderSide.SELL, 10, Decimal("85"), Decimal("0"), NOW,
+        metadata={"reason": "stop_loss", "stage": 1, "sell_portion": portion}, complete=True,
+    ))
+    assert strategy.get_position("AAPL") == 1
+    strategy.update_daily_close("AAPL", 85)
+    signal = await strategy.calculate_signal("AAPL")
+    assert (signal is not None and signal.metadata["reason"] == "stop_loss") is still_armed

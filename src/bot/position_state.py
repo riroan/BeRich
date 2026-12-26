@@ -320,6 +320,8 @@ def mark_stage_used(
     if not (complete or (mostly and reason != "stop_loss")):
         return False  # a partly filled rung stays armed, as on a live fill
     if reason == "stop_loss":
+        if float(metadata.get("sell_portion") or 0) >= 1:
+            return False    # everything was to go, and something is left
         return advance("_sl_stages", "_last_sl_time")
     if reason == "take_profit":
         return advance("_tp_stages", None)

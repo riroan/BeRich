@@ -701,6 +701,14 @@ class RSIMeanReversionStrategy(BaseStrategy):
             spent = fill.complete if reason == "stop_loss" else (
                 fill.complete or fill.mostly
             )
+            if (
+                reason == "stop_loss" and float(meta.get("sell_portion") or 0) >= 1
+                and self.get_position(symbol) > 0
+            ):
+                # It was to sell everything, and something is left: bought by
+                # hand meanwhile, say. That is still to be sold, not shares
+                # without a stop until the ladder re-arms.
+                spent = False
             if target_stage is not None and spent:
                 if reason == "stop_loss":
                     self._sl_stages[symbol] = target_stage
