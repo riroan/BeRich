@@ -311,3 +311,20 @@ def test_the_last_sale_that_counts_for_this_year(now, last):
     if last:
         sold = datetime(last.year, last.month, last.day, 23, 30)
         assert settlement_date(sold).year == last.year
+
+
+def test_a_split_does_not_lose_the_rate_the_shares_were_bought_at():
+    """10 shares became 40. After the sale of 20 the record looked empty, and
+    the rest was taxed as if bought at the rate of its own sale."""
+    from src.analytics.tax import capital_gains_tax
+
+    def fill(day, side, quantity, price, pnl=None):
+        return {"timestamp": datetime(2026, *day, 23, 40).isoformat(), "symbol": "A",
+                "market": "nasdaq", "side": side, "quantity": quantity, "price": price, "pnl": pnl}
+
+    rates = {date(2026, m, d): 1000.0 if m < 6 else 1500.0
+             for m in range(1, 13) for d in range(1, 29)}
+    fills = [fill((3, 3), "buy", 10, 100.0),
+             fill((7, 7), "sell", 20, 25.0, 0.0), fill((8, 4), "sell", 20, 25.0, 0.0)]
+    # Bought for 1,000,000 won, sold for 1,500,000
+    assert capital_gains_tax(fills, 2026, rates)["realized_pnl"] == pytest.approx(500_000)

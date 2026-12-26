@@ -189,7 +189,9 @@ def _taxed_sales(fills: list[dict], rates: dict[date, float]) -> list[_Sale]:
         at = bisect_right(days, day)
         return rates[days[at - 1] if at else days[0]]
 
-    bought: dict[str, list[float]] = {}     # symbol -> [shares, USD, KRW]
+    # symbol -> what the shares still held cost, [USD, KRW]. Not their
+    # number: that changes with a split, what was paid does not.
+    bought: dict[str, list[float]] = {}
     sales = []
     for fill in sorted(fills, key=lambda f: str(f.get("timestamp"))):
         if (fill.get("market") or "").lower() == "krx":
@@ -200,26 +202,23 @@ def _taxed_sales(fills: list[dict], rates: dict[date, float]) -> list[_Sale]:
         rate = rate_on(settles)
         shares = float(fill.get("quantity") or 0)
         amount = shares * float(fill.get("price") or 0)
-        pool = bought.setdefault(str(fill.get("symbol")), [0.0, 0.0, 0.0])
+        pool = bought.setdefault(str(fill.get("symbol")), [0.0, 0.0])
         if str(fill.get("side", "")).lower() == "buy":
-            pool[0] += shares
-            pool[1] += amount
-            pool[2] += amount * rate
+            pool[0] += amount
+            pool[1] += amount * rate
             continue
         if (pnl := fill.get("pnl")) is None:
             continue
         pnl = float(pnl)
         cost = amount - pnl
-        if cost > 0 and pool[1] > 0:
-            gain = amount * rate - cost * (pool[2] / pool[1])
+        if cost > 0 and pool[0] > 0:
+            gain = amount * rate - cost * (pool[1] / pool[0])
         else:
             gain = pnl * rate
         sales.append(_Sale(settles.year, pnl, gain, rate))
-        if pool[0] > shares:
-            kept = 1 - shares / pool[0]
-            pool[:] = [v * kept for v in pool]
-        else:
-            pool[:] = [0.0, 0.0, 0.0]
+        spent = max(cost, 0.0)
+        kept = 1 - spent / pool[0] if pool[0] > spent else 0.0
+        pool[:] = [v * kept for v in pool]
     return sales
 
 
